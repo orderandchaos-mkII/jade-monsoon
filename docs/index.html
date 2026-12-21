@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>JADE MONSOON — Collectible Hex Wardeck Strategy | Playable WebAssembly Demo</title>
+  <meta name="description" content="Build 1–3 faction coalitions across 180+ cards, bid resources in secret, and battle across a true two-window LIFO combat stack on Vespera-IV. Play the live WebAssembly demo in your browser.">
+  <meta property="og:title" content="JADE MONSOON — Collectible Hex Wardeck Strategy">
+  <meta property="og:description" content="5 factions, 180+ cards, 3D Sunpillar holographic foils, and LIFO combat stacks. Play the WebAssembly demo right in your browser.">
+  <meta property="og:image" content="media/hero_poster.jpg">
+  <meta property="og:type" content="website">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <canvas id="rain-canvas" aria-hidden="true"></canvas>
+
+  <!-- STICKY TELEMETRY HEADER -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#top">
+        <span class="brand-mark"></span>
+        <span class="brand-name">JADE MONSOON</span>
+        <span class="brand-tag">VESPERA-IV // CORE SET 01</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#play">PLAY DEMO</a>
+        <a href="#foils">3D FOILS</a>
+        <a href="#factions">FACTIONS</a>
+        <a href="#systems">COMBAT STACK</a>
+      </nav>
+      <a href="#play" id="top-play-demo" class="btn-volt">▶ PLAY WASM DEMO</a>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- MONUMENTAL HERO + STUDIO LAUNCH TRAILER -->
+    <div class="hero-wrap">
+      <section class="hero">
+        <div>
+          <div class="idx-row">
+            <span class="idx-pill">PLAYABLE IN BROWSER</span>
+            <span class="idx-meta">VESPERA-IV // SECTOR 09 // 180+ CARDS</span>
+          </div>
+          <h1 class="hero-title">
+            <span>JADE</span>
+            <span class="volt">MONSOON</span>
+          </h1>
+          <div class="hatch-rule"></div>
+          <div class="hero-sub">COLLECTIBLE HEX WARDECK STRATEGY · 1–3 FACTION COALITIONS</div>
+          <p class="hero-copy">
+            Bring your own 200-point coalition wardeck to a 45–90 minute hex theater. Bid scarce resources in secret for initiative, anchor supply lines with Forward Outposts, and outplay your opponent across a true two-window LIFO combat stack.
+          </p>
+          <div class="hero-ctas">
+            <a href="#play" id="hero-play-demo" class="btn-volt btn-lg">01 // PLAY LIVE WASM DEMO</a>
+            <button type="button" id="watch-trailer-cta" class="btn-ghost btn-lg">02 // WATCH LAUNCH TRAILER</button>
+          </div>
+          <div class="hero-specs">
+            <div class="spec-cell"><div class="spec-k">FACTIONS</div><div class="spec-v">05</div></div>
+            <div class="spec-cell"><div class="spec-k">COALITION</div><div class="spec-v">1–3</div></div>
+            <div class="spec-cell"><div class="spec-k">MATCH TIME</div><div class="spec-v">45–90M</div></div>
+            <div class="spec-cell"><div class="spec-k">CORE POOL</div><div class="spec-v">180+</div></div>
+          </div>
+        </div>
+
+        <div class="monitor-frame">
+          <div class="monitor-bar">
+            <span><span class="live-dot"></span>LAUNCH TRAILER // 1080P 60FPS · 128 BPM</span>
+            <span>00:58 // STEREO AAC</span>
+          </div>
+          <div class="video-stage">
+            <video id="hero-video" preload="metadata" playsinline poster="media/hero_poster.webp">
+              <source src="media/jade_monsoon_promo.mp4" type="video/mp4">
+            </video>
+            <button type="button" id="hero-play-btn" class="video-overlay-play" aria-label="Play Launch Trailer with Sound">
+              <span class="play-diamond">▶</span>
+              <span class="play-caption">PLAY STUDIO LAUNCH TRAILER (AUDIO ON)</span>
+            </button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- SECTION 01: LIVE PLAYABLE WEBASSEMBLY DEMO -->
+    <section class="section" id="play">
+      <div class="sec-head">
+        <div>
+          <div class="idx-row">
+            <span class="idx-pill">01 // LIVE TERMINAL</span>
+            <span class="idx-meta">GODOT 4.8 WEBASSEMBLY · WEBGL2 · ZERO INSTALL</span>
+          </div>
+          <h2 class="sec-title">PLAY THE FULL DEMO IN YOUR BROWSER</h2>
+        </div>
+        <p class="sec-desc">
+          Runs natively via single-threaded WebAssembly on GitHub Pages. Rip your 3 free Welcome Supply Drops, forge 3D Sunpillar Foils, assemble a 1–3 faction coalition, and battle the Tactical AI right here.
+        </p>
+      </div>
+
+      <div class="wasm-shell">
+        <div class="wasm-toolbar">
+          <span><span class="live-dot" id="wasm-status-dot"></span><span id="wasm-status-lbl">STANDBY // CLICK LAUNCH TO STREAM ENGINE</span></span>
+          <div class="wasm-tools-right">
+            <button type="button" class="tool-btn" id="wasm-fs-btn">⛶ FULLSCREEN</button>
+            <a class="tool-btn" href="play/index.html" target="_blank" rel="noopener">↗ OPEN FULL TAB</a>
+          </div>
+        </div>
+        <div class="wasm-viewport" id="wasm-viewport">
+          <div class="wasm-cover" id="wasm-cover">
+            <div class="wasm-cover-card">
+              <span class="idx-pill cyan">WASM BUILD // 1280×720 ADAPTIVE</span>
+              <div class="wasm-cover-title">DEPLOY TO VESPERA-IV</div>
+              <p style="margin:0;color:#b9c6cf;font-size:14.5px;">
+                Full interactive client compiled to WebAssembly. Local browser storage saves your unlocked cards, crafted foils, and custom wardecks automatically.
+              </p>
+              <div class="wasm-pills">
+                <span class="wasm-pill">SOLO SKIRMISH VS AI</span>
+                <span class="wasm-pill">3 FREE SUPPLY DROPS</span>
+                <span class="wasm-pill">3D SUNPILLAR FOILS</span>
+                <span class="wasm-pill">1–3 FACTION DECKBUILDER</span>
+              </div>
+              <button type="button" id="boot-wasm-btn" class="btn-volt btn-lg">▶ BOOT WEBASSEMBLY DEMO</button>
+              <div class="wasm-footnote">Streams ~62 MB (WASM + 180-card WebP pack). Desktop build adds Direct IP / LAN / Tailscale ENet P2P.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 02: INTERACTIVE 3D SUNPILLAR HOLOGRAPHIC FOILS -->
+    <section class="section" id="foils">
+      <div class="sec-head">
+        <div>
+          <div class="idx-row">
+            <span class="idx-pill cyan">02 // COLLECTOR FOILS</span>
+            <span class="idx-meta">NEURAL SUBJECT CUTOUTS · 3D IMAGE PARALLAX · SUNPILLAR OPTICS</span>
+          </div>
+          <h2 class="sec-title">SUNPILLAR 3D HOLOGRAPHIC FOILS</h2>
+        </div>
+        <p class="sec-desc">
+          Move your cursor across any Apex card below. Every holographic foil splits its foreground subject from a multi-scale inpainted background, combining image-only 3D depth parallax with physical thin-film Sunpillar rainbow refraction.
+        </p>
+      </div>
+
+      <div class="foil-grid">
+        <!-- Card 1: Archon Strider -->
+        <div class="holo-card-wrap">
+          <div class="holo-card" style="--accent:#f2b84b">
+            <div class="holo-art-win">
+              <img class="holo-layer holo-bg" src="assets/cards/sol_dreadnought_bg.webp" alt="Archon Strider background" loading="lazy">
+              <img class="holo-layer holo-shadow" src="assets/cards/sol_dreadnought_fg.webp" alt="" loading="lazy">
+              <img class="holo-layer holo-fg" src="assets/cards/sol_dreadnought_fg.webp" alt="Archon Strider Mk.IX" loading="lazy">
+              <div class="holo-sunpillar"></div>
+            </div>
+            <div class="holo-fade"></div><div class="holo-glare"></div><div class="holo-frame-border"></div>
+            <div class="holo-pts">10</div><div class="holo-badge">★ SUNPILLAR</div>
+            <div class="holo-plate">
+              <div class="holo-seam"></div>
+              <div class="holo-name">✦ ARCHON STRIDER MK.IX</div>
+              <div class="holo-sub">SOL.T3 // ARMOR // HOLO</div>
+              <div class="holo-ability">BREAKTHROUGH · HEAVY ARMOR · ARTILLERY</div>
+              <div class="holo-stats">
+                <div class="stat-pill"><span>ATK</span><strong>10</strong></div>
+                <div class="stat-pill def"><span>DEF</span><strong>9</strong></div>
+                <div class="stat-pill hp"><span>HP</span><strong>6</strong></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Card 2: AC-99 Monsoon Gunship -->
+        <div class="holo-card-wrap">
+          <div class="holo-card" style="--accent:#c8ff2e">
+            <div class="holo-art-win">
+              <img class="holo-layer holo-bg" src="assets/cards/riv_spooky_bg.webp" alt="AC-99 Monsoon Gunship background" loading="lazy">
+              <img class="holo-layer holo-shadow" src="assets/cards/riv_spooky_fg.webp" alt="" loading="lazy">
+              <img class="holo-layer holo-fg" src="assets/cards/riv_spooky_fg.webp" alt="AC-99 Monsoon Gunship" loading="lazy">
+              <div class="holo-sunpillar"></div>
+            </div>
+            <div class="holo-fade"></div><div class="holo-glare"></div><div class="holo-frame-border"></div>
+            <div class="holo-pts">10</div><div class="holo-badge">★ SUNPILLAR</div>
+            <div class="holo-plate">
+              <div class="holo-seam"></div>
+              <div class="holo-name">✦ AC-99 MONSOON GUNSHIP</div>
+              <div class="holo-sub">RIV.T3 // AIR // HOLO</div>
+              <div class="holo-ability">ARTILLERY BARRAGE · BREAKTHROUGH · AIRLIFT</div>
+              <div class="holo-stats">
+                <div class="stat-pill"><span>ATK</span><strong>8</strong></div>
+                <div class="stat-pill def"><span>DEF</span><strong>5</strong></div>
+                <div class="stat-pill hp"><span>HP</span><strong>4</strong></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Card 3: Mycelial Leviathan -->
+        <div class="holo-card-wrap">
+          <div class="holo-card" style="--accent:#00e5c3">
+            <div class="holo-art-win">
+              <img class="holo-layer holo-bg" src="assets/cards/myc_goliath_bg.webp" alt="Mycelial Leviathan background" loading="lazy">
+              <img class="holo-layer holo-shadow" src="assets/cards/myc_goliath_fg.webp" alt="" loading="lazy">
+              <img class="holo-layer holo-fg" src="assets/cards/myc_goliath_fg.webp" alt="Mycelial Leviathan" loading="lazy">
+              <div class="holo-sunpillar"></div>
+            </div>
+            <div class="holo-fade"></div><div class="holo-glare"></div><div class="holo-frame-border"></div>
+            <div class="holo-pts">10</div><div class="holo-badge">★ SUNPILLAR</div>
+            <div class="holo-plate">
+              <div class="holo-seam"></div>
+              <div class="holo-name">✦ MYCELIAL LEVIATHAN</div>
+              <div class="holo-sub">MYC.T3 // ARMOR // HOLO</div>
+              <div class="holo-ability">BREAKTHROUGH · REGEN · SPORE RECLAIM</div>
+              <div class="holo-stats">
+                <div class="stat-pill"><span>ATK</span><strong>9</strong></div>
+                <div class="stat-pill def"><span>DEF</span><strong>8</strong></div>
+                <div class="stat-pill hp"><span>HP</span><strong>6</strong></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Card 4: Agent Rei Kuroda -->
+        <div class="holo-card-wrap">
+          <div class="holo-card" style="--accent:#ff3b6b">
+            <div class="holo-art-win">
+              <img class="holo-layer holo-bg" src="assets/cards/kur_hero_rei_bg.webp" alt="Agent Rei Kuroda background" loading="lazy">
+              <img class="holo-layer holo-shadow" src="assets/cards/kur_hero_rei_fg.webp" alt="" loading="lazy">
+              <img class="holo-layer holo-fg" src="assets/cards/kur_hero_rei_fg.webp" alt="Agent Rei Sax Kuroda" loading="lazy">
+              <div class="holo-sunpillar"></div>
+            </div>
+            <div class="holo-fade"></div><div class="holo-glare"></div><div class="holo-frame-border"></div>
+            <div class="holo-pts">08</div><div class="holo-badge">★ SUNPILLAR</div>
+            <div class="holo-plate">
+              <div class="holo-seam"></div>
+              <div class="holo-name">★ AGENT REI 'SAX' KURODA</div>
+              <div class="holo-sub">KUR.T2 // SPY // HOLO</div>
+              <div class="holo-ability">SPY · ASSASSINATE · SABOTAGE · SNIPER</div>
+              <div class="holo-stats">
+                <div class="stat-pill"><span>ATK</span><strong>5</strong></div>
+                <div class="stat-pill def"><span>DEF</span><strong>3</strong></div>
+                <div class="stat-pill hp"><span>HP</span><strong>3</strong></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Card 5: Aegis-Zero Behemoth -->
+        <div class="holo-card-wrap">
+          <div class="holo-card" style="--accent:#ff7a2e">
+            <div class="holo-art-win">
+              <img class="holo-layer holo-bg" src="assets/cards/rus_colossus_bg.webp" alt="Aegis-Zero Behemoth background" loading="lazy">
+              <img class="holo-layer holo-shadow" src="assets/cards/rus_colossus_fg.webp" alt="" loading="lazy">
+              <img class="holo-layer holo-fg" src="assets/cards/rus_colossus_fg.webp" alt="Aegis-Zero Behemoth" loading="lazy">
+              <div class="holo-sunpillar"></div>
+            </div>
+            <div class="holo-fade"></div><div class="holo-glare"></div><div class="holo-frame-border"></div>
+            <div class="holo-pts">10</div><div class="holo-badge">★ SUNPILLAR</div>
+            <div class="holo-plate">
+              <div class="holo-seam"></div>
+              <div class="holo-name">✦ AEGIS-ZERO BEHEMOTH</div>
+              <div class="holo-sub">RUS.T3 // ARMOR // HOLO</div>
+              <div class="holo-ability">HEAVY ARMOR · BREAKTHROUGH · SIEGE</div>
+              <div class="holo-stats">
+                <div class="stat-pill"><span>ATK</span><strong>9</strong></div>
+                <div class="stat-pill def"><span>DEF</span><strong>9</strong></div>
+                <div class="stat-pill hp"><span>HP</span><strong>6</strong></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 03: FIVE FACTIONS OF VESPERA-IV -->
+    <section class="section" id="factions">
+      <div class="sec-head">
+        <div>
+          <div class="idx-row">
+            <span class="idx-pill amber">03 // COALITION ARCHITECT</span>
+            <span class="idx-meta">MONO · DUAL · TRI-FACTION WARDECKS + NEUTRAL MERCENARIES</span>
+          </div>
+          <h2 class="sec-title">FIVE FACTIONS. INFINITE COALITIONS.</h2>
+        </div>
+        <p class="sec-desc">
+          Run a pure Mono-Faction powerhouse with +1 initiative die and Tier III Apex walkers, forge a Dual-Faction alliance unlocking Gold Coalition cards, or assemble a 3-Faction toolkit backed by Neutral Mercenaries.
+        </p>
+      </div>
+
+      <div class="faction-tabs" role="tablist">
+        <button type="button" class="fac-tab active" data-faction="solari" style="--tab-col:#f2b84b">
+          <span class="ft-num">01 // IMPERIAL</span><span class="ft-name">HOUSE SOLARI</span>
+        </button>
+        <button type="button" class="fac-tab" data-faction="riverine" style="--tab-col:#c8ff2e">
+          <span class="ft-num">02 // AIR-CAV</span><span class="ft-name">7TH RIVERINE</span>
+        </button>
+        <button type="button" class="fac-tab" data-faction="mycelial" style="--tab-col:#00e5c3">
+          <span class="ft-num">03 // CANOPY</span><span class="ft-name">MYCELIAL CHOIR</span>
+        </button>
+        <button type="button" class="fac-tab" data-faction="kuronoir" style="--tab-col:#ff3b6b">
+          <span class="ft-num">04 // WETWORK</span><span class="ft-name">KURO-NOIR</span>
+        </button>
+        <button type="button" class="fac-tab" data-faction="rusted" style="--tab-col:#ff7a2e">
+          <span class="ft-num">05 // FOUNDRY</span><span class="ft-name">RUSTED CHORUS</span>
+        </button>
+      </div>
+
+      <div class="faction-stage" id="faction-stage"></div>
+    </section>
+
+    <!-- SECTION 04: TACTICAL ARCHITECTURE + INTERACTIVE LIFO STACK -->
+    <section class="section" id="systems">
+      <div class="sec-head">
+        <div>
+          <div class="idx-row">
+            <span class="idx-pill red">04 // COMBAT ARCHITECTURE</span>
+            <span class="idx-meta">DEFERRED STAGED ASSAULTS · 2-WINDOW LIFO PRIORITY</span>
+          </div>
+          <h2 class="sec-title">HEX WARFARE MEETS THE LIFO STACK</h2>
+        </div>
+        <p class="sec-desc">
+          Armies stage assaults during Action Phases, then every contested hex resolves in a dedicated Combat Phase where both commanders flash reinforcements, counter-ECM, and Hero Fate onto a real LIFO stack.
+        </p>
+      </div>
+
+      <div class="systems-grid">
+        <div class="pillar-list">
+          <article class="pillar">
+            <div class="pillar-num">SYS // 01</div>
+            <h3>SECRET INITIATIVE BIDDING</h3>
+            <p>Each round, inspect your active hand and secretly wager Manpower, Alloy, Juice, or Resin into an 8-die pool. Winner commands 10 AP and goes first; runner-up holds 7 AP and Defender's Prerogative.</p>
+          </article>
+          <article class="pillar cyan">
+            <div class="pillar-num">SYS // 02</div>
+            <h3>FORWARD OUTPOSTS &amp; SUPPLY</h3>
+            <p>Deploy 1-AP Forward Operating Bases, Mobile-Spawn APCs, Rail-Artillery Silos, and Black-Market 2→1 Converters across fog-shrouded jungle tiles to project supply lines onto Amber-Resin Groves.</p>
+          </article>
+          <article class="pillar amber">
+            <div class="pillar-num">SYS // 03</div>
+            <h3>200-POINT WARDECKS</h3>
+            <p>30–45 cards, max 3 copies (1 per Unique Hero/Apex), portable JM1 deck codes, and strict Elo-tested balance across 4 asymmetric resources (MP / AL / JU / RS).</p>
+          </article>
+          <article class="pillar red">
+            <div class="pillar-num">SYS // 04</div>
+            <h3>SOLO AI &amp; P2P TABLES</h3>
+            <p>Play full 45–90 minute matches offline against coalition-aware AI right in this WebAssembly build, or host authoritative zero-server ENet P2P tables over LAN, Direct IP, or Tailscale on desktop.</p>
+          </article>
+        </div>
+
+        <aside class="stack-sim" aria-label="Interactive LIFO Combat Stack Demo">
+          <div class="stack-top">
+            <h3 class="stack-title">INTERACTIVE LIFO STACK</h3>
+            <span class="stack-window-tag" id="stack-window">WINDOW 1 // PRE-COMBAT</span>
+          </div>
+          <div class="stack-items" id="stack-items"></div>
+          <div class="stack-log" id="stack-log"></div>
+          <div class="stack-controls">
+            <button type="button" class="btn-volt" id="stack-next-btn" style="flex:1">STEP 2/5 // ADVANCE STACK ▶</button>
+            <button type="button" class="btn-ghost" id="stack-reset-btn">RESET</button>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- SECTION 05: COLLECT & FORGE -->
+    <section class="section" style="border-bottom:none;">
+      <div class="collect-band">
+        <div class="pack-showcase">
+          <img src="assets/cards/pack_supply.webp" alt="Jade Monsoon Supply Drop Booster Pack" loading="lazy">
+          <div class="pack-sheen"></div>
+        </div>
+        <div>
+          <div class="idx-row">
+            <span class="idx-pill">05 // ZERO PAY-TO-WIN</span>
+            <span class="idx-meta">EARN SCRIP · SALVAGE SCRAP · FORGE SUNPILLAR FOILS</span>
+          </div>
+          <h2 class="sec-title" style="margin-bottom:14px;">CRACK SUPPLY DROPS. FORGE EVERY FOIL.</h2>
+          <p class="sec-desc" style="max-width:680px;margin-bottom:24px;">
+            Every match, contract, and skirmish pays out Scrip for Faction Dossiers and Mercenary Contract Crates. Duplicates automatically convert into Scrap so you can craft missing staples or upgrade any favorite Hero or Apex walker into a 3D Sunpillar Holographic Foil.
+          </p>
+          <div style="display:flex;flex-wrap:wrap;gap:12px;">
+            <a href="#play" class="btn-volt btn-lg" onclick="document.getElementById('boot-wasm-btn')?.click()">▶ OPEN YOUR 3 FREE PACKS IN WASM</a>
+            <a href="play/index.html" target="_blank" rel="noopener" class="btn-ghost btn-lg">↗ STANDALONE FULLSCREEN CLIENT</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div><strong>JADE MONSOON</strong> // VESPERA-IV COLLECTIBLE HEX WARDECK STRATEGY</div>
+    <div>GODOT 4.8 · WEBASSEMBLY + WEBGL2 · SINGLE-THREADED GITHUB PAGES BUILD</div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

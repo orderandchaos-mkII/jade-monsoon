@@ -1,0 +1,5328 @@
+{
+  "cards": [
+    {
+      "id": "sol_hq",
+      "name": "Bastion Aurelia",
+      "faction": "solari",
+      "card_type": "hq",
+      "subtype": "hq",
+      "tier": 1,
+      "rarity": "rare",
+      "deck_points": 0,
+      "unique": true,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 0,
+        "alloy": 0,
+        "juice": 0,
+        "resin": 0
+      },
+      "attack": 4,
+      "defense": 7,
+      "hp": 6,
+      "range": 2,
+      "move": 0,
+      "recon": 3,
+      "stealth": 0,
+      "command_rating": 4,
+      "fate": 1,
+      "supply_range": 4,
+      "abilities": [
+        "command_aura"
+      ],
+      "flavor": "Gold leaf peels in the monsoon humidity, yet the orbital beacon never flickers."
+    },
+    {
+      "id": "sol_fusiliers",
+      "name": "Aurelian Fusiliers",
+      "faction": "solari",
+      "card_type": "unit",
+      "subtype": "infantry",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 2,
+        "alloy": 1,
+        "juice": 0,
+        "resin": 0
+      },
+      "attack": 4,
+      "defense": 4,
+      "hp": 3,
+      "range": 1,
+      "move": 2,
+      "recon": 2,
+      "stealth": 0,
+      "abilities": [
+        "combined_arms"
+      ],
+      "flavor": "Lacquer-plated rifles and white gloves stained permanent river-ochre."
+    },
+    {
+      "id": "sol_outriders",
+      "name": "Gilded Outriders",
+      "faction": "solari",
+      "card_type": "unit",
+      "subtype": "recon",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 1,
+        "alloy": 1,
+        "juice": 1,
+        "resin": 0
+      },
+      "attack": 3,
+      "defense": 3,
+      "hp": 2,
+      "range": 1,
+      "move": 3,
+      "recon": 4,
+      "stealth": 1,
+      "abilities": [
+        "airlift"
+      ],
+      "flavor": "Hover-skiffs skimming two meters above the drowned fern beds."
+    },
+    {
+      "id": "sol_cataphract",
+      "name": "Solar Cataphract Walker",
+      "faction": "solari",
+      "card_type": "unit",
+      "subtype": "armor",
+      "tier": 2,
+      "rarity": "uncommon",
+      "deck_points": 7,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 2,
+        "alloy": 3,
+        "juice": 1,
+        "resin": 0
+      },
+      "attack": 7,
+      "defense": 6,
+      "hp": 4,
+      "range": 1,
+      "move": 2,
+      "recon": 2,
+      "stealth": 0,
+      "abilities": [
+        "breakthrough",
+        "heavy_armor"
+      ],
+      "flavor": "Its ceremonial halberd doubles as a high-voltage canopy cutter."
+    },
+    {
+      "id": "sol_drop_lancers",
+      "name": "Orbital Drop Lancers",
+      "faction": "solari",
+      "card_type": "unit",
+      "subtype": "infantry",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 6,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 2,
+        "alloy": 2,
+        "juice": 1,
+        "resin": 0
+      },
+      "attack": 6,
+      "defense": 5,
+      "hp": 3,
+      "range": 1,
+      "move": 2,
+      "recon": 3,
+      "stealth": 0,
+      "abilities": [
+        "drop_pod",
+        "breakthrough"
+      ],
+      "flavor": "Meteors of brass tearing through thunderheads straight onto the landing zone."
+    },
+    {
+      "id": "sol_howitzer",
+      "name": "Sunburst Field Mortar",
+      "faction": "solari",
+      "card_type": "unit",
+      "subtype": "artillery",
+      "tier": 2,
+      "rarity": "uncommon",
+      "deck_points": 6,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 1,
+        "alloy": 3,
+        "juice": 1,
+        "resin": 0
+      },
+      "attack": 7,
+      "defense": 3,
+      "hp": 3,
+      "range": 3,
+      "move": 2,
+      "recon": 2,
+      "stealth": 0,
+      "abilities": [
+        "artillery_barrage"
+      ],
+      "flavor": "Every shell sings a single brass chord before the ridge disappears."
+    },
+    {
+      "id": "sol_dreadnought",
+      "name": "Archon Strider Mk.IX",
+      "faction": "solari",
+      "card_type": "unit",
+      "subtype": "armor",
+      "tier": 3,
+      "rarity": "epic",
+      "deck_points": 10,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 2,
+        "alloy": 4,
+        "juice": 2,
+        "resin": 1
+      },
+      "attack": 10,
+      "defense": 9,
+      "hp": 6,
+      "range": 2,
+      "move": 2,
+      "recon": 3,
+      "stealth": 0,
+      "abilities": [
+        "breakthrough",
+        "heavy_armor",
+        "artillery_barrage"
+      ],
+      "flavor": "A cathedral of servo-steel wading chest-deep through glowing mangrove fog."
+    },
+    {
+      "id": "sol_hero_kestrel",
+      "name": "Marshal Vane Kestrel",
+      "faction": "solari",
+      "card_type": "hero",
+      "subtype": "commander",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 8,
+      "unique": true,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 2,
+        "alloy": 2,
+        "juice": 0,
+        "resin": 2
+      },
+      "attack": 5,
+      "defense": 5,
+      "hp": 4,
+      "range": 1,
+      "move": 3,
+      "recon": 3,
+      "stealth": 0,
+      "command_rating": 5,
+      "fate": 3,
+      "abilities": [
+        "tactician",
+        "combined_arms"
+      ],
+      "flavor": "Keeps a vintage jazz cassette playing inside his command helmet."
+    },
+    {
+      "id": "sol_hero_sable",
+      "name": "Lady Mira Solari",
+      "faction": "solari",
+      "card_type": "hero",
+      "subtype": "scientist",
+      "tier": 3,
+      "rarity": "epic",
+      "deck_points": 9,
+      "unique": true,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 1,
+        "alloy": 1,
+        "juice": 1,
+        "resin": 3
+      },
+      "attack": 4,
+      "defense": 5,
+      "hp": 4,
+      "range": 2,
+      "move": 2,
+      "recon": 4,
+      "stealth": 1,
+      "command_rating": 4,
+      "fate": 4,
+      "abilities": [
+        "scientist",
+        "hand_plus_1"
+      ],
+      "flavor": "Reads resin currents the way navigators once read starlight."
+    },
+    {
+      "id": "sol_collector",
+      "name": "Imperial Tithe Derrick",
+      "faction": "solari",
+      "card_type": "facility",
+      "subtype": "collector",
+      "facility_kind": "collector",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 1,
+        "alloy": 2,
+        "juice": 0,
+        "resin": 0
+      },
+      "attack": 1,
+      "defense": 3,
+      "hp": 3,
+      "range": 1,
+      "move": 0,
+      "recon": 2,
+      "stealth": 0,
+      "supply_range": 2,
+      "abilities": [
+        "harvest_bonus"
+      ],
+      "flavor": "Pumps liquid amber straight into sealed orbital canisters."
+    },
+    {
+      "id": "sol_firebase",
+      "name": "Gilded Forward Keep",
+      "faction": "solari",
+      "card_type": "facility",
+      "subtype": "firebase",
+      "facility_kind": "firebase",
+      "tier": 1,
+      "rarity": "uncommon",
+      "deck_points": 6,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 1,
+        "alloy": 3,
+        "juice": 1,
+        "resin": 0
+      },
+      "attack": 3,
+      "defense": 5,
+      "hp": 5,
+      "range": 2,
+      "move": 0,
+      "recon": 3,
+      "stealth": 0,
+      "supply_range": 3,
+      "abilities": [],
+      "flavor": "Pre-fab armored bastions bolted into jungle limestone overnight."
+    },
+    {
+      "id": "sol_college",
+      "name": "Solari War College",
+      "faction": "solari",
+      "card_type": "facility",
+      "subtype": "college",
+      "facility_kind": "college",
+      "tier": 2,
+      "rarity": "uncommon",
+      "deck_points": 5,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 1,
+        "alloy": 2,
+        "juice": 1,
+        "resin": 1
+      },
+      "attack": 1,
+      "defense": 3,
+      "hp": 3,
+      "range": 1,
+      "move": 0,
+      "recon": 2,
+      "stealth": 0,
+      "supply_range": 1,
+      "abilities": [
+        "tactic_supply"
+      ],
+      "flavor": "CRT map tables humming with three centuries of dueling doctrine."
+    },
+    {
+      "id": "sol_tech_shield",
+      "name": "Holtzman Field Harness",
+      "faction": "solari",
+      "card_type": "tech",
+      "subtype": "attachment",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 5,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 0,
+        "alloy": 1,
+        "juice": 2,
+        "resin": 2
+      },
+      "bonuses": {
+        "attack": 0,
+        "defense": 3,
+        "hp": 1,
+        "abilities": [
+          "heavy_armor"
+        ]
+      },
+      "flavor": "Air shimmers violet whenever kinetic slugs slam into the barrier."
+    },
+    {
+      "id": "sol_tactic_salvo",
+      "name": "Orbital Targeting Lock",
+      "faction": "solari",
+      "card_type": "tactic",
+      "subtype": "combat",
+      "tier": 1,
+      "rarity": "uncommon",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 0,
+        "alloy": 0,
+        "juice": 1,
+        "resin": 1
+      },
+      "effect": {
+        "type": "add_attack_dice",
+        "value": 3
+      },
+      "flavor": "A red laser dot trembles on wet leaves; three seconds later, noon arrives at midnight."
+    },
+    {
+      "id": "riv_hq",
+      "name": "Firebase Saigon-9",
+      "faction": "riverine",
+      "card_type": "hq",
+      "subtype": "hq",
+      "tier": 1,
+      "rarity": "rare",
+      "deck_points": 0,
+      "unique": true,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 0,
+        "alloy": 0,
+        "juice": 0,
+        "resin": 0
+      },
+      "attack": 4,
+      "defense": 6,
+      "hp": 6,
+      "range": 2,
+      "move": 0,
+      "recon": 3,
+      "stealth": 0,
+      "command_rating": 3,
+      "fate": 1,
+      "supply_range": 4,
+      "abilities": [
+        "airlift"
+      ],
+      "flavor": "Mud, diesel exhaust, steel Marston matting, and rotors spinning in the fog."
+    },
+    {
+      "id": "riv_grunts",
+      "name": "7th Jungle Riflemen",
+      "faction": "riverine",
+      "card_type": "unit",
+      "subtype": "infantry",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 2,
+        "alloy": 1,
+        "juice": 0,
+        "resin": 0
+      },
+      "attack": 3,
+      "defense": 3,
+      "hp": 3,
+      "range": 1,
+      "move": 2,
+      "recon": 2,
+      "stealth": 1,
+      "abilities": [
+        "combined_arms"
+      ],
+      "flavor": "Three weeks in wet boots and still the first boots onto the ridge."
+    },
+    {
+      "id": "riv_lrrp",
+      "name": "Canopy LRRP Patrol",
+      "faction": "riverine",
+      "card_type": "unit",
+      "subtype": "recon",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 5,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 2,
+        "alloy": 0,
+        "juice": 1,
+        "resin": 0
+      },
+      "attack": 3,
+      "defense": 2,
+      "hp": 2,
+      "range": 1,
+      "move": 3,
+      "recon": 5,
+      "stealth": 3,
+      "abilities": [
+        "sniper"
+      ],
+      "flavor": "Painted in bioluminescent mud, whispering grid coordinates into static."
+    },
+    {
+      "id": "riv_huey",
+      "name": "Valkyrie-77 Airlift VTOL",
+      "faction": "riverine",
+      "card_type": "unit",
+      "subtype": "air",
+      "tier": 1,
+      "rarity": "uncommon",
+      "deck_points": 6,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 1,
+        "alloy": 2,
+        "juice": 2,
+        "resin": 0
+      },
+      "attack": 4,
+      "defense": 2,
+      "hp": 3,
+      "range": 2,
+      "move": 3,
+      "recon": 4,
+      "stealth": 0,
+      "supply_range": 1,
+      "abilities": [
+        "airlift"
+      ],
+      "flavor": "Drops ammo crates and extracts wounded straight through mortar smoke."
+    },
+    {
+      "id": "riv_gunboat",
+      "name": "Delta Monitor Barge",
+      "faction": "riverine",
+      "card_type": "unit",
+      "subtype": "armor",
+      "tier": 2,
+      "rarity": "uncommon",
+      "deck_points": 6,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 2,
+        "alloy": 2,
+        "juice": 1,
+        "resin": 0
+      },
+      "attack": 6,
+      "defense": 5,
+      "hp": 4,
+      "range": 2,
+      "move": 2,
+      "recon": 2,
+      "stealth": 0,
+      "abilities": [
+        "combined_arms"
+      ],
+      "flavor": "Twin autocannons chewing through mangrove roots and alien carapace alike."
+    },
+    {
+      "id": "riv_napalm",
+      "name": "Agent Amber Bomber",
+      "faction": "riverine",
+      "card_type": "unit",
+      "subtype": "air",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 8,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 1,
+        "alloy": 2,
+        "juice": 2,
+        "resin": 2
+      },
+      "attack": 6,
+      "defense": 3,
+      "hp": 3,
+      "range": 3,
+      "move": 3,
+      "recon": 3,
+      "stealth": 0,
+      "abilities": [
+        "artillery_barrage",
+        "defoliate",
+        "airlift"
+      ],
+      "flavor": "Turns a kilometer of whistling alien canopy into quiet glowing ash."
+    },
+    {
+      "id": "riv_spooky",
+      "name": "AC-99 Monsoon Gunship",
+      "faction": "riverine",
+      "card_type": "unit",
+      "subtype": "air",
+      "tier": 3,
+      "rarity": "epic",
+      "deck_points": 10,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 2,
+        "alloy": 3,
+        "juice": 3,
+        "resin": 2
+      },
+      "attack": 8,
+      "defense": 5,
+      "hp": 4,
+      "range": 3,
+      "move": 4,
+      "recon": 4,
+      "stealth": 0,
+      "supply_range": 1,
+      "abilities": [
+        "artillery_barrage",
+        "breakthrough",
+        "airlift"
+      ],
+      "flavor": "Pours ribbons of phosphor tracers from the storm clouds like neon rain."
+    },
+    {
+      "id": "riv_hero_colonel",
+      "name": "Col. 'Smoke' Halvorsen",
+      "faction": "riverine",
+      "card_type": "hero",
+      "subtype": "commander",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 8,
+      "unique": true,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 2,
+        "alloy": 1,
+        "juice": 1,
+        "resin": 2
+      },
+      "attack": 5,
+      "defense": 4,
+      "hp": 4,
+      "range": 2,
+      "move": 3,
+      "recon": 4,
+      "stealth": 0,
+      "command_rating": 4,
+      "fate": 3,
+      "supply_range": 1,
+      "abilities": [
+        "airlift",
+        "combined_arms"
+      ],
+      "flavor": "Lights cigars off hot rotor exhaust and calls artillery on his own grid."
+    },
+    {
+      "id": "riv_hero_doc",
+      "name": "Sgt. Mako Takahashi",
+      "faction": "riverine",
+      "card_type": "hero",
+      "subtype": "tactician",
+      "tier": 1,
+      "rarity": "uncommon",
+      "deck_points": 6,
+      "unique": true,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 2,
+        "alloy": 0,
+        "juice": 1,
+        "resin": 1
+      },
+      "attack": 3,
+      "defense": 4,
+      "hp": 3,
+      "range": 1,
+      "move": 2,
+      "recon": 4,
+      "stealth": 2,
+      "command_rating": 3,
+      "fate": 2,
+      "abilities": [
+        "tactician",
+        "sniper"
+      ],
+      "flavor": "Knows every bend of the river and every radio frequency on the moon."
+    },
+    {
+      "id": "riv_collector",
+      "name": "Field Pump Station",
+      "faction": "riverine",
+      "card_type": "facility",
+      "subtype": "collector",
+      "facility_kind": "collector",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 1,
+        "alloy": 2,
+        "juice": 0,
+        "resin": 0
+      },
+      "attack": 2,
+      "defense": 3,
+      "hp": 3,
+      "range": 1,
+      "move": 0,
+      "recon": 2,
+      "stealth": 0,
+      "supply_range": 2,
+      "abilities": [],
+      "flavor": "Sandbags, corrugated tin, and diesel siphons roaring all night."
+    },
+    {
+      "id": "riv_firebase",
+      "name": "Hilltop Firebase Echo",
+      "faction": "riverine",
+      "card_type": "facility",
+      "subtype": "firebase",
+      "facility_kind": "firebase",
+      "tier": 1,
+      "rarity": "uncommon",
+      "deck_points": 6,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 2,
+        "alloy": 2,
+        "juice": 1,
+        "resin": 0
+      },
+      "attack": 3,
+      "defense": 5,
+      "hp": 4,
+      "range": 2,
+      "move": 0,
+      "recon": 3,
+      "stealth": 0,
+      "supply_range": 3,
+      "abilities": [
+        "artillery_barrage"
+      ],
+      "flavor": "Dug into red clay with 155mm barrels aimed at every compass bearing."
+    },
+    {
+      "id": "riv_lab",
+      "name": "Field Ordnance Depot",
+      "faction": "riverine",
+      "card_type": "facility",
+      "subtype": "lab",
+      "facility_kind": "lab",
+      "tier": 2,
+      "rarity": "uncommon",
+      "deck_points": 5,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 1,
+        "alloy": 2,
+        "juice": 2,
+        "resin": 0
+      },
+      "attack": 1,
+      "defense": 3,
+      "hp": 3,
+      "range": 1,
+      "move": 0,
+      "recon": 2,
+      "stealth": 0,
+      "supply_range": 1,
+      "abilities": [
+        "tech_supply"
+      ],
+      "flavor": "Welders bolting salvaged alien optics onto standard-issue carbines."
+    },
+    {
+      "id": "riv_tech_phosphor",
+      "name": "Phosphor Rounds Kit",
+      "faction": "riverine",
+      "card_type": "tech",
+      "subtype": "attachment",
+      "tier": 1,
+      "rarity": "uncommon",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 0,
+        "alloy": 1,
+        "juice": 2,
+        "resin": 1
+      },
+      "bonuses": {
+        "attack": 2,
+        "defense": 0,
+        "hp": 0,
+        "abilities": [
+          "defoliate"
+        ]
+      },
+      "flavor": "Burns wet, burns bright, burns straight through fungal plating."
+    },
+    {
+      "id": "riv_tactic_broken_arrow",
+      "name": "Danger Close Barrage",
+      "faction": "riverine",
+      "card_type": "tactic",
+      "subtype": "combat",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 0,
+        "alloy": 0,
+        "juice": 2,
+        "resin": 0
+      },
+      "effect": {
+        "type": "air_strike",
+        "value": 2
+      },
+      "flavor": "Pop yellow smoke and hug the mud."
+    },
+    {
+      "id": "myc_hq",
+      "name": "The Mother Frond",
+      "faction": "mycelial",
+      "card_type": "hq",
+      "subtype": "hq",
+      "tier": 1,
+      "rarity": "rare",
+      "deck_points": 0,
+      "unique": true,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 0,
+        "alloy": 0,
+        "juice": 0,
+        "resin": 0
+      },
+      "attack": 4,
+      "defense": 6,
+      "hp": 7,
+      "range": 2,
+      "move": 0,
+      "recon": 3,
+      "stealth": 1,
+      "command_rating": 3,
+      "fate": 1,
+      "supply_range": 4,
+      "abilities": [
+        "spore_harvest",
+        "regen",
+        "spore_reclaim"
+      ],
+      "flavor": "A hundred-meter bioluminescent lotus breathing calm telepathic static."
+    },
+    {
+      "id": "myc_drones",
+      "name": "Symbiote Striders",
+      "faction": "mycelial",
+      "card_type": "unit",
+      "subtype": "infantry",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 2,
+        "alloy": 0,
+        "juice": 0,
+        "resin": 1
+      },
+      "attack": 4,
+      "defense": 3,
+      "hp": 3,
+      "range": 1,
+      "move": 2,
+      "recon": 2,
+      "stealth": 2,
+      "abilities": [
+        "regen"
+      ],
+      "flavor": "Six-limbed pollinators grafted onto forgotten colonist dive-suits."
+    },
+    {
+      "id": "myc_moth",
+      "name": "Lantern-Moth Scouts",
+      "faction": "mycelial",
+      "card_type": "unit",
+      "subtype": "recon",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 1,
+        "alloy": 0,
+        "juice": 1,
+        "resin": 1
+      },
+      "attack": 3,
+      "defense": 3,
+      "hp": 2,
+      "range": 1,
+      "move": 3,
+      "recon": 5,
+      "stealth": 3,
+      "abilities": [
+        "airlift"
+      ],
+      "flavor": "Translucent wings pulsing in soft cyan over sleeping enemy camps."
+    },
+    {
+      "id": "myc_stalker",
+      "name": "Hollow-Back Stalker",
+      "faction": "mycelial",
+      "card_type": "unit",
+      "subtype": "infantry",
+      "tier": 2,
+      "rarity": "uncommon",
+      "deck_points": 6,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 2,
+        "alloy": 0,
+        "juice": 1,
+        "resin": 2
+      },
+      "attack": 6,
+      "defense": 4,
+      "hp": 4,
+      "range": 1,
+      "move": 3,
+      "recon": 3,
+      "stealth": 4,
+      "abilities": [
+        "stealth_strike",
+        "spore_reclaim"
+      ],
+      "flavor": "Mimics the exact silhouette of a downed gunship until you step close."
+    },
+    {
+      "id": "myc_mortar",
+      "name": "Spore-Pod Lobber",
+      "faction": "mycelial",
+      "card_type": "unit",
+      "subtype": "artillery",
+      "tier": 2,
+      "rarity": "uncommon",
+      "deck_points": 6,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 1,
+        "alloy": 0,
+        "juice": 1,
+        "resin": 2
+      },
+      "attack": 7,
+      "defense": 3,
+      "hp": 3,
+      "range": 3,
+      "move": 2,
+      "recon": 2,
+      "stealth": 1,
+      "abilities": [
+        "artillery_barrage",
+        "spore_reclaim"
+      ],
+      "flavor": "Blisters swell with emerald gas, then burst across the valley floor."
+    },
+    {
+      "id": "myc_goliath",
+      "name": "Mycelial Leviathan",
+      "faction": "mycelial",
+      "card_type": "unit",
+      "subtype": "armor",
+      "tier": 3,
+      "rarity": "epic",
+      "deck_points": 10,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 3,
+        "alloy": 0,
+        "juice": 1,
+        "resin": 3
+      },
+      "attack": 9,
+      "defense": 8,
+      "hp": 6,
+      "range": 1,
+      "move": 2,
+      "recon": 2,
+      "stealth": 0,
+      "abilities": [
+        "breakthrough",
+        "regen",
+        "spore_reclaim"
+      ],
+      "flavor": "An entire ecosystem walking on calcified mangrove legs."
+    },
+    {
+      "id": "myc_wasp",
+      "name": "Resin-Needle Swarm",
+      "faction": "mycelial",
+      "card_type": "unit",
+      "subtype": "air",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 7,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 2,
+        "alloy": 0,
+        "juice": 1,
+        "resin": 2
+      },
+      "attack": 6,
+      "defense": 4,
+      "hp": 3,
+      "range": 2,
+      "move": 3,
+      "recon": 3,
+      "stealth": 2,
+      "abilities": [
+        "sniper",
+        "airlift"
+      ],
+      "flavor": "Hums in minor-seventh chords while seeking exposed flight visors."
+    },
+    {
+      "id": "myc_hero_singer",
+      "name": "Cantor Olea-7",
+      "faction": "mycelial",
+      "card_type": "hero",
+      "subtype": "scientist",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 8,
+      "unique": true,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 2,
+        "alloy": 0,
+        "juice": 0,
+        "resin": 3
+      },
+      "attack": 4,
+      "defense": 5,
+      "hp": 4,
+      "range": 2,
+      "move": 2,
+      "recon": 4,
+      "stealth": 2,
+      "command_rating": 4,
+      "fate": 3,
+      "abilities": [
+        "scientist",
+        "regen",
+        "spore_reclaim"
+      ],
+      "flavor": "Half botanist, half blooming coral\u2014speaks for the root network."
+    },
+    {
+      "id": "myc_hero_bloom",
+      "name": "The Pale Tendril",
+      "faction": "mycelial",
+      "card_type": "hero",
+      "subtype": "commander",
+      "tier": 3,
+      "rarity": "epic",
+      "deck_points": 9,
+      "unique": true,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 3,
+        "alloy": 0,
+        "juice": 0,
+        "resin": 3
+      },
+      "attack": 6,
+      "defense": 6,
+      "hp": 5,
+      "range": 1,
+      "move": 3,
+      "recon": 3,
+      "stealth": 3,
+      "command_rating": 4,
+      "fate": 4,
+      "abilities": [
+        "breakthrough",
+        "regen"
+      ],
+      "flavor": "Never rushes; it simply grows over whatever refuses to leave."
+    },
+    {
+      "id": "myc_collector",
+      "name": "Symbiont Tap-Root",
+      "faction": "mycelial",
+      "card_type": "facility",
+      "subtype": "collector",
+      "facility_kind": "collector",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 2,
+        "alloy": 0,
+        "juice": 0,
+        "resin": 1
+      },
+      "attack": 2,
+      "defense": 3,
+      "hp": 3,
+      "range": 1,
+      "move": 0,
+      "recon": 2,
+      "stealth": 1,
+      "supply_range": 2,
+      "abilities": [
+        "harvest_bonus",
+        "regen"
+      ],
+      "flavor": "Drinks deep from amber veins without spilling a single drop."
+    },
+    {
+      "id": "myc_firebase",
+      "name": "Spore Spire Nest",
+      "faction": "mycelial",
+      "card_type": "facility",
+      "subtype": "firebase",
+      "facility_kind": "firebase",
+      "tier": 1,
+      "rarity": "uncommon",
+      "deck_points": 6,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 2,
+        "alloy": 0,
+        "juice": 1,
+        "resin": 2
+      },
+      "attack": 3,
+      "defense": 5,
+      "hp": 5,
+      "range": 2,
+      "move": 0,
+      "recon": 3,
+      "stealth": 1,
+      "supply_range": 3,
+      "abilities": [
+        "regen",
+        "spore_reclaim"
+      ],
+      "flavor": "Warm translucent walls pulse gently in the night rain."
+    },
+    {
+      "id": "myc_lab",
+      "name": "Chrysalis Vat",
+      "faction": "mycelial",
+      "card_type": "facility",
+      "subtype": "lab",
+      "facility_kind": "lab",
+      "tier": 2,
+      "rarity": "uncommon",
+      "deck_points": 5,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 1,
+        "alloy": 0,
+        "juice": 1,
+        "resin": 2
+      },
+      "attack": 1,
+      "defense": 3,
+      "hp": 4,
+      "range": 1,
+      "move": 0,
+      "recon": 2,
+      "stealth": 1,
+      "supply_range": 1,
+      "abilities": [
+        "tech_supply",
+        "regen"
+      ],
+      "flavor": "Grafts luminous chitin and lung-filters onto willing hosts."
+    },
+    {
+      "id": "myc_tech_carapace",
+      "name": "Living Chitin Graft",
+      "faction": "mycelial",
+      "card_type": "tech",
+      "subtype": "attachment",
+      "tier": 1,
+      "rarity": "uncommon",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 1,
+        "alloy": 0,
+        "juice": 0,
+        "resin": 2
+      },
+      "bonuses": {
+        "attack": 0,
+        "defense": 2,
+        "hp": 2,
+        "abilities": [
+          "regen"
+        ]
+      },
+      "flavor": "Closes bullet wounds before the echo fades across the gorge."
+    },
+    {
+      "id": "myc_tactic_bloom",
+      "name": "Hallucinogenic Mist",
+      "faction": "mycelial",
+      "card_type": "tactic",
+      "subtype": "combat",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 0,
+        "alloy": 0,
+        "juice": 0,
+        "resin": 2
+      },
+      "effect": {
+        "type": "cancel_hits",
+        "value": 2
+      },
+      "flavor": "Gunners fire wildly at giant glowing jellyfish that aren't there."
+    },
+    {
+      "id": "kur_hq",
+      "name": "Blue Note Riverbarge",
+      "faction": "kuronoir",
+      "card_type": "hq",
+      "subtype": "hq",
+      "tier": 1,
+      "rarity": "rare",
+      "deck_points": 0,
+      "unique": true,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 0,
+        "alloy": 0,
+        "juice": 0,
+        "resin": 0
+      },
+      "attack": 4,
+      "defense": 6,
+      "hp": 6,
+      "range": 2,
+      "move": 0,
+      "recon": 4,
+      "stealth": 2,
+      "command_rating": 3,
+      "fate": 2,
+      "supply_range": 4,
+      "abilities": [
+        "bribe_master"
+      ],
+      "flavor": "Neon crimson reflects off black river water while saxophone notes drift past sonar nets."
+    },
+    {
+      "id": "kur_fixers",
+      "name": "Raincoat Enforcers",
+      "faction": "kuronoir",
+      "card_type": "unit",
+      "subtype": "infantry",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 2,
+        "alloy": 0,
+        "juice": 1,
+        "resin": 0
+      },
+      "attack": 4,
+      "defense": 3,
+      "hp": 3,
+      "range": 1,
+      "move": 2,
+      "recon": 3,
+      "stealth": 2,
+      "abilities": [
+        "stealth_strike"
+      ],
+      "flavor": "Suppressed submachine guns tucked beneath translucent vinyl coats."
+    },
+    {
+      "id": "kur_ghost",
+      "name": "Midnight Wiretappers",
+      "faction": "kuronoir",
+      "card_type": "unit",
+      "subtype": "recon",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 5,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 1,
+        "alloy": 0,
+        "juice": 2,
+        "resin": 0
+      },
+      "attack": 2,
+      "defense": 2,
+      "hp": 2,
+      "range": 1,
+      "move": 3,
+      "recon": 5,
+      "stealth": 4,
+      "abilities": [
+        "spy",
+        "sabotage"
+      ],
+      "flavor": "They hear your orders before your own radio operator finishes transcribing them."
+    },
+    {
+      "id": "kur_blade",
+      "name": "Velvet Viper Assassins",
+      "faction": "kuronoir",
+      "card_type": "unit",
+      "subtype": "infantry",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 7,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 2,
+        "alloy": 1,
+        "juice": 1,
+        "resin": 1
+      },
+      "attack": 6,
+      "defense": 3,
+      "hp": 2,
+      "range": 2,
+      "move": 3,
+      "recon": 4,
+      "stealth": 5,
+      "abilities": [
+        "sniper",
+        "stealth_strike",
+        "assassinate"
+      ],
+      "flavor": "Ceramic monoblades pass straight through thermal shields without a spark."
+    },
+    {
+      "id": "kur_skimmer",
+      "name": "Nocturne Stealth Skiff",
+      "faction": "kuronoir",
+      "card_type": "unit",
+      "subtype": "air",
+      "tier": 2,
+      "rarity": "uncommon",
+      "deck_points": 6,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 1,
+        "alloy": 2,
+        "juice": 2,
+        "resin": 0
+      },
+      "attack": 5,
+      "defense": 4,
+      "hp": 3,
+      "range": 2,
+      "move": 3,
+      "recon": 4,
+      "stealth": 4,
+      "abilities": [
+        "airlift",
+        "stealth_strike"
+      ],
+      "flavor": "Whisper-baffled turbines gliding beneath radar elevation."
+    },
+    {
+      "id": "kur_jammer",
+      "name": "Phantom ECM Gun-Truck",
+      "faction": "kuronoir",
+      "card_type": "unit",
+      "subtype": "armor",
+      "tier": 2,
+      "rarity": "uncommon",
+      "deck_points": 6,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 1,
+        "alloy": 2,
+        "juice": 2,
+        "resin": 1
+      },
+      "attack": 5,
+      "defense": 5,
+      "hp": 4,
+      "range": 2,
+      "move": 2,
+      "recon": 4,
+      "stealth": 2,
+      "abilities": [
+        "radar_array"
+      ],
+      "flavor": "Floods hostile displays with ghost blips and late-night blues."
+    },
+    {
+      "id": "kur_specter",
+      "name": "Zero-Hour Rail Walker",
+      "faction": "kuronoir",
+      "card_type": "unit",
+      "subtype": "armor",
+      "tier": 3,
+      "rarity": "epic",
+      "deck_points": 10,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 1,
+        "alloy": 3,
+        "juice": 2,
+        "resin": 3
+      },
+      "attack": 9,
+      "defense": 6,
+      "hp": 5,
+      "range": 3,
+      "move": 3,
+      "recon": 4,
+      "stealth": 4,
+      "abilities": [
+        "sniper",
+        "stealth_strike"
+      ],
+      "flavor": "Uncloaks for half a heartbeat; leaves a smoking crater where the command tent stood."
+    },
+    {
+      "id": "kur_hero_rei",
+      "name": "Agent Rei 'Sax' Kuroda",
+      "faction": "kuronoir",
+      "card_type": "hero",
+      "subtype": "spy",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 8,
+      "unique": true,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 2,
+        "alloy": 0,
+        "juice": 2,
+        "resin": 2
+      },
+      "attack": 5,
+      "defense": 3,
+      "hp": 3,
+      "range": 2,
+      "move": 3,
+      "recon": 5,
+      "stealth": 5,
+      "command_rating": 3,
+      "fate": 4,
+      "abilities": [
+        "spy",
+        "assassinate",
+        "sabotage",
+        "sniper"
+      ],
+      "flavor": "Never misses a contract, never misses the bridge on 'Round Midnight'."
+    },
+    {
+      "id": "kur_hero_broker",
+      "name": "The Velvet Broker",
+      "faction": "kuronoir",
+      "card_type": "hero",
+      "subtype": "commander",
+      "tier": 3,
+      "rarity": "epic",
+      "deck_points": 9,
+      "unique": true,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 1,
+        "alloy": 0,
+        "juice": 2,
+        "resin": 3
+      },
+      "attack": 3,
+      "defense": 5,
+      "hp": 4,
+      "range": 2,
+      "move": 2,
+      "recon": 5,
+      "stealth": 4,
+      "command_rating": 4,
+      "fate": 5,
+      "abilities": [
+        "bribe_master",
+        "tactician",
+        "hand_plus_1"
+      ],
+      "flavor": "Every warlord on Vespera-IV has a price\u2014usually paid in pure amber."
+    },
+    {
+      "id": "kur_collector",
+      "name": "Black-Market Smuggler Dock",
+      "faction": "kuronoir",
+      "card_type": "facility",
+      "subtype": "collector",
+      "facility_kind": "collector",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 1,
+        "alloy": 1,
+        "juice": 1,
+        "resin": 0
+      },
+      "attack": 1,
+      "defense": 3,
+      "hp": 3,
+      "range": 1,
+      "move": 0,
+      "recon": 3,
+      "stealth": 2,
+      "supply_range": 2,
+      "abilities": [],
+      "flavor": "Unmarked crates slip past customs under lantern-lit mangrove arches."
+    },
+    {
+      "id": "kur_intel",
+      "name": "Neon Listening Post",
+      "faction": "kuronoir",
+      "card_type": "facility",
+      "subtype": "intel",
+      "facility_kind": "intel",
+      "tier": 1,
+      "rarity": "uncommon",
+      "deck_points": 5,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 0,
+        "alloy": 1,
+        "juice": 2,
+        "resin": 1
+      },
+      "attack": 1,
+      "defense": 3,
+      "hp": 3,
+      "range": 1,
+      "move": 0,
+      "recon": 6,
+      "stealth": 3,
+      "supply_range": 2,
+      "abilities": [
+        "radar_array"
+      ],
+      "flavor": "Spools magnetic tape around the clock, snagging every whisper in the canopy."
+    },
+    {
+      "id": "kur_firebase",
+      "name": "Safehouse Mirage",
+      "faction": "kuronoir",
+      "card_type": "facility",
+      "subtype": "firebase",
+      "facility_kind": "firebase",
+      "tier": 2,
+      "rarity": "uncommon",
+      "deck_points": 6,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 1,
+        "alloy": 2,
+        "juice": 2,
+        "resin": 1
+      },
+      "attack": 3,
+      "defense": 4,
+      "hp": 4,
+      "range": 2,
+      "move": 0,
+      "recon": 4,
+      "stealth": 3,
+      "supply_range": 3,
+      "abilities": [
+        "bribe_master"
+      ],
+      "flavor": "Looks like an abandoned tea shack until the gun shutters drop."
+    },
+    {
+      "id": "kur_tech_cloak",
+      "name": "Thermoptic Rain-Weave",
+      "faction": "kuronoir",
+      "card_type": "tech",
+      "subtype": "attachment",
+      "tier": 1,
+      "rarity": "rare",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 0,
+        "alloy": 0,
+        "juice": 1,
+        "resin": 1
+      },
+      "bonuses": {
+        "attack": 2,
+        "defense": 1,
+        "hp": 1,
+        "stealth": 3,
+        "abilities": [
+          "stealth_strike"
+        ]
+      },
+      "flavor": "Bends monsoon glare into pure empty jungle."
+    },
+    {
+      "id": "kur_tactic_rigged",
+      "name": "Loaded Dice Gambit",
+      "faction": "kuronoir",
+      "card_type": "tactic",
+      "subtype": "combat",
+      "tier": 1,
+      "rarity": "uncommon",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 0,
+        "alloy": 0,
+        "juice": 1,
+        "resin": 1
+      },
+      "effect": {
+        "type": "cancel_and_fate",
+        "cancel": 2,
+        "fate": 2
+      },
+      "flavor": "In the back room of the Blue Note, luck is just another line item."
+    },
+    {
+      "id": "rus_hq",
+      "name": "Monolith Relay-01",
+      "faction": "rusted",
+      "card_type": "hq",
+      "subtype": "hq",
+      "tier": 1,
+      "rarity": "rare",
+      "deck_points": 0,
+      "unique": true,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 0,
+        "alloy": 0,
+        "juice": 0,
+        "resin": 0
+      },
+      "attack": 5,
+      "defense": 7,
+      "hp": 7,
+      "range": 2,
+      "move": 0,
+      "recon": 4,
+      "stealth": 0,
+      "command_rating": 3,
+      "fate": 1,
+      "supply_range": 4,
+      "abilities": [
+        "auto_foundry",
+        "hand_plus_1",
+        "radar_array"
+      ],
+      "flavor": "Vines crawl across cracked amber CRTs still broadcasting 200-year-old telemetry."
+    },
+    {
+      "id": "rus_chassis",
+      "name": "Moss-Clad Sentinels",
+      "faction": "rusted",
+      "card_type": "unit",
+      "subtype": "infantry",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 0,
+        "alloy": 2,
+        "juice": 1,
+        "resin": 0
+      },
+      "attack": 3,
+      "defense": 5,
+      "hp": 3,
+      "range": 1,
+      "move": 2,
+      "recon": 2,
+      "stealth": 0,
+      "abilities": [
+        "heavy_armor"
+      ],
+      "flavor": "Orchids bloom inside their chest vents while their servos lock on target."
+    },
+    {
+      "id": "rus_seeker",
+      "name": "Telemetry Seeker Drones",
+      "faction": "rusted",
+      "card_type": "unit",
+      "subtype": "recon",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 0,
+        "alloy": 1,
+        "juice": 2,
+        "resin": 0
+      },
+      "attack": 2,
+      "defense": 3,
+      "hp": 2,
+      "range": 1,
+      "move": 3,
+      "recon": 6,
+      "stealth": 1,
+      "abilities": [
+        "radar_array",
+        "airlift"
+      ],
+      "flavor": "Clicking amber lenses drifting silently between ancient tree trunks."
+    },
+    {
+      "id": "rus_crusher",
+      "name": "Terra-Clearer Heavy Mech",
+      "faction": "rusted",
+      "card_type": "unit",
+      "subtype": "armor",
+      "tier": 2,
+      "rarity": "uncommon",
+      "deck_points": 7,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 0,
+        "alloy": 3,
+        "juice": 2,
+        "resin": 0
+      },
+      "attack": 6,
+      "defense": 6,
+      "hp": 5,
+      "range": 1,
+      "move": 2,
+      "recon": 2,
+      "stealth": 0,
+      "abilities": [
+        "heavy_armor",
+        "defoliate",
+        "breakthrough"
+      ],
+      "flavor": "Designed to clear jungle ridges; now clears rival battalions just as neatly."
+    },
+    {
+      "id": "rus_rail",
+      "name": "Sunken Rail Battery",
+      "faction": "rusted",
+      "card_type": "unit",
+      "subtype": "artillery",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 6,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 0,
+        "alloy": 3,
+        "juice": 2,
+        "resin": 0
+      },
+      "attack": 8,
+      "defense": 4,
+      "hp": 3,
+      "range": 3,
+      "move": 2,
+      "recon": 2,
+      "stealth": 0,
+      "abilities": [
+        "artillery_barrage",
+        "heavy_armor"
+      ],
+      "flavor": "Capacitors whine like a distant brass horn before punching holes in the mist."
+    },
+    {
+      "id": "rus_carrier",
+      "name": "Swarm-Hulk Drone Rig",
+      "faction": "rusted",
+      "card_type": "unit",
+      "subtype": "armor",
+      "tier": 2,
+      "rarity": "uncommon",
+      "deck_points": 6,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 1,
+        "alloy": 3,
+        "juice": 1,
+        "resin": 0
+      },
+      "attack": 6,
+      "defense": 6,
+      "hp": 4,
+      "range": 2,
+      "move": 2,
+      "recon": 4,
+      "stealth": 0,
+      "supply_range": 2,
+      "abilities": [
+        "radar_array"
+      ],
+      "flavor": "A walking repair foundry humming through the delta."
+    },
+    {
+      "id": "rus_colossus",
+      "name": "Aegis-Zero Behemoth",
+      "faction": "rusted",
+      "card_type": "unit",
+      "subtype": "armor",
+      "tier": 3,
+      "rarity": "epic",
+      "deck_points": 10,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 0,
+        "alloy": 4,
+        "juice": 3,
+        "resin": 2
+      },
+      "attack": 10,
+      "defense": 9,
+      "hp": 6,
+      "range": 2,
+      "move": 2,
+      "recon": 3,
+      "stealth": 0,
+      "abilities": [
+        "heavy_armor",
+        "breakthrough",
+        "artillery_barrage"
+      ],
+      "flavor": "Rain boils to steam off its rusted reactor ribs."
+    },
+    {
+      "id": "rus_hero_core",
+      "name": "Unit-09 'Brass Mind'",
+      "faction": "rusted",
+      "card_type": "hero",
+      "subtype": "commander",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 8,
+      "unique": true,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 0,
+        "alloy": 3,
+        "juice": 2,
+        "resin": 1
+      },
+      "attack": 5,
+      "defense": 6,
+      "hp": 4,
+      "range": 2,
+      "move": 3,
+      "recon": 5,
+      "stealth": 0,
+      "command_rating": 4,
+      "fate": 3,
+      "abilities": [
+        "radar_array",
+        "hand_plus_1"
+      ],
+      "flavor": "Calculates 4,000 firing arcs while listening to corroded ship-board lounge tapes."
+    },
+    {
+      "id": "rus_hero_archivist",
+      "name": "Daemon-7 Archivist",
+      "faction": "rusted",
+      "card_type": "hero",
+      "subtype": "scientist",
+      "tier": 3,
+      "rarity": "epic",
+      "deck_points": 9,
+      "unique": true,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 0,
+        "alloy": 2,
+        "juice": 2,
+        "resin": 2
+      },
+      "attack": 5,
+      "defense": 6,
+      "hp": 4,
+      "range": 2,
+      "move": 2,
+      "recon": 5,
+      "stealth": 1,
+      "command_rating": 4,
+      "fate": 4,
+      "abilities": [
+        "scientist",
+        "heavy_armor"
+      ],
+      "flavor": "Preserves the blueprints of wars that ended before the jungle swallowed the road."
+    },
+    {
+      "id": "rus_collector",
+      "name": "Auto-Siphon Pylon",
+      "faction": "rusted",
+      "card_type": "facility",
+      "subtype": "collector",
+      "facility_kind": "collector",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 1,
+        "alloy": 1,
+        "juice": 1,
+        "resin": 0
+      },
+      "attack": 2,
+      "defense": 4,
+      "hp": 4,
+      "range": 1,
+      "move": 0,
+      "recon": 3,
+      "stealth": 0,
+      "supply_range": 2,
+      "abilities": [
+        "harvest_bonus"
+      ],
+      "flavor": "Requires no crew\u2014just grease, rain-cooling, and eternal patience."
+    },
+    {
+      "id": "rus_firebase",
+      "name": "Bastion Telemetry Tower",
+      "faction": "rusted",
+      "card_type": "facility",
+      "subtype": "firebase",
+      "facility_kind": "firebase",
+      "tier": 1,
+      "rarity": "uncommon",
+      "deck_points": 6,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 1,
+        "alloy": 2,
+        "juice": 2,
+        "resin": 0
+      },
+      "attack": 3,
+      "defense": 6,
+      "hp": 5,
+      "range": 2,
+      "move": 0,
+      "recon": 5,
+      "stealth": 0,
+      "supply_range": 3,
+      "abilities": [
+        "radar_array"
+      ],
+      "flavor": "Sweeps the emerald canopy with slow, rhythmic phosphor beams."
+    },
+    {
+      "id": "rus_lab",
+      "name": "Sub-Surface Fab Bay",
+      "faction": "rusted",
+      "card_type": "facility",
+      "subtype": "lab",
+      "facility_kind": "lab",
+      "tier": 2,
+      "rarity": "uncommon",
+      "deck_points": 5,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 1,
+        "alloy": 2,
+        "juice": 1,
+        "resin": 0
+      },
+      "attack": 1,
+      "defense": 4,
+      "hp": 4,
+      "range": 1,
+      "move": 0,
+      "recon": 2,
+      "stealth": 0,
+      "supply_range": 1,
+      "abilities": [
+        "tech_supply"
+      ],
+      "flavor": "Stamps out ceramic armor plates beneath ten meters of humming silt."
+    },
+    {
+      "id": "rus_tech_plating",
+      "name": "Reactive Slag Plating",
+      "faction": "rusted",
+      "card_type": "tech",
+      "subtype": "attachment",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 0,
+        "alloy": 2,
+        "juice": 1,
+        "resin": 0
+      },
+      "bonuses": {
+        "attack": 0,
+        "defense": 2,
+        "hp": 2,
+        "abilities": [
+          "heavy_armor"
+        ]
+      },
+      "flavor": "Ugly, heavy, and stubbornly resistant to high explosives."
+    },
+    {
+      "id": "rus_tactic_overclock",
+      "name": "Targeting Overclock",
+      "faction": "rusted",
+      "card_type": "tactic",
+      "subtype": "combat",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 0,
+        "alloy": 1,
+        "juice": 1,
+        "resin": 0
+      },
+      "effect": {
+        "type": "add_defense_and_cancel",
+        "dice": 2,
+        "cancel": 1
+      },
+      "flavor": "Vent the coolant lines and lock every turret at maximum voltage."
+    },
+    {
+      "id": "sol_event_drop_pod",
+      "name": "Aegis Drop-Pod Podfall",
+      "faction": "solari",
+      "card_type": "event",
+      "subtype": "reinforcement",
+      "timing": "pre_combat",
+      "tier": 1,
+      "rarity": "uncommon",
+      "deck_points": 5,
+      "unique": false,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 1,
+        "alloy": 2,
+        "juice": 0,
+        "resin": 0
+      },
+      "effect": {
+        "type": "reinforce_squad",
+        "token": {
+          "id": "sol_event_drop_pod",
+          "name": "Aegis Shock Squad",
+          "faction": "solari",
+          "card_type": "unit",
+          "subtype": "infantry",
+          "attack": 4,
+          "defense": 4,
+          "hp": 3,
+          "max_hp": 3,
+          "range": 1,
+          "move": 2,
+          "recon": 2,
+          "stealth": 0,
+          "abilities": [
+            "drop_pod",
+            "combined_arms"
+          ]
+        }
+      },
+      "flavor": "Retro-thrusters ignite at thirty meters. Clear the drop zone."
+    },
+    {
+      "id": "sol_event_supply",
+      "name": "Orbital Munitions Drop",
+      "faction": "solari",
+      "card_type": "event",
+      "subtype": "supply_drop",
+      "timing": "action_or_pre",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 3,
+      "unique": false,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 0,
+        "alloy": 0,
+        "juice": 1,
+        "resin": 0
+      },
+      "effect": {
+        "type": "supply_drop",
+        "resources": {
+          "manpower": 2,
+          "alloy": 1,
+          "resin": 1
+        },
+        "heal": 1
+      },
+      "flavor": "Anti-grav crates break the storm ceiling right when magazines run dry."
+    },
+    {
+      "id": "sol_event_counter",
+      "name": "Aegis Signal Interdict",
+      "faction": "solari",
+      "card_type": "event",
+      "subtype": "counter",
+      "timing": "counter",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 5,
+      "unique": false,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 0,
+        "alloy": 0,
+        "juice": 1,
+        "resin": 1
+      },
+      "effect": {
+        "type": "counter_top"
+      },
+      "flavor": "The orbital relay clips their frequency mid-transmission."
+    },
+    {
+      "id": "sol_event_lance",
+      "name": "Solar Lance Strike",
+      "faction": "solari",
+      "card_type": "event",
+      "subtype": "orbital",
+      "timing": "any_stack",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 6,
+      "unique": false,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 0,
+        "alloy": 0,
+        "juice": 2,
+        "resin": 1
+      },
+      "effect": {
+        "type": "air_strike",
+        "value": 3
+      },
+      "flavor": "For half a second, the monsoon rain boils into gold."
+    },
+    {
+      "id": "sol_event_shield",
+      "name": "Imperial Shield Dome",
+      "faction": "solari",
+      "card_type": "event",
+      "subtype": "ward",
+      "timing": "post_roll",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 0,
+        "alloy": 1,
+        "juice": 0,
+        "resin": 1
+      },
+      "effect": {
+        "type": "cancel_and_fate",
+        "cancel": 3,
+        "fate": 1
+      },
+      "flavor": "Holtzman hex-plates hum under a deluge of shrapnel."
+    },
+    {
+      "id": "riv_event_dustoff",
+      "name": "Medevac Dust-Off",
+      "faction": "riverine",
+      "card_type": "event",
+      "subtype": "extraction",
+      "timing": "post_roll",
+      "tier": 1,
+      "rarity": "uncommon",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 1,
+        "alloy": 0,
+        "juice": 1,
+        "resin": 0
+      },
+      "effect": {
+        "type": "cancel_and_heal",
+        "cancel": 2,
+        "heal": 2
+      },
+      "flavor": "Skids kiss the mud under yellow smoke\u2014nobody gets left in the canopy."
+    },
+    {
+      "id": "riv_event_airdrop",
+      "name": "Sling-Load Supply Drop",
+      "faction": "riverine",
+      "card_type": "event",
+      "subtype": "supply_drop",
+      "timing": "action_or_pre",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 3,
+      "unique": false,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 0,
+        "alloy": 1,
+        "juice": 0,
+        "resin": 0
+      },
+      "effect": {
+        "type": "supply_drop",
+        "resources": {
+          "manpower": 2,
+          "juice": 1
+        },
+        "bonus_dice": 1
+      },
+      "flavor": "Cut the sling cables at ten feet and punch full collective."
+    },
+    {
+      "id": "riv_event_reinforce",
+      "name": "Hot-LZ Air-Cav Drop",
+      "faction": "riverine",
+      "card_type": "event",
+      "subtype": "reinforcement",
+      "timing": "pre_combat",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 6,
+      "unique": false,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 2,
+        "alloy": 1,
+        "juice": 1,
+        "resin": 0
+      },
+      "effect": {
+        "type": "reinforce_squad",
+        "token": {
+          "id": "riv_event_reinforce",
+          "name": "Air-Cav Fireteam",
+          "faction": "riverine",
+          "card_type": "unit",
+          "subtype": "infantry",
+          "attack": 4,
+          "defense": 3,
+          "hp": 2,
+          "max_hp": 2,
+          "range": 1,
+          "move": 2,
+          "recon": 2,
+          "stealth": 1,
+          "abilities": [
+            "combined_arms"
+          ]
+        }
+      },
+      "flavor": "Fast-ropes hit the river mist before the enemy spots the second Huey."
+    },
+    {
+      "id": "riv_event_chaff",
+      "name": "Wild Weasel ECM Jam",
+      "faction": "riverine",
+      "card_type": "event",
+      "subtype": "counter",
+      "timing": "counter",
+      "tier": 1,
+      "rarity": "uncommon",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 0,
+        "alloy": 1,
+        "juice": 1,
+        "resin": 0
+      },
+      "effect": {
+        "type": "counter_top"
+      },
+      "flavor": "Silver chaff blossoms across the storm front\u2014seekers go blind."
+    },
+    {
+      "id": "riv_event_napalm",
+      "name": "Rolling Thunder Wall",
+      "faction": "riverine",
+      "card_type": "event",
+      "subtype": "barrage",
+      "timing": "pre_combat",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 6,
+      "unique": false,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 0,
+        "alloy": 1,
+        "juice": 2,
+        "resin": 0
+      },
+      "effect": {
+        "type": "defoliate_barrage",
+        "value": 3
+      },
+      "flavor": "Strip the ridge bare and let the gunships do the talking."
+    },
+    {
+      "id": "myc_event_bloom_drop",
+      "name": "Mycelial Spore Podfall",
+      "faction": "mycelial",
+      "card_type": "event",
+      "subtype": "reinforcement",
+      "timing": "pre_combat",
+      "tier": 1,
+      "rarity": "uncommon",
+      "deck_points": 5,
+      "unique": false,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 1,
+        "alloy": 0,
+        "juice": 0,
+        "resin": 2
+      },
+      "effect": {
+        "type": "reinforce_squad",
+        "token": {
+          "id": "myc_event_bloom_drop",
+          "name": "Spore-Hound Pack",
+          "faction": "mycelial",
+          "card_type": "unit",
+          "subtype": "recon",
+          "attack": 4,
+          "defense": 4,
+          "hp": 2,
+          "max_hp": 2,
+          "range": 1,
+          "move": 3,
+          "recon": 3,
+          "stealth": 2,
+          "abilities": [
+            "regen",
+            "stealth_strike"
+          ]
+        }
+      },
+      "flavor": "The roots were never empty; they were waiting for footsteps."
+    },
+    {
+      "id": "myc_event_nutrients",
+      "name": "Saprophytic Surge",
+      "faction": "mycelial",
+      "card_type": "event",
+      "subtype": "supply_drop",
+      "timing": "action_or_pre",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 3,
+      "unique": false,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 0,
+        "alloy": 0,
+        "juice": 0,
+        "resin": 1
+      },
+      "effect": {
+        "type": "supply_drop",
+        "resources": {
+          "manpower": 2,
+          "resin": 2
+        },
+        "heal": 1
+      },
+      "flavor": "Amber sap surges up the root network, sealing fractured chitin."
+    },
+    {
+      "id": "myc_event_jam",
+      "name": "Choir Neural Static",
+      "faction": "mycelial",
+      "card_type": "event",
+      "subtype": "counter",
+      "timing": "counter",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 5,
+      "unique": false,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 0,
+        "alloy": 0,
+        "juice": 0,
+        "resin": 2
+      },
+      "effect": {
+        "type": "counter_top"
+      },
+      "flavor": "A harmonic spore-hum drowns every comms channel in white mist."
+    },
+    {
+      "id": "myc_event_mire",
+      "name": "Rotting Canopy Mire",
+      "faction": "mycelial",
+      "card_type": "event",
+      "subtype": "terrain",
+      "timing": "pre_combat",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 0,
+        "alloy": 0,
+        "juice": 1,
+        "resin": 1
+      },
+      "effect": {
+        "type": "add_defense_and_cancel",
+        "dice": 3,
+        "cancel": 1
+      },
+      "flavor": "Even tracked armor sinks when the jungle decides to swallow it."
+    },
+    {
+      "id": "myc_event_rebirth",
+      "name": "Cordyceps Rebirth",
+      "faction": "mycelial",
+      "card_type": "event",
+      "subtype": "regen",
+      "timing": "post_roll",
+      "tier": 2,
+      "rarity": "epic",
+      "deck_points": 7,
+      "unique": false,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 1,
+        "alloy": 0,
+        "juice": 0,
+        "resin": 2
+      },
+      "effect": {
+        "type": "rebirth_reinforce",
+        "cancel": 2,
+        "heal": 2,
+        "token": {
+          "id": "myc_event_rebirth",
+          "name": "Bloom Husk",
+          "faction": "mycelial",
+          "card_type": "unit",
+          "subtype": "infantry",
+          "attack": 3,
+          "defense": 3,
+          "hp": 2,
+          "max_hp": 2,
+          "range": 1,
+          "move": 2,
+          "recon": 2,
+          "stealth": 1,
+          "abilities": [
+            "regen"
+          ]
+        }
+      },
+      "flavor": "Nothing truly dies in the Choir; it only changes uniform."
+    },
+    {
+      "id": "kur_event_dead_drop",
+      "name": "Black-Market Dead Drop",
+      "faction": "kuronoir",
+      "card_type": "event",
+      "subtype": "supply_drop",
+      "timing": "action_or_pre",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 3,
+      "unique": false,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 0,
+        "alloy": 1,
+        "juice": 0,
+        "resin": 0
+      },
+      "effect": {
+        "type": "supply_drop",
+        "resources": {
+          "juice": 2,
+          "resin": 2
+        },
+        "draw": 1
+      },
+      "flavor": "Waterproof pelican case beneath the third culvert. No receipts."
+    },
+    {
+      "id": "kur_event_ambush",
+      "name": "Shadow Cell Insertion",
+      "faction": "kuronoir",
+      "card_type": "event",
+      "subtype": "reinforcement",
+      "timing": "pre_combat",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 6,
+      "unique": false,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 1,
+        "alloy": 0,
+        "juice": 1,
+        "resin": 1
+      },
+      "effect": {
+        "type": "reinforce_squad",
+        "token": {
+          "id": "kur_event_ambush",
+          "name": "Noir Hit-Squad",
+          "faction": "kuronoir",
+          "card_type": "unit",
+          "subtype": "recon",
+          "attack": 5,
+          "defense": 2,
+          "hp": 2,
+          "max_hp": 2,
+          "range": 2,
+          "move": 3,
+          "recon": 3,
+          "stealth": 4,
+          "abilities": [
+            "sniper",
+            "stealth_strike"
+          ]
+        }
+      },
+      "flavor": "Three twin-crimson visors blink on behind their firing line."
+    },
+    {
+      "id": "kur_event_blackout",
+      "name": "Zero-Day Override",
+      "faction": "kuronoir",
+      "card_type": "event",
+      "subtype": "counter",
+      "timing": "counter",
+      "tier": 1,
+      "rarity": "uncommon",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 0,
+        "alloy": 0,
+        "juice": 1,
+        "resin": 1
+      },
+      "effect": {
+        "type": "counter_top",
+        "fate": 1
+      },
+      "flavor": "Their kill-order just got rerouted to a dead satellite."
+    },
+    {
+      "id": "kur_event_decoy",
+      "name": "Holo-Double Decoy",
+      "faction": "kuronoir",
+      "card_type": "event",
+      "subtype": "deception",
+      "timing": "post_roll",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 0,
+        "alloy": 0,
+        "juice": 1,
+        "resin": 0
+      },
+      "effect": {
+        "type": "cancel_hits",
+        "value": 3
+      },
+      "flavor": "Empty a full drum into rain-lit static while we slip the flank."
+    },
+    {
+      "id": "kur_event_bounty",
+      "name": "Contract Kill Order",
+      "faction": "kuronoir",
+      "card_type": "event",
+      "subtype": "assassination",
+      "timing": "any_stack",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 5,
+      "unique": false,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 0,
+        "alloy": 0,
+        "juice": 2,
+        "resin": 0
+      },
+      "effect": {
+        "type": "sniper_strike",
+        "impact": 2,
+        "dice": 2
+      },
+      "flavor": "Double payout on officers. Confirm visual before pull."
+    },
+    {
+      "id": "rus_event_salvage",
+      "name": "Scrap-Barge Airdrop",
+      "faction": "rusted",
+      "card_type": "event",
+      "subtype": "supply_drop",
+      "timing": "action_or_pre",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 3,
+      "unique": false,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 2,
+        "alloy": 0,
+        "juice": 0,
+        "resin": 0
+      },
+      "effect": {
+        "type": "supply_drop",
+        "resources": {
+          "alloy": 3,
+          "juice": 2
+        },
+        "bonus_def_dice": 1
+      },
+      "flavor": "Drop three tons of pig-iron straight through the roof."
+    },
+    {
+      "id": "rus_event_crawler",
+      "name": "Breach-Pod Scrapbots",
+      "faction": "rusted",
+      "card_type": "event",
+      "subtype": "reinforcement",
+      "timing": "pre_combat",
+      "tier": 1,
+      "rarity": "uncommon",
+      "deck_points": 5,
+      "unique": false,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 1,
+        "alloy": 2,
+        "juice": 0,
+        "resin": 0
+      },
+      "effect": {
+        "type": "reinforce_squad",
+        "token": {
+          "id": "rus_event_crawler",
+          "name": "Welder-Hulk Rig",
+          "faction": "rusted",
+          "card_type": "unit",
+          "subtype": "armor",
+          "attack": 4,
+          "defense": 5,
+          "hp": 3,
+          "max_hp": 3,
+          "range": 1,
+          "move": 2,
+          "recon": 2,
+          "stealth": 0,
+          "abilities": [
+            "heavy_armor"
+          ]
+        }
+      },
+      "flavor": "The auger bit breaks topsoil first, followed by molten slag."
+    },
+    {
+      "id": "rus_event_flak",
+      "name": "Iron Flak Curtain",
+      "faction": "rusted",
+      "card_type": "event",
+      "subtype": "counter",
+      "timing": "counter",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 5,
+      "unique": false,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 0,
+        "alloy": 2,
+        "juice": 0,
+        "resin": 0
+      },
+      "effect": {
+        "type": "counter_top"
+      },
+      "flavor": "Fill the cloud ceiling with enough iron and nothing gets through."
+    },
+    {
+      "id": "rus_event_overdrive",
+      "name": "Boiler Overpressure",
+      "faction": "rusted",
+      "card_type": "event",
+      "subtype": "overload",
+      "timing": "any_stack",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 0,
+        "alloy": 1,
+        "juice": 1,
+        "resin": 0
+      },
+      "effect": {
+        "type": "add_attack_dice",
+        "value": 3
+      },
+      "flavor": "Weld the pressure valve shut and pray the barrels hold."
+    },
+    {
+      "id": "rus_event_weld",
+      "name": "Emergency Slag-Weld",
+      "faction": "rusted",
+      "card_type": "event",
+      "subtype": "repair",
+      "timing": "post_roll",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 5,
+      "unique": false,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 0,
+        "alloy": 2,
+        "juice": 0,
+        "resin": 0
+      },
+      "effect": {
+        "type": "cancel_and_heal",
+        "cancel": 3,
+        "heal": 1
+      },
+      "flavor": "Patch the breach plate mid-salvo with a plasma arc."
+    },
+    {
+      "id": "sol_hq_helios",
+      "name": "Orbital Carrier Helios",
+      "faction": "solari",
+      "card_type": "hq",
+      "subtype": "hq",
+      "tier": 1,
+      "rarity": "rare",
+      "deck_points": 0,
+      "unique": true,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 0,
+        "alloy": 0,
+        "juice": 0,
+        "resin": 0
+      },
+      "attack": 3,
+      "defense": 6,
+      "hp": 6,
+      "range": 2,
+      "move": 0,
+      "recon": 4,
+      "stealth": 0,
+      "command_rating": 4,
+      "fate": 1,
+      "supply_range": 4,
+      "abilities": [
+        "orbital_drop_doctrine",
+        "command_aura"
+      ],
+      "flavor": "Drops entire brass cohorts straight through the monsoon cloud deck on demand."
+    },
+    {
+      "id": "riv_hq_mekong",
+      "name": "Command Barge Mekong-4",
+      "faction": "riverine",
+      "card_type": "hq",
+      "subtype": "hq",
+      "tier": 1,
+      "rarity": "rare",
+      "deck_points": 0,
+      "unique": true,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 0,
+        "alloy": 0,
+        "juice": 0,
+        "resin": 0
+      },
+      "attack": 4,
+      "defense": 6,
+      "hp": 6,
+      "range": 2,
+      "move": 0,
+      "recon": 3,
+      "stealth": 0,
+      "command_rating": 3,
+      "fate": 1,
+      "supply_range": 4,
+      "abilities": [
+        "river_mastery",
+        "airlift"
+      ],
+      "flavor": "Welded steel pontoons and twin turbines turning flooded deltas into highways."
+    },
+    {
+      "id": "myc_hq_heart",
+      "name": "Abyssal Spore Heart",
+      "faction": "mycelial",
+      "card_type": "hq",
+      "subtype": "hq",
+      "tier": 1,
+      "rarity": "rare",
+      "deck_points": 0,
+      "unique": true,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 0,
+        "alloy": 0,
+        "juice": 0,
+        "resin": 0
+      },
+      "attack": 3,
+      "defense": 6,
+      "hp": 7,
+      "range": 2,
+      "move": 0,
+      "recon": 3,
+      "stealth": 1,
+      "command_rating": 3,
+      "fate": 1,
+      "supply_range": 4,
+      "abilities": [
+        "spore_harvest",
+        "spore_nexus",
+        "regen"
+      ],
+      "flavor": "Every canopy root within twenty leagues pulses with its slow emerald heartbeat."
+    },
+    {
+      "id": "kur_hq_penthouse",
+      "name": "Velvet Syndicate Spire",
+      "faction": "kuronoir",
+      "card_type": "hq",
+      "subtype": "hq",
+      "tier": 1,
+      "rarity": "rare",
+      "deck_points": 0,
+      "unique": true,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 0,
+        "alloy": 0,
+        "juice": 0,
+        "resin": 0
+      },
+      "attack": 3,
+      "defense": 6,
+      "hp": 6,
+      "range": 2,
+      "move": 0,
+      "recon": 4,
+      "stealth": 2,
+      "command_rating": 3,
+      "fate": 2,
+      "supply_range": 4,
+      "abilities": [
+        "shadow_ledger",
+        "bribe_master"
+      ],
+      "flavor": "Rain streaks the neon-lit skylight while encrypted wetwork contracts clear at zero fee."
+    },
+    {
+      "id": "rus_hq_kiln",
+      "name": "Scrap-Cathedral Kiln",
+      "faction": "rusted",
+      "card_type": "hq",
+      "subtype": "hq",
+      "tier": 1,
+      "rarity": "rare",
+      "deck_points": 0,
+      "unique": true,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 0,
+        "alloy": 0,
+        "juice": 0,
+        "resin": 0
+      },
+      "attack": 4,
+      "defense": 7,
+      "hp": 7,
+      "range": 2,
+      "move": 0,
+      "recon": 4,
+      "stealth": 0,
+      "command_rating": 3,
+      "fate": 1,
+      "supply_range": 4,
+      "abilities": [
+        "auto_foundry",
+        "scrap_reclaim",
+        "hand_plus_1"
+      ],
+      "flavor": "Broken walkers crawl back into its glowing slag furnaces and walk out reborn."
+    },
+    {
+      "id": "sol_outpost",
+      "name": "Aegis Drop-Pad FOB",
+      "faction": "solari",
+      "card_type": "facility",
+      "subtype": "outpost",
+      "facility_kind": "outpost",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 1,
+        "alloy": 2,
+        "juice": 0,
+        "resin": 0
+      },
+      "attack": 2,
+      "defense": 3,
+      "hp": 3,
+      "range": 1,
+      "move": 0,
+      "recon": 2,
+      "stealth": 0,
+      "supply_range": 2,
+      "abilities": [],
+      "flavor": "Collapsible brass landing beacon bolted down in twelve minutes flat."
+    },
+    {
+      "id": "riv_outpost",
+      "name": "LZ Bravo Chopper Pad",
+      "faction": "riverine",
+      "card_type": "facility",
+      "subtype": "outpost",
+      "facility_kind": "outpost",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 2,
+        "alloy": 1,
+        "juice": 0,
+        "resin": 0
+      },
+      "attack": 2,
+      "defense": 3,
+      "hp": 3,
+      "range": 1,
+      "move": 0,
+      "recon": 2,
+      "stealth": 0,
+      "supply_range": 2,
+      "abilities": [],
+      "flavor": "Chainsawed jungle clearing, pierced steel planking, and a windsock soaked in rain."
+    },
+    {
+      "id": "myc_outpost",
+      "name": "Germination Pod-Node",
+      "faction": "mycelial",
+      "card_type": "facility",
+      "subtype": "outpost",
+      "facility_kind": "outpost",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 2,
+        "alloy": 0,
+        "juice": 0,
+        "resin": 1
+      },
+      "attack": 1,
+      "defense": 3,
+      "hp": 3,
+      "range": 1,
+      "move": 0,
+      "recon": 2,
+      "stealth": 1,
+      "supply_range": 2,
+      "abilities": [
+        "regen"
+      ],
+      "flavor": "Blooms overnight from a buried spore sac into a warm living staging hive."
+    },
+    {
+      "id": "kur_outpost",
+      "name": "Alleyway Safehouse FOB",
+      "faction": "kuronoir",
+      "card_type": "facility",
+      "subtype": "outpost",
+      "facility_kind": "outpost",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 1,
+        "alloy": 1,
+        "juice": 1,
+        "resin": 0
+      },
+      "attack": 2,
+      "defense": 2,
+      "hp": 3,
+      "range": 1,
+      "move": 0,
+      "recon": 3,
+      "stealth": 2,
+      "supply_range": 2,
+      "abilities": [],
+      "flavor": "Back-river noodle stall with an armory hidden beneath the floorboards."
+    },
+    {
+      "id": "rus_outpost",
+      "name": "Drop-Pylon Relay FOB",
+      "faction": "rusted",
+      "card_type": "facility",
+      "subtype": "outpost",
+      "facility_kind": "outpost",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 1,
+        "alloy": 2,
+        "juice": 0,
+        "resin": 0
+      },
+      "attack": 2,
+      "defense": 4,
+      "hp": 3,
+      "range": 1,
+      "move": 0,
+      "recon": 3,
+      "stealth": 0,
+      "supply_range": 2,
+      "abilities": [],
+      "flavor": "Harpoons itself into volcanic mud and opens an instant assembly tether."
+    },
+    {
+      "id": "sol_flak_skiff",
+      "name": "Helios Flak Interceptor",
+      "faction": "solari",
+      "card_type": "unit",
+      "subtype": "armor",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 5,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 1,
+        "alloy": 2,
+        "juice": 1,
+        "resin": 0
+      },
+      "attack": 4,
+      "defense": 4,
+      "hp": 3,
+      "range": 2,
+      "move": 2,
+      "recon": 3,
+      "stealth": 0,
+      "abilities": [
+        "anti_air"
+      ],
+      "flavor": "Twin rotary flak-lances sweep the storm clouds clear of enemy rotors."
+    },
+    {
+      "id": "sol_breacher_apc",
+      "name": "Aurelian Breacher APC",
+      "faction": "solari",
+      "card_type": "unit",
+      "subtype": "armor",
+      "tier": 2,
+      "rarity": "uncommon",
+      "deck_points": 7,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 2,
+        "alloy": 3,
+        "juice": 1,
+        "resin": 0
+      },
+      "attack": 5,
+      "defense": 6,
+      "hp": 4,
+      "range": 1,
+      "move": 2,
+      "recon": 2,
+      "stealth": 0,
+      "abilities": [
+        "mobile_spawn",
+        "siege"
+      ],
+      "flavor": "Cracks concrete bunkers with its plasma prow, then drops fresh Fusiliers inside."
+    },
+    {
+      "id": "sol_lancer_cav",
+      "name": "Sun-Guard Flank Lancers",
+      "faction": "solari",
+      "card_type": "unit",
+      "subtype": "recon",
+      "tier": 1,
+      "rarity": "uncommon",
+      "deck_points": 5,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 2,
+        "alloy": 1,
+        "juice": 1,
+        "resin": 0
+      },
+      "attack": 4,
+      "defense": 3,
+      "hp": 3,
+      "range": 1,
+      "move": 3,
+      "recon": 3,
+      "stealth": 0,
+      "abilities": [
+        "flanker",
+        "combined_arms"
+      ],
+      "flavor": "They wait for the anvil to engage, then slam the side of the line at sixty knots."
+    },
+    {
+      "id": "sol_solar_suppressor",
+      "name": "Corona Suppression Tank",
+      "faction": "solari",
+      "card_type": "unit",
+      "subtype": "armor",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 7,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 1,
+        "alloy": 3,
+        "juice": 1,
+        "resin": 1
+      },
+      "attack": 6,
+      "defense": 6,
+      "hp": 4,
+      "range": 2,
+      "move": 2,
+      "recon": 2,
+      "stealth": 0,
+      "abilities": [
+        "suppress",
+        "heavy_armor"
+      ],
+      "flavor": "Blinding arc-flares pin enemy mortar crews flat in their trenches."
+    },
+    {
+      "id": "riv_quad_guntruck",
+      "name": "Quad-50 Duster Truck",
+      "faction": "riverine",
+      "card_type": "unit",
+      "subtype": "armor",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 5,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 2,
+        "alloy": 2,
+        "juice": 0,
+        "resin": 0
+      },
+      "attack": 4,
+      "defense": 4,
+      "hp": 3,
+      "range": 2,
+      "move": 2,
+      "recon": 3,
+      "stealth": 0,
+      "abilities": [
+        "anti_air"
+      ],
+      "flavor": "Four water-cooled barrels bolted onto a mud-splattered six-by-six."
+    },
+    {
+      "id": "riv_amtrac_apc",
+      "name": "Delta Amtrac Carrier",
+      "faction": "riverine",
+      "card_type": "unit",
+      "subtype": "armor",
+      "tier": 2,
+      "rarity": "uncommon",
+      "deck_points": 7,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 2,
+        "alloy": 2,
+        "juice": 1,
+        "resin": 0
+      },
+      "attack": 5,
+      "defense": 5,
+      "hp": 4,
+      "range": 1,
+      "move": 2,
+      "recon": 2,
+      "stealth": 0,
+      "abilities": [
+        "mobile_spawn",
+        "combined_arms"
+      ],
+      "flavor": "Swims the flooded channel and disgorges fresh rifle squads straight into the reeds."
+    },
+    {
+      "id": "riv_tunnel_rats",
+      "name": "Bunker-Breach Sappers",
+      "faction": "riverine",
+      "card_type": "unit",
+      "subtype": "infantry",
+      "tier": 1,
+      "rarity": "uncommon",
+      "deck_points": 5,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 2,
+        "alloy": 1,
+        "juice": 1,
+        "resin": 0
+      },
+      "attack": 4,
+      "defense": 3,
+      "hp": 3,
+      "range": 1,
+      "move": 2,
+      "recon": 3,
+      "stealth": 2,
+      "abilities": [
+        "siege",
+        "flanker"
+      ],
+      "flavor": "Satchel charges, flashlights, and zero hesitation at the blast door."
+    },
+    {
+      "id": "riv_puff_mortar",
+      "name": "White-Smoke Mortar Team",
+      "faction": "riverine",
+      "card_type": "unit",
+      "subtype": "artillery",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 6,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 2,
+        "alloy": 2,
+        "juice": 1,
+        "resin": 0
+      },
+      "attack": 6,
+      "defense": 3,
+      "hp": 3,
+      "range": 3,
+      "move": 2,
+      "recon": 2,
+      "stealth": 0,
+      "abilities": [
+        "suppress",
+        "artillery_barrage"
+      ],
+      "flavor": "Walks a curtain of screaming phosphor right over the enemy support line."
+    },
+    {
+      "id": "myc_spore_belcher",
+      "name": "Blight-Sac Detonator",
+      "faction": "mycelial",
+      "card_type": "unit",
+      "subtype": "infantry",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 2,
+        "alloy": 0,
+        "juice": 1,
+        "resin": 1
+      },
+      "attack": 4,
+      "defense": 3,
+      "hp": 3,
+      "range": 1,
+      "move": 2,
+      "recon": 2,
+      "stealth": 2,
+      "abilities": [
+        "volatile",
+        "spore_reclaim"
+      ],
+      "flavor": "Killing it at close range is an even worse mistake than letting it walk past."
+    },
+    {
+      "id": "myc_brood_carrier",
+      "name": "Chrysalis Brood-Hulk",
+      "faction": "mycelial",
+      "card_type": "unit",
+      "subtype": "armor",
+      "tier": 2,
+      "rarity": "uncommon",
+      "deck_points": 7,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 2,
+        "alloy": 0,
+        "juice": 1,
+        "resin": 2
+      },
+      "attack": 5,
+      "defense": 6,
+      "hp": 5,
+      "range": 1,
+      "move": 2,
+      "recon": 2,
+      "stealth": 0,
+      "abilities": [
+        "mobile_spawn",
+        "regen"
+      ],
+      "flavor": "Spawns fresh symbiote packs from glowing dorsal pods mid-march."
+    },
+    {
+      "id": "myc_spine_hydra",
+      "name": "Canopy Spine-Flak",
+      "faction": "mycelial",
+      "card_type": "unit",
+      "subtype": "artillery",
+      "tier": 1,
+      "rarity": "uncommon",
+      "deck_points": 5,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 1,
+        "alloy": 0,
+        "juice": 1,
+        "resin": 2
+      },
+      "attack": 4,
+      "defense": 4,
+      "hp": 3,
+      "range": 2,
+      "move": 2,
+      "recon": 3,
+      "stealth": 1,
+      "abilities": [
+        "anti_air",
+        "regen"
+      ],
+      "flavor": "Hurls calcified bone-quills straight through low-flying turbine intakes."
+    },
+    {
+      "id": "myc_root_breaker",
+      "name": "Strangler Siege-Beast",
+      "faction": "mycelial",
+      "card_type": "unit",
+      "subtype": "armor",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 7,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 3,
+        "alloy": 0,
+        "juice": 1,
+        "resin": 2
+      },
+      "attack": 7,
+      "defense": 5,
+      "hp": 5,
+      "range": 1,
+      "move": 2,
+      "recon": 2,
+      "stealth": 0,
+      "abilities": [
+        "siege",
+        "breakthrough"
+      ],
+      "flavor": "Drives ironwood tendrils into reinforced bunkers until the ferrocrete splits."
+    },
+    {
+      "id": "kur_flak_trike",
+      "name": "Neon Stinger Trike",
+      "faction": "kuronoir",
+      "card_type": "unit",
+      "subtype": "recon",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 5,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 1,
+        "alloy": 1,
+        "juice": 2,
+        "resin": 0
+      },
+      "attack": 4,
+      "defense": 3,
+      "hp": 2,
+      "range": 2,
+      "move": 3,
+      "recon": 3,
+      "stealth": 2,
+      "abilities": [
+        "anti_air",
+        "stealth_strike"
+      ],
+      "flavor": "Shoulder-fired seekers launched from a darkened sidecar in the pouring rain."
+    },
+    {
+      "id": "kur_smuggler_van",
+      "name": "Black-Van Cell Carrier",
+      "faction": "kuronoir",
+      "card_type": "unit",
+      "subtype": "armor",
+      "tier": 2,
+      "rarity": "uncommon",
+      "deck_points": 7,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 2,
+        "alloy": 2,
+        "juice": 1,
+        "resin": 1
+      },
+      "attack": 4,
+      "defense": 5,
+      "hp": 4,
+      "range": 1,
+      "move": 3,
+      "recon": 3,
+      "stealth": 2,
+      "abilities": [
+        "mobile_spawn",
+        "bribe_master"
+      ],
+      "flavor": "Unmarked cargo hauler deploying fresh street cells behind enemy checkpoints."
+    },
+    {
+      "id": "kur_debt_collectors",
+      "name": "Velvet Debt Collectors",
+      "faction": "kuronoir",
+      "card_type": "unit",
+      "subtype": "infantry",
+      "tier": 1,
+      "rarity": "uncommon",
+      "deck_points": 5,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 2,
+        "alloy": 0,
+        "juice": 1,
+        "resin": 1
+      },
+      "attack": 4,
+      "defense": 4,
+      "hp": 3,
+      "range": 1,
+      "move": 2,
+      "recon": 3,
+      "stealth": 2,
+      "abilities": [
+        "pillage",
+        "flanker"
+      ],
+      "flavor": "Always take the amber canisters before the smoke clears."
+    },
+    {
+      "id": "kur_black_sapper",
+      "name": "Thermite Vault-Breakers",
+      "faction": "kuronoir",
+      "card_type": "unit",
+      "subtype": "infantry",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 6,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 2,
+        "alloy": 1,
+        "juice": 2,
+        "resin": 0
+      },
+      "attack": 6,
+      "defense": 4,
+      "hp": 3,
+      "range": 1,
+      "move": 2,
+      "recon": 3,
+      "stealth": 3,
+      "abilities": [
+        "siege",
+        "sabotage"
+      ],
+      "flavor": "Silent shaped-charges that turn armored command centers into skylights."
+    },
+    {
+      "id": "rus_flak_walker",
+      "name": "Sky-Sweeper Flak Tripod",
+      "faction": "rusted",
+      "card_type": "unit",
+      "subtype": "armor",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 5,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 0,
+        "alloy": 2,
+        "juice": 2,
+        "resin": 0
+      },
+      "attack": 4,
+      "defense": 5,
+      "hp": 3,
+      "range": 2,
+      "move": 2,
+      "recon": 3,
+      "stealth": 0,
+      "abilities": [
+        "anti_air",
+        "heavy_armor"
+      ],
+      "flavor": "Three moss-bearded legs locked onto radar tracks two kilometers up."
+    },
+    {
+      "id": "rus_foundry_crawler",
+      "name": "Fabricator Assault Crawler",
+      "faction": "rusted",
+      "card_type": "unit",
+      "subtype": "armor",
+      "tier": 2,
+      "rarity": "uncommon",
+      "deck_points": 7,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 0,
+        "alloy": 4,
+        "juice": 2,
+        "resin": 0
+      },
+      "attack": 5,
+      "defense": 6,
+      "hp": 5,
+      "range": 1,
+      "move": 2,
+      "recon": 2,
+      "stealth": 0,
+      "abilities": [
+        "mobile_spawn",
+        "heavy_armor"
+      ],
+      "flavor": "Stamps out chassis frames on the move like an armored termite queen."
+    },
+    {
+      "id": "rus_demolisher",
+      "name": "Slag-Charge Breacher",
+      "faction": "rusted",
+      "card_type": "unit",
+      "subtype": "armor",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 7,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 0,
+        "alloy": 3,
+        "juice": 2,
+        "resin": 1
+      },
+      "attack": 7,
+      "defense": 5,
+      "hp": 4,
+      "range": 1,
+      "move": 2,
+      "recon": 2,
+      "stealth": 0,
+      "abilities": [
+        "siege",
+        "volatile"
+      ],
+      "flavor": "Overclocked reactor core welded behind a solid titanium battering ram."
+    },
+    {
+      "id": "rus_static_jammer",
+      "name": "Arc-Static Suppressor",
+      "faction": "rusted",
+      "card_type": "unit",
+      "subtype": "artillery",
+      "tier": 2,
+      "rarity": "uncommon",
+      "deck_points": 6,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 0,
+        "alloy": 3,
+        "juice": 2,
+        "resin": 0
+      },
+      "attack": 5,
+      "defense": 5,
+      "hp": 4,
+      "range": 3,
+      "move": 2,
+      "recon": 4,
+      "stealth": 0,
+      "abilities": [
+        "suppress",
+        "radar_array"
+      ],
+      "flavor": "Broadcasts deafening white-noise bursts that scramble enemy firing solutions."
+    },
+    {
+      "id": "sol_hero_valerius",
+      "name": "Legate Cassian Valerius",
+      "faction": "solari",
+      "card_type": "hero",
+      "subtype": "commander",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 8,
+      "unique": true,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 2,
+        "alloy": 2,
+        "juice": 1,
+        "resin": 1
+      },
+      "attack": 6,
+      "defense": 5,
+      "hp": 4,
+      "range": 1,
+      "move": 2,
+      "recon": 3,
+      "stealth": 0,
+      "command_rating": 4,
+      "fate": 3,
+      "abilities": [
+        "siege",
+        "heavy_armor"
+      ],
+      "flavor": "Has never met a bunker door that survived his second salvo."
+    },
+    {
+      "id": "riv_hero_kowalski",
+      "name": "Maj. 'Iron' Kowalski",
+      "faction": "riverine",
+      "card_type": "hero",
+      "subtype": "commander",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 8,
+      "unique": true,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 2,
+        "alloy": 2,
+        "juice": 1,
+        "resin": 1
+      },
+      "attack": 5,
+      "defense": 5,
+      "hp": 4,
+      "range": 2,
+      "move": 3,
+      "recon": 3,
+      "stealth": 0,
+      "command_rating": 4,
+      "fate": 3,
+      "abilities": [
+        "anti_air",
+        "flanker"
+      ],
+      "flavor": "Rides atop his command guntruck daring enemy choppers to cross the river."
+    },
+    {
+      "id": "myc_hero_vesper",
+      "name": "Matriarch Vespera-9",
+      "faction": "mycelial",
+      "card_type": "hero",
+      "subtype": "commander",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 8,
+      "unique": true,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 2,
+        "alloy": 0,
+        "juice": 1,
+        "resin": 3
+      },
+      "attack": 5,
+      "defense": 5,
+      "hp": 5,
+      "range": 1,
+      "move": 2,
+      "recon": 3,
+      "stealth": 2,
+      "command_rating": 4,
+      "fate": 3,
+      "abilities": [
+        "mobile_spawn",
+        "volatile"
+      ],
+      "flavor": "Where she steps, the jungle itself rises to fight beside her."
+    },
+    {
+      "id": "kur_hero_mira",
+      "name": "Vex 'Dead-Drop' Lin",
+      "faction": "kuronoir",
+      "card_type": "hero",
+      "subtype": "spy",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 8,
+      "unique": true,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 2,
+        "alloy": 1,
+        "juice": 2,
+        "resin": 1
+      },
+      "attack": 5,
+      "defense": 4,
+      "hp": 3,
+      "range": 2,
+      "move": 3,
+      "recon": 4,
+      "stealth": 4,
+      "command_rating": 3,
+      "fate": 4,
+      "abilities": [
+        "pillage",
+        "sabotage",
+        "flanker"
+      ],
+      "flavor": "Turns your rival's supply train into tonight's club tab."
+    },
+    {
+      "id": "rus_hero_kilnmaster",
+      "name": "Forgemaster Unit-44",
+      "faction": "rusted",
+      "card_type": "hero",
+      "subtype": "commander",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 8,
+      "unique": true,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 0,
+        "alloy": 3,
+        "juice": 2,
+        "resin": 1
+      },
+      "attack": 5,
+      "defense": 6,
+      "hp": 5,
+      "range": 1,
+      "move": 2,
+      "recon": 4,
+      "stealth": 0,
+      "command_rating": 4,
+      "fate": 3,
+      "abilities": [
+        "siege",
+        "mobile_spawn"
+      ],
+      "flavor": "Rebuilds shattered chassis right under live artillery fire."
+    },
+    {
+      "id": "sol_tech_ram",
+      "name": "Plasma Siege-Ram",
+      "faction": "solari",
+      "card_type": "tech",
+      "subtype": "attachment",
+      "tier": 1,
+      "rarity": "uncommon",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 0,
+        "alloy": 2,
+        "juice": 1,
+        "resin": 0
+      },
+      "bonuses": {
+        "attack": 2,
+        "defense": 0,
+        "hp": 1,
+        "abilities": [
+          "siege"
+        ]
+      },
+      "flavor": "Turns any armored chassis into a fortress-cracking juggernaut."
+    },
+    {
+      "id": "sol_tech_beacon",
+      "name": "Orbital Drop Transponder",
+      "faction": "solari",
+      "card_type": "tech",
+      "subtype": "attachment",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 5,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 0,
+        "alloy": 1,
+        "juice": 1,
+        "resin": 1
+      },
+      "bonuses": {
+        "attack": 1,
+        "defense": 1,
+        "hp": 1,
+        "abilities": [
+          "mobile_spawn"
+        ]
+      },
+      "flavor": "Locks orbital pods straight onto the bearer's helmet frequency."
+    },
+    {
+      "id": "riv_tech_flakpod",
+      "name": "Twin-Flak Pintle Mount",
+      "faction": "riverine",
+      "card_type": "tech",
+      "subtype": "attachment",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 0,
+        "alloy": 2,
+        "juice": 1,
+        "resin": 0
+      },
+      "bonuses": {
+        "attack": 1,
+        "defense": 1,
+        "hp": 1,
+        "abilities": [
+          "anti_air"
+        ]
+      },
+      "flavor": "Welded onto the hood in ten minutes; shreds low-altitude gunships."
+    },
+    {
+      "id": "riv_tech_radio",
+      "name": "Air-Cav Command Harness",
+      "faction": "riverine",
+      "card_type": "tech",
+      "subtype": "attachment",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 5,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 1,
+        "alloy": 1,
+        "juice": 2,
+        "resin": 0
+      },
+      "bonuses": {
+        "attack": 1,
+        "defense": 1,
+        "hp": 0,
+        "abilities": [
+          "airlift",
+          "combined_arms"
+        ]
+      },
+      "flavor": "Direct slick-channel priority means the choppers never leave you behind."
+    },
+    {
+      "id": "myc_tech_sporesac",
+      "name": "Volatile Blight-Glands",
+      "faction": "mycelial",
+      "card_type": "tech",
+      "subtype": "attachment",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 1,
+        "alloy": 0,
+        "juice": 0,
+        "resin": 2
+      },
+      "bonuses": {
+        "attack": 1,
+        "defense": 0,
+        "hp": 1,
+        "abilities": [
+          "volatile",
+          "spore_reclaim"
+        ]
+      },
+      "flavor": "Pressurized acid blisters that burst violently on fatal impact."
+    },
+    {
+      "id": "myc_tech_mycelia",
+      "name": "Symbiont Brood-Crown",
+      "faction": "mycelial",
+      "card_type": "tech",
+      "subtype": "attachment",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 5,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 1,
+        "alloy": 0,
+        "juice": 0,
+        "resin": 3
+      },
+      "bonuses": {
+        "attack": 0,
+        "defense": 2,
+        "hp": 1,
+        "abilities": [
+          "mobile_spawn",
+          "regen"
+        ]
+      },
+      "flavor": "Turns a veteran vanguard into a walking spawn-hive."
+    },
+    {
+      "id": "kur_tech_signet",
+      "name": "Syndicate Contract Signet",
+      "faction": "kuronoir",
+      "card_type": "tech",
+      "subtype": "attachment",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 5,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 0,
+        "alloy": 0,
+        "juice": 1,
+        "resin": 2
+      },
+      "bonuses": {
+        "attack": 2,
+        "defense": 0,
+        "hp": 0,
+        "stealth": 2,
+        "abilities": [
+          "assassinate",
+          "pillage"
+        ]
+      },
+      "flavor": "Stamps a crimson ledger wax-seal onto every target's dossier."
+    },
+    {
+      "id": "kur_tech_scrambler",
+      "name": "Phantom Jam-Rig",
+      "faction": "kuronoir",
+      "card_type": "tech",
+      "subtype": "attachment",
+      "tier": 1,
+      "rarity": "uncommon",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 0,
+        "alloy": 1,
+        "juice": 2,
+        "resin": 0
+      },
+      "bonuses": {
+        "attack": 0,
+        "defense": 1,
+        "hp": 1,
+        "stealth": 2,
+        "abilities": [
+          "suppress"
+        ]
+      },
+      "flavor": "Fills enemy artillery comms with midnight saxophone static."
+    },
+    {
+      "id": "rus_tech_siegeclaw",
+      "name": "Hydraulic Breaker-Claw",
+      "faction": "rusted",
+      "card_type": "tech",
+      "subtype": "attachment",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 0,
+        "alloy": 2,
+        "juice": 1,
+        "resin": 0
+      },
+      "bonuses": {
+        "attack": 2,
+        "defense": 1,
+        "hp": 0,
+        "abilities": [
+          "siege"
+        ]
+      },
+      "flavor": "Salvaged mining pincer that shears steel bulkheads like wet cardboard."
+    },
+    {
+      "id": "rus_tech_flakcore",
+      "name": "Auto-Flak Turret Pod",
+      "faction": "rusted",
+      "card_type": "tech",
+      "subtype": "attachment",
+      "tier": 2,
+      "rarity": "uncommon",
+      "deck_points": 5,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 0,
+        "alloy": 2,
+        "juice": 2,
+        "resin": 0
+      },
+      "bonuses": {
+        "attack": 1,
+        "defense": 2,
+        "hp": 1,
+        "abilities": [
+          "anti_air"
+        ]
+      },
+      "flavor": "Independent amber-lens radar dome tracking every rotor within five clicks."
+    },
+    {
+      "id": "sol_event_mandate",
+      "name": "Solar Flare Mandate",
+      "faction": "solari",
+      "card_type": "event",
+      "subtype": "orbital",
+      "timing": "any_stack",
+      "uncounterable": true,
+      "tier": 2,
+      "rarity": "epic",
+      "deck_points": 6,
+      "unique": false,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 0,
+        "alloy": 1,
+        "juice": 1,
+        "resin": 1
+      },
+      "effect": {
+        "type": "add_attack_dice",
+        "value": 3
+      },
+      "flavor": "Laser-hardened orbital channels ignore every ground jammer on the moon."
+    },
+    {
+      "id": "sol_event_ion_storm",
+      "name": "Solar Ion Blackout",
+      "faction": "solari",
+      "card_type": "event",
+      "subtype": "weather",
+      "timing": "action_op",
+      "tier": 1,
+      "rarity": "uncommon",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 0,
+        "alloy": 0,
+        "juice": 1,
+        "resin": 1
+      },
+      "effect": {
+        "type": "weather_ion"
+      },
+      "flavor": "Upper-atmosphere aurora blinds every long-range radar array for a full cycle."
+    },
+    {
+      "id": "sol_event_evac",
+      "name": "Orbital Recall Beacon",
+      "faction": "solari",
+      "card_type": "event",
+      "subtype": "extraction",
+      "timing": "post_roll",
+      "tier": 1,
+      "rarity": "rare",
+      "deck_points": 5,
+      "unique": false,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 0,
+        "alloy": 0,
+        "juice": 1,
+        "resin": 1
+      },
+      "effect": {
+        "type": "withdraw_army"
+      },
+      "flavor": "Live to enforce the tithe tomorrow; pull the legion clear before impact."
+    },
+    {
+      "id": "riv_event_medevac_hero",
+      "name": "Miracle Dust-Off Rescue",
+      "faction": "riverine",
+      "card_type": "event",
+      "subtype": "recovery",
+      "timing": "action_op",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 5,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 1,
+        "alloy": 0,
+        "juice": 1,
+        "resin": 1
+      },
+      "effect": {
+        "type": "salvage_hero"
+      },
+      "flavor": "Pulled the Colonel out of the river mud alive\u2014patched up and furious."
+    },
+    {
+      "id": "riv_event_monsoon",
+      "name": "Category-5 Monsoon Squall",
+      "faction": "riverine",
+      "card_type": "event",
+      "subtype": "weather",
+      "timing": "action_op",
+      "tier": 1,
+      "rarity": "uncommon",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 0,
+        "alloy": 0,
+        "juice": 2,
+        "resin": 0
+      },
+      "effect": {
+        "type": "weather_squall"
+      },
+      "flavor": "Sixty-knot crosswinds slam every gunship onto the deck."
+    },
+    {
+      "id": "riv_event_smoke_out",
+      "name": "Pop Yellow Smoke",
+      "faction": "riverine",
+      "card_type": "event",
+      "subtype": "extraction",
+      "timing": "post_roll",
+      "tier": 1,
+      "rarity": "uncommon",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 1,
+        "alloy": 0,
+        "juice": 1,
+        "resin": 0
+      },
+      "effect": {
+        "type": "withdraw_army"
+      },
+      "flavor": "Break contact under thick ochre smoke and live to fight another ridge."
+    },
+    {
+      "id": "myc_event_overgrowth",
+      "name": "Flash Canopy Overgrowth",
+      "faction": "mycelial",
+      "card_type": "event",
+      "subtype": "terrain",
+      "timing": "pre_combat",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 0,
+        "alloy": 0,
+        "juice": 0,
+        "resin": 2
+      },
+      "effect": {
+        "type": "terraform_combat",
+        "terrain": "canopy",
+        "dice": 2
+      },
+      "flavor": "Giant emerald ferns erupt forty feet high in three heartbeats."
+    },
+    {
+      "id": "myc_event_amber_surge",
+      "name": "Amber Monsoon Bloom",
+      "faction": "mycelial",
+      "card_type": "event",
+      "subtype": "weather",
+      "timing": "action_op",
+      "tier": 1,
+      "rarity": "uncommon",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 0,
+        "alloy": 0,
+        "juice": 0,
+        "resin": 2
+      },
+      "effect": {
+        "type": "weather_amber"
+      },
+      "flavor": "The whole sector overflows with luminous sap under warm rain."
+    },
+    {
+      "id": "myc_event_necrobloom",
+      "name": "Mycelial Necro-Bloom",
+      "faction": "mycelial",
+      "card_type": "event",
+      "subtype": "recovery",
+      "timing": "action_op",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 5,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 1,
+        "alloy": 0,
+        "juice": 0,
+        "resin": 2
+      },
+      "effect": {
+        "type": "reanimate_husk"
+      },
+      "flavor": "Their fallen soldiers return to the line wearing fresh emerald moss."
+    },
+    {
+      "id": "kur_event_hijack",
+      "name": "Signal Spoof Hijack",
+      "faction": "kuronoir",
+      "card_type": "event",
+      "subtype": "counter",
+      "timing": "counter",
+      "tier": 2,
+      "rarity": "epic",
+      "deck_points": 6,
+      "unique": false,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 0,
+        "alloy": 0,
+        "juice": 2,
+        "resin": 2
+      },
+      "effect": {
+        "type": "hijack_top"
+      },
+      "flavor": "Why cancel their orbital strike when you can redirect the coordinates?"
+    },
+    {
+      "id": "kur_event_deadmans",
+      "name": "Dead Man's Switch",
+      "faction": "kuronoir",
+      "card_type": "event",
+      "subtype": "deception",
+      "timing": "any_stack",
+      "tier": 1,
+      "rarity": "uncommon",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 0,
+        "alloy": 0,
+        "juice": 1,
+        "resin": 1
+      },
+      "effect": {
+        "type": "silence_fate",
+        "cancel": 1
+      },
+      "flavor": "No luck, no last-minute miracles\u2014just cold arithmetic in the rain."
+    },
+    {
+      "id": "kur_event_payout",
+      "name": "Hazard Bounty Payout",
+      "faction": "kuronoir",
+      "card_type": "event",
+      "subtype": "assassination",
+      "timing": "pre_combat",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 0,
+        "alloy": 0,
+        "juice": 1,
+        "resin": 0
+      },
+      "effect": {
+        "type": "bounty_on_win"
+      },
+      "flavor": "Escrow releases the amber the second the ridge turns quiet."
+    },
+    {
+      "id": "rus_event_thermite",
+      "name": "Thermite Core Vent",
+      "faction": "rusted",
+      "card_type": "event",
+      "subtype": "overload",
+      "timing": "post_roll",
+      "uncounterable": true,
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 5,
+      "unique": false,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 0,
+        "alloy": 1,
+        "juice": 2,
+        "resin": 0
+      },
+      "effect": {
+        "type": "damage_both_front",
+        "value": 2
+      },
+      "flavor": "Our armor holds at two thousand degrees. Theirs won't."
+    },
+    {
+      "id": "rus_event_reassemble",
+      "name": "Kiln Frame Reassembly",
+      "faction": "rusted",
+      "card_type": "event",
+      "subtype": "recovery",
+      "timing": "action_op",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 5,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 0,
+        "alloy": 2,
+        "juice": 1,
+        "resin": 0
+      },
+      "effect": {
+        "type": "salvage_unit"
+      },
+      "flavor": "Drag the wreck back into the mud-foundry; weld it tight by dawn."
+    },
+    {
+      "id": "rus_event_killswitch",
+      "name": "Hardwired EMP Killswitch",
+      "faction": "rusted",
+      "card_type": "event",
+      "subtype": "overload",
+      "timing": "any_stack",
+      "tier": 1,
+      "rarity": "uncommon",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 0,
+        "alloy": 1,
+        "juice": 1,
+        "resin": 0
+      },
+      "effect": {
+        "type": "silence_fate",
+        "dice": 2
+      },
+      "flavor": "Floods the ridge with amber static\u2014organic reflexes stall, relays keep firing."
+    },
+    {
+      "id": "sol_airbase",
+      "name": "Orbital Drop-Beacon Array",
+      "faction": "solari",
+      "card_type": "facility",
+      "subtype": "airbase",
+      "facility_kind": "airbase",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 6,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 1,
+        "alloy": 2,
+        "juice": 1,
+        "resin": 1
+      },
+      "attack": 2,
+      "defense": 4,
+      "hp": 4,
+      "range": 2,
+      "move": 0,
+      "recon": 4,
+      "stealth": 0,
+      "supply_range": 2,
+      "abilities": [],
+      "flavor": "Extends orbital Drop-Pod telemetry across seven hexes of stormy canopy."
+    },
+    {
+      "id": "riv_silo",
+      "name": "155mm Jungle Mortar Pit",
+      "faction": "riverine",
+      "card_type": "facility",
+      "subtype": "silo",
+      "facility_kind": "silo",
+      "tier": 2,
+      "rarity": "uncommon",
+      "deck_points": 6,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 2,
+        "alloy": 2,
+        "juice": 1,
+        "resin": 0
+      },
+      "attack": 3,
+      "defense": 4,
+      "hp": 4,
+      "range": 3,
+      "move": 0,
+      "recon": 2,
+      "stealth": 0,
+      "supply_range": 1,
+      "abilities": [
+        "artillery_barrage"
+      ],
+      "flavor": "Sandbagged red-clay firing pit lobbing shells three hexes on call."
+    },
+    {
+      "id": "myc_rootgate",
+      "name": "Mycelial Root-Tap Shrine",
+      "faction": "mycelial",
+      "card_type": "facility",
+      "subtype": "wormhole",
+      "facility_kind": "wormhole",
+      "tier": 2,
+      "rarity": "uncommon",
+      "deck_points": 5,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 1,
+        "alloy": 0,
+        "juice": 1,
+        "resin": 2
+      },
+      "attack": 2,
+      "defense": 4,
+      "hp": 4,
+      "range": 1,
+      "move": 0,
+      "recon": 2,
+      "stealth": 1,
+      "supply_range": 2,
+      "abilities": [
+        "regen"
+      ],
+      "flavor": "Deep tap-roots siphon +1 pure Resin every upkeep from any hex."
+    },
+    {
+      "id": "kur_market",
+      "name": "Blue Note Contraband Exchange",
+      "faction": "kuronoir",
+      "card_type": "facility",
+      "subtype": "market",
+      "facility_kind": "market",
+      "tier": 1,
+      "rarity": "uncommon",
+      "deck_points": 5,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 1,
+        "alloy": 1,
+        "juice": 1,
+        "resin": 1
+      },
+      "attack": 1,
+      "defense": 3,
+      "hp": 3,
+      "range": 1,
+      "move": 0,
+      "recon": 3,
+      "stealth": 2,
+      "supply_range": 1,
+      "abilities": [],
+      "flavor": "Swap any surplus stockpile into fresh currency at 0 AP\u2014no questions asked."
+    },
+    {
+      "id": "rus_silo",
+      "name": "Salvage Rail-Artillery Silo",
+      "faction": "rusted",
+      "card_type": "facility",
+      "subtype": "silo",
+      "facility_kind": "silo",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 6,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 0,
+        "alloy": 3,
+        "juice": 2,
+        "resin": 0
+      },
+      "attack": 3,
+      "defense": 5,
+      "hp": 5,
+      "range": 3,
+      "move": 0,
+      "recon": 3,
+      "stealth": 0,
+      "supply_range": 1,
+      "abilities": [
+        "heavy_armor"
+      ],
+      "flavor": "Capacitor coils glow amber beneath mossy ferrocrete before launching tungsten darts."
+    },
+    {
+      "id": "gold_sol_riv",
+      "name": "Orbital Air-Cav Gunship",
+      "faction": "solari",
+      "coalition_factions": [
+        "solari",
+        "riverine"
+      ],
+      "card_type": "unit",
+      "subtype": "air",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 7,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 2,
+        "alloy": 2,
+        "juice": 1,
+        "resin": 1
+      },
+      "attack": 6,
+      "defense": 4,
+      "hp": 3,
+      "range": 2,
+      "move": 3,
+      "recon": 4,
+      "stealth": 0,
+      "abilities": [
+        "drop_pod",
+        "airlift",
+        "combined_arms"
+      ],
+      "flavor": "Brass orbital hull welded onto twin monsoon turbine pods."
+    },
+    {
+      "id": "gold_sol_myc",
+      "name": "Gilded Symbiote Paladin",
+      "faction": "solari",
+      "coalition_factions": [
+        "solari",
+        "mycelial"
+      ],
+      "card_type": "unit",
+      "subtype": "armor",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 7,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 2,
+        "alloy": 2,
+        "juice": 0,
+        "resin": 2
+      },
+      "attack": 6,
+      "defense": 6,
+      "hp": 5,
+      "range": 1,
+      "move": 2,
+      "recon": 2,
+      "stealth": 0,
+      "abilities": [
+        "heavy_armor",
+        "regen",
+        "breakthrough"
+      ],
+      "flavor": "Luminous coral plates knit seamlessly over dented Imperial gold armor."
+    },
+    {
+      "id": "gold_sol_kur",
+      "name": "Imperial Syndicate Envoy",
+      "faction": "solari",
+      "coalition_factions": [
+        "solari",
+        "kuronoir"
+      ],
+      "card_type": "unit",
+      "subtype": "recon",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 7,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 1,
+        "alloy": 1,
+        "juice": 2,
+        "resin": 2
+      },
+      "attack": 5,
+      "defense": 4,
+      "hp": 3,
+      "range": 2,
+      "move": 3,
+      "recon": 4,
+      "stealth": 3,
+      "abilities": [
+        "bribe_master",
+        "sniper",
+        "tactician"
+      ],
+      "flavor": "Carries an orbital signet ring in one pocket and a silenced carbine in the other."
+    },
+    {
+      "id": "gold_sol_rus",
+      "name": "Chrono-Brass Siege Walker",
+      "faction": "solari",
+      "coalition_factions": [
+        "solari",
+        "rusted"
+      ],
+      "card_type": "unit",
+      "subtype": "armor",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 8,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 1,
+        "alloy": 3,
+        "juice": 2,
+        "resin": 1
+      },
+      "attack": 7,
+      "defense": 7,
+      "hp": 5,
+      "range": 2,
+      "move": 2,
+      "recon": 2,
+      "stealth": 0,
+      "abilities": [
+        "siege",
+        "heavy_armor",
+        "artillery_barrage"
+      ],
+      "flavor": "Ancient colonial steel polished with Imperial gilt and re-bored for fortress siege."
+    },
+    {
+      "id": "gold_riv_myc",
+      "name": "Canopy Ghost Rangers",
+      "faction": "riverine",
+      "coalition_factions": [
+        "riverine",
+        "mycelial"
+      ],
+      "card_type": "unit",
+      "subtype": "infantry",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 6,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 2,
+        "alloy": 0,
+        "juice": 1,
+        "resin": 2
+      },
+      "attack": 5,
+      "defense": 4,
+      "hp": 4,
+      "range": 1,
+      "move": 3,
+      "recon": 4,
+      "stealth": 3,
+      "abilities": [
+        "stealth_strike",
+        "regen",
+        "flanker"
+      ],
+      "flavor": "Jungle scouts who stopped fighting the spore mist and learned to breathe it."
+    },
+    {
+      "id": "gold_riv_kur",
+      "name": "Black-Ops Night Stalker",
+      "faction": "riverine",
+      "coalition_factions": [
+        "riverine",
+        "kuronoir"
+      ],
+      "card_type": "unit",
+      "subtype": "air",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 7,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 1,
+        "alloy": 2,
+        "juice": 2,
+        "resin": 1
+      },
+      "attack": 5,
+      "defense": 4,
+      "hp": 3,
+      "range": 2,
+      "move": 3,
+      "recon": 4,
+      "stealth": 4,
+      "abilities": [
+        "airlift",
+        "stealth_strike",
+        "spy"
+      ],
+      "flavor": "Whisper-rotor gunship dropping wetwork squads in total radio silence."
+    },
+    {
+      "id": "gold_riv_rus",
+      "name": "Scrap-Rotor Flak Barge",
+      "faction": "riverine",
+      "coalition_factions": [
+        "riverine",
+        "rusted"
+      ],
+      "card_type": "unit",
+      "subtype": "armor",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 7,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 1,
+        "alloy": 3,
+        "juice": 2,
+        "resin": 0
+      },
+      "attack": 6,
+      "defense": 6,
+      "hp": 5,
+      "range": 2,
+      "move": 2,
+      "recon": 3,
+      "stealth": 0,
+      "abilities": [
+        "anti_air",
+        "heavy_armor",
+        "combined_arms"
+      ],
+      "flavor": "Salvaged monitor barge bristling with autonomous quad-flak turrets."
+    },
+    {
+      "id": "gold_myc_kur",
+      "name": "Venom-Mist Assassin",
+      "faction": "mycelial",
+      "coalition_factions": [
+        "mycelial",
+        "kuronoir"
+      ],
+      "card_type": "unit",
+      "subtype": "infantry",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 7,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 1,
+        "alloy": 0,
+        "juice": 2,
+        "resin": 2
+      },
+      "attack": 6,
+      "defense": 3,
+      "hp": 3,
+      "range": 1,
+      "move": 3,
+      "recon": 4,
+      "stealth": 5,
+      "abilities": [
+        "assassinate",
+        "volatile",
+        "stealth_strike"
+      ],
+      "flavor": "Dissolves into luminescent spore vapor the instant the contract closes."
+    },
+    {
+      "id": "gold_myc_rus",
+      "name": "Overgrown Foundry Hulk",
+      "faction": "mycelial",
+      "coalition_factions": [
+        "mycelial",
+        "rusted"
+      ],
+      "card_type": "unit",
+      "subtype": "armor",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 8,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 1,
+        "alloy": 3,
+        "juice": 1,
+        "resin": 2
+      },
+      "attack": 6,
+      "defense": 6,
+      "hp": 5,
+      "range": 1,
+      "move": 2,
+      "recon": 2,
+      "stealth": 0,
+      "abilities": [
+        "mobile_spawn",
+        "regen",
+        "heavy_armor"
+      ],
+      "flavor": "Roots power its rusted forge while living chitin seals every shell hole."
+    },
+    {
+      "id": "gold_kur_rus",
+      "name": "Ghost-Signal Drone Rig",
+      "faction": "kuronoir",
+      "coalition_factions": [
+        "kuronoir",
+        "rusted"
+      ],
+      "card_type": "unit",
+      "subtype": "armor",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 7,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 0,
+        "alloy": 2,
+        "juice": 3,
+        "resin": 1
+      },
+      "attack": 5,
+      "defense": 5,
+      "hp": 4,
+      "range": 2,
+      "move": 3,
+      "recon": 5,
+      "stealth": 3,
+      "abilities": [
+        "radar_array",
+        "suppress",
+        "sabotage"
+      ],
+      "flavor": "Hacked colonial relay truck hijacking enemy drones mid-flight."
+    },
+    {
+      "id": "merc_fob",
+      "name": "Modular Field Outpost",
+      "faction": "neutral",
+      "card_type": "facility",
+      "subtype": "outpost",
+      "facility_kind": "outpost",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 1,
+        "alloy": 2,
+        "juice": 0,
+        "resin": 0
+      },
+      "attack": 1,
+      "defense": 3,
+      "hp": 3,
+      "range": 1,
+      "move": 0,
+      "recon": 2,
+      "stealth": 0,
+      "supply_range": 2,
+      "abilities": [],
+      "flavor": "Flat-packed colonial prefab deployable by any banner with scrip to burn."
+    },
+    {
+      "id": "merc_exchange",
+      "name": "Free-Port Smuggler Market",
+      "faction": "neutral",
+      "card_type": "facility",
+      "subtype": "market",
+      "facility_kind": "market",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 1,
+        "alloy": 1,
+        "juice": 1,
+        "resin": 0
+      },
+      "attack": 1,
+      "defense": 3,
+      "hp": 3,
+      "range": 1,
+      "move": 0,
+      "recon": 2,
+      "stealth": 0,
+      "supply_range": 1,
+      "abilities": [],
+      "flavor": "Converts any surplus resource 2-for-1 at 0 AP\u2014neutral steel knows no flag."
+    },
+    {
+      "id": "merc_raiders",
+      "name": "Delta Contract Infantry",
+      "faction": "neutral",
+      "card_type": "unit",
+      "subtype": "infantry",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 2,
+        "alloy": 1,
+        "juice": 0,
+        "resin": 0
+      },
+      "attack": 3,
+      "defense": 3,
+      "hp": 3,
+      "range": 1,
+      "move": 2,
+      "recon": 2,
+      "stealth": 0,
+      "abilities": [
+        "flanker"
+      ],
+      "flavor": "Paid in amber, loyal until the contract clock strikes zero."
+    },
+    {
+      "id": "merc_flak_rig",
+      "name": "Freelance Flak Half-Track",
+      "faction": "neutral",
+      "card_type": "unit",
+      "subtype": "armor",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 5,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 1,
+        "alloy": 2,
+        "juice": 1,
+        "resin": 0
+      },
+      "attack": 3,
+      "defense": 4,
+      "hp": 3,
+      "range": 2,
+      "move": 2,
+      "recon": 3,
+      "stealth": 0,
+      "abilities": [
+        "anti_air"
+      ],
+      "flavor": "Rented air-defense crew welded onto a surplus mining chassis."
+    },
+    {
+      "id": "merc_sapper",
+      "name": "Contract Siege Sappers",
+      "faction": "neutral",
+      "card_type": "unit",
+      "subtype": "infantry",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 5,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 2,
+        "alloy": 1,
+        "juice": 1,
+        "resin": 0
+      },
+      "attack": 4,
+      "defense": 3,
+      "hp": 3,
+      "range": 1,
+      "move": 2,
+      "recon": 2,
+      "stealth": 1,
+      "abilities": [
+        "siege"
+      ],
+      "flavor": "Bring the explosives, crack the firebase, invoice the warlord."
+    },
+    {
+      "id": "merc_apc",
+      "name": "Surplus Armored Carrier",
+      "faction": "neutral",
+      "card_type": "unit",
+      "subtype": "armor",
+      "tier": 2,
+      "rarity": "uncommon",
+      "deck_points": 6,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 1,
+        "alloy": 3,
+        "juice": 1,
+        "resin": 0
+      },
+      "attack": 5,
+      "defense": 5,
+      "hp": 5,
+      "range": 1,
+      "move": 2,
+      "recon": 2,
+      "stealth": 0,
+      "abilities": [
+        "mobile_spawn"
+      ],
+      "flavor": "Scratched paint, rusted hinges, still hauls fresh boots straight to the ridge."
+    },
+    {
+      "id": "merc_gunship",
+      "name": "Hired Rotor-Skiff",
+      "faction": "neutral",
+      "card_type": "unit",
+      "subtype": "air",
+      "tier": 2,
+      "rarity": "uncommon",
+      "deck_points": 7,
+      "unique": false,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 1,
+        "alloy": 2,
+        "juice": 2,
+        "resin": 0
+      },
+      "attack": 5,
+      "defense": 3,
+      "hp": 3,
+      "range": 2,
+      "move": 3,
+      "recon": 3,
+      "stealth": 0,
+      "abilities": [
+        "airlift",
+        "pillage"
+      ],
+      "flavor": "Flies low over burning groves scooping stray amber crates before dusk."
+    },
+    {
+      "id": "merc_hero_vance",
+      "name": "Capt. Rook Vance",
+      "faction": "neutral",
+      "card_type": "hero",
+      "subtype": "commander",
+      "tier": 2,
+      "rarity": "rare",
+      "deck_points": 8,
+      "unique": true,
+      "ap_cost": 2,
+      "cost": {
+        "manpower": 2,
+        "alloy": 2,
+        "juice": 1,
+        "resin": 1
+      },
+      "attack": 5,
+      "defense": 5,
+      "hp": 4,
+      "range": 2,
+      "move": 3,
+      "recon": 3,
+      "stealth": 0,
+      "command_rating": 4,
+      "fate": 3,
+      "abilities": [
+        "flanker",
+        "pillage"
+      ],
+      "flavor": "Fought for all five banners on Vespera-IV\u2014never lost a paycheck."
+    },
+    {
+      "id": "merc_tech_kit",
+      "name": "Mercenary Salvage Harness",
+      "faction": "neutral",
+      "card_type": "tech",
+      "subtype": "attachment",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 4,
+      "unique": false,
+      "ap_cost": 1,
+      "cost": {
+        "manpower": 1,
+        "alloy": 1,
+        "juice": 1,
+        "resin": 0
+      },
+      "bonuses": {
+        "attack": 1,
+        "defense": 1,
+        "hp": 1,
+        "abilities": [
+          "pillage"
+        ]
+      },
+      "flavor": "Bolt-on mag-clamps and looting slings compatible with any chassis."
+    },
+    {
+      "id": "merc_event_convoy",
+      "name": "Freelance Supply Convoy",
+      "faction": "neutral",
+      "card_type": "event",
+      "subtype": "supply_drop",
+      "timing": "action_or_pre",
+      "tier": 1,
+      "rarity": "common",
+      "deck_points": 3,
+      "unique": false,
+      "ap_cost": 0,
+      "cost": {
+        "manpower": 0,
+        "alloy": 0,
+        "juice": 0,
+        "resin": 1
+      },
+      "effect": {
+        "type": "supply_drop",
+        "resources": {
+          "manpower": 2,
+          "alloy": 1,
+          "juice": 1
+        }
+      },
+      "flavor": "Trades one canister of raw amber for a full truckload of bullets and fuel."
+    }
+  ]
+}

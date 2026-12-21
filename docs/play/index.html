@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Jade Monsoon — Playable WebAssembly Terminal</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #07090b; color: #f3efe8;
+    font-family: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
+    touch-action: none;
+  }
+  #canvas {
+    display: block; width: 100%; height: 100%;
+    outline: none;
+  }
+  #status {
+    position: fixed; inset: 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: radial-gradient(circle at 50% 42%, #0e161d 0%, #07090b 72%);
+    z-index: 20; transition: opacity 0.35s ease;
+  }
+  #status.hidden { opacity: 0; pointer-events: none; }
+  .boot-box {
+    width: min(520px, 88vw);
+    border: 1px solid rgba(200, 255, 46, 0.35);
+    border-left: 4px solid #c8ff2e;
+    background: rgba(7, 10, 14, 0.92);
+    padding: 24px 28px;
+  }
+  .boot-tag {
+    display: inline-block;
+    background: #c8ff2e; color: #07090b;
+    font-size: 11px; font-weight: 800; letter-spacing: 0.12em;
+    padding: 3px 8px; margin-bottom: 12px;
+  }
+  .boot-title {
+    font-size: 28px; font-weight: 900; letter-spacing: 0.04em;
+    text-transform: uppercase; color: #f3efe8; margin-bottom: 6px;
+  }
+  .boot-sub {
+    font-size: 12px; color: #8b9ca6; letter-spacing: 0.06em; margin-bottom: 18px;
+  }
+  .bar-track {
+    width: 100%; height: 6px; background: rgba(255,255,255,0.08);
+    overflow: hidden; margin-bottom: 10px;
+  }
+  .bar-fill {
+    width: 4%; height: 100%; background: linear-gradient(90deg, #00e5ff, #c8ff2e);
+    transition: width 0.14s linear;
+  }
+  #status-text { font-size: 11px; color: #00e5ff; letter-spacing: 0.08em; }
+  #status-err {
+    display: none; margin-top: 14px; padding: 10px 12px;
+    border: 1px solid #ff3b30; background: rgba(255,59,48,0.12);
+    color: #ff9c96; font-size: 12px; line-height: 1.45;
+  }
+</style>
+<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
+<link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
+
+</head>
+<body>
+<canvas id="canvas">HTML5 canvas is not supported by your browser.</canvas>
+<div id="status">
+  <div class="boot-box">
+    <div class="boot-tag">VESPERA-IV // WASM TERMINAL</div>
+    <div class="boot-title">JADE MONSOON</div>
+    <div class="boot-sub">INITIALIZING WEBGL2 SHADERS &amp; 180-CARD WARDECK ENGINE</div>
+    <div class="bar-track"><div class="bar-fill" id="bar"></div></div>
+    <div id="status-text">CONNECTING TO STREAM...</div>
+    <div id="status-err"></div>
+  </div>
+</div>
+<script src="index.js"></script>
+<script>
+(function () {
+  const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":32338268,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+  const engine = new Engine(GODOT_CONFIG);
+  const statusEl = document.getElementById('status');
+  const barEl = document.getElementById('bar');
+  const txtEl = document.getElementById('status-text');
+  const errEl = document.getElementById('status-err');
+
+  function showErr(msg) {
+    errEl.style.display = 'block';
+    errEl.textContent = String(msg);
+    txtEl.textContent = 'BOOT INTERRUPTED';
+  }
+
+  if (typeof Engine.getMissingFeatures === 'function') {
+    const missing = Engine.getMissingFeatures({ threads: false });
+    if (missing.length > 0) {
+      showErr('Missing browser features: ' + missing.join(', '));
+      return;
+    }
+  } else if (typeof WebAssembly !== 'object') {
+    showErr('WebAssembly is not available in this browser.');
+    return;
+  }
+
+  engine.startGame({
+    onProgress: function (current, total) {
+      if (total > 0) {
+        const pct = Math.max(4, Math.min(100, Math.round((current / total) * 100)));
+        barEl.style.width = pct + '%';
+        const mbC = (current / (1024 * 1024)).toFixed(1);
+        const mbT = (total / (1024 * 1024)).toFixed(1);
+        txtEl.textContent = 'STREAMING ASSETS // ' + mbC + ' / ' + mbT + ' MB (' + pct + '%)';
+      } else {
+        barEl.style.width = '88%';
+        txtEl.textContent = 'COMPILING WEBASSEMBLY & SHADERS...';
+      }
+    }
+  }).then(function () {
+    barEl.style.width = '100%';
+    txtEl.textContent = 'SIGNAL LOCKED // ENTERING VESPERA-IV';
+    setTimeout(function () { statusEl.classList.add('hidden'); }, 220);
+  }, function (err) {
+    showErr(err && err.message ? err.message : err);
+  });
+})();
+</script>
+</body>
+</html>
+

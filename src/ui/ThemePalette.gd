@@ -1,0 +1,325 @@
+extends Node
+
+## High-Contrast Graphic-Realism Tactical Graphic Design System.
+## Typeface Pairing (100% SIL OFL 1.1 embedded fonts in res://assets/fonts/):
+##   - DINish (Condensed Black/Bold, Regular Bold/Medium, Expanded Heavy/Bold):
+##       Monumental poster headlines, brutalist tabular numerals, industrial extended headers
+##   - Space Grotesk (Regular, Medium, Bold):
+##       Contemporary geometric neo-grotesk for editorial copy, rules, pull-quotes & UI
+##   - Geist Mono (Medium, Bold):
+##       Swiss precision micro-telemetry, serial codes, hex coordinates & AP counters
+
+const BG_CARBON := Color("#07090B")
+const BG_ASPHALT := Color("#0D1115")
+const BG_ELEVATED := Color("#13191F")
+const BG_PANEL := Color("#0B0F13")
+const BG_PANEL_GLASS := Color(0.032, 0.044, 0.056, 0.90)
+const BG_PANEL_ALT := Color("#11171D")
+const BG_CARD := Color("#0A0E12")
+const BG_HOVER := Color("#161F27")
+const BG_VOID := Color("#050709")
+
+const LINE_FAINT := Color("#1A232B")
+const LINE_CRISP := Color("#2B3A45")
+const LINE_BRIGHT := Color("#5B7382")
+const BORDER_DIM := Color("#23303A")
+const BORDER_BRIGHT := Color("#4E6978")
+
+# High-Contrast Industrial Print Signal Palette
+const SIGNAL_VOLT := Color("#C8FF2E")      # Electric Acid Chartreuse
+const SIGNAL_CYAN := Color("#00E5FF")      # Precision Telemetry Cyan
+const SIGNAL_RED := Color("#FF3B30")       # Swiss Vermilion
+const SIGNAL_AMBER := Color("#F2A93B")     # Ochre Resin Gold
+const BONE_WHITE := Color("#F3EFE8")       # Archival Paper Bone
+const TEXT_MUTED := Color("#8B9CA6")
+const TEXT_FAINT := Color("#51626D")
+
+# Compatibility aliases across engine & views
+const AMBER := SIGNAL_AMBER
+const AMBER_LIGHT := Color("#FFE094")
+const AMBER_DIM := Color("#7A5218")
+const PHOSPHOR := SIGNAL_VOLT
+const PHOSPHOR_DIM := Color("#486114")
+const BIO_TEAL := SIGNAL_CYAN
+const CRIMSON := SIGNAL_RED
+const CRIMSON_DIM := Color("#6E1A16")
+const PARCHMENT := BONE_WHITE
+
+const FACTION_COLORS := {
+	"solari": Color("#F2B84B"),     # Gilded Solar Gold
+	"riverine": Color("#C8FF2E"),   # Signal Olive-Volt
+	"mycelial": Color("#00E5C3"),   # Bioluminescent Teal
+	"kuronoir": Color("#FF3B6B"),   # Noir Vermilion-Magenta
+	"rusted": Color("#FF7A2E"),     # Oxidized Industrial Orange
+	"neutral": Color("#8B9CA6"),
+}
+
+const RARITY_COLORS := {
+	"common": Color("#8B9CA6"),
+	"uncommon": Color("#00E5C3"),
+	"rare": Color("#F2B84B"),
+	"epic": Color("#FF3B6B"),
+}
+
+const TERRAIN_COLORS := {
+	"canopy": Color("#0F241F"),
+	"river": Color("#0E2030"),
+	"spore": Color("#14262E"),
+	"ridge": Color("#24201A"),
+	"clearing": Color("#211E19"),
+	"ruins": Color("#1E1B24"),
+}
+
+const RESOURCE_COLORS := {
+	"manpower": Color("#F3EFE8"),
+	"alloy": Color("#9BB0BD"),
+	"juice": Color("#C8FF2E"),
+	"resin": Color("#00E5FF"),
+}
+
+const RESOURCE_SHORT := {
+	"manpower": "MP",
+	"alloy": "AL",
+	"juice": "JU",
+	"resin": "RS",
+}
+
+# Embedded SIL OFL Typeface Suite (FontVariation with designer tracking & hinting)
+var font_poster: Font          # DINish Condensed Black (-1px tight poster tracking)
+var font_display: Font         # DINish Condensed Bold (+1px CTAs & headers)
+var font_card_title: Font      # DINish Condensed Bold (0px tight card nameplate fit)
+var font_expanded: Font        # DINish Expanded Bold (+2px wide stance)
+var font_expanded_heavy: Font  # DINish Expanded Heavy (+1px monumental industrial)
+var font_condensed: Font       # DINish Bold (crisp German DIN buttons & labels)
+var font_din_med: Font         # DINish Medium
+var font_body: Font            # Space Grotesk Medium (contemporary neo-grotesk UI)
+var font_grotesk_reg: Font     # Space Grotesk Regular (editorial flavor & long copy)
+var font_grotesk_bold: Font    # Space Grotesk Bold (rules directives & emphasis)
+var font_mono: Font            # Geist Mono Medium (+1px Modular micro-telemetry)
+var font_mono_bold: Font       # Geist Mono Bold (+1px tabular tags & badges)
+
+
+func _ready() -> void:
+	_init_fonts()
+
+
+func _load_font_var(res_path: String, glyph_spacing: int = 0, top_pad: int = 0, bot_pad: int = 0) -> Font:
+	var base: FontFile = null
+	if ResourceLoader.exists(res_path):
+		var res = ResourceLoader.load(res_path)
+		if res is FontFile:
+			base = res
+	if base == null and FileAccess.file_exists(res_path):
+		base = FontFile.new()
+		base.load_dynamic_font(ProjectSettings.globalize_path(res_path))
+	if base == null:
+		return ThemeDB.fallback_font
+	var fv := FontVariation.new()
+	fv.base_font = base
+	fv.spacing_glyph = glyph_spacing
+	fv.spacing_top = top_pad
+	fv.spacing_bottom = bot_pad
+	return fv
+
+
+func _init_fonts() -> void:
+	# 1. DINish Family (Open-Source DIN 1451 — condensed display backbone)
+	font_poster = _load_font_var("res://assets/fonts/DINishCondensed-Black.otf", -1, -2, -2)
+	font_display = _load_font_var("res://assets/fonts/DINishCondensed-Bold.otf", 1)
+	font_card_title = _load_font_var("res://assets/fonts/DINishCondensed-Bold.otf", 0)
+	font_expanded = _load_font_var("res://assets/fonts/DINishExpanded-Bold.otf", 2)
+	font_expanded_heavy = _load_font_var("res://assets/fonts/DINishExpanded-Heavy.otf", 1)
+	font_condensed = _load_font_var("res://assets/fonts/DINish-Bold.otf", 1)
+	font_din_med = _load_font_var("res://assets/fonts/DINish-Medium.otf", 0)
+
+	# 2. Space Grotesk Family (Contemporary Geometric Neo-Grotesk — geometric neo-grotesk editorial)
+	font_grotesk_reg = _load_font_var("res://assets/fonts/SpaceGrotesk-Regular.ttf", 0)
+	font_body = _load_font_var("res://assets/fonts/SpaceGrotesk-Medium.ttf", 0)
+	font_grotesk_bold = _load_font_var("res://assets/fonts/SpaceGrotesk-Bold.ttf", 0)
+
+	# 3. Geist Mono Family (Precision Swiss Tabular Telemetry)
+	font_mono = _load_font_var("res://assets/fonts/GeistMono-Medium.ttf", 1)
+	font_mono_bold = _load_font_var("res://assets/fonts/GeistMono-Bold.ttf", 1)
+
+
+func faction_color(faction_id: String) -> Color:
+	return FACTION_COLORS.get(faction_id, Color("#8B9CA6"))
+
+
+func rarity_color(rarity: String) -> Color:
+	return RARITY_COLORS.get(rarity, BONE_WHITE)
+
+
+func style_title_label(lbl: Label, sz: int = 64, col: Color = BONE_WHITE) -> void:
+	if font_poster == null:
+		_init_fonts()
+	lbl.add_theme_font_override("font", font_poster)
+	lbl.add_theme_font_size_override("font_size", sz)
+	lbl.add_theme_color_override("font_color", col)
+	lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.78))
+	lbl.add_theme_constant_override("shadow_offset_x", 0)
+	lbl.add_theme_constant_override("shadow_offset_y", 3)
+
+
+func style_expanded_label(lbl: Label, sz: int = 12, col: Color = BONE_WHITE, heavy: bool = false) -> void:
+	if font_expanded == null:
+		_init_fonts()
+	lbl.add_theme_font_override("font", font_expanded_heavy if heavy else font_expanded)
+	lbl.add_theme_font_size_override("font_size", sz)
+	lbl.add_theme_color_override("font_color", col)
+
+
+func style_header_label(lbl: Label, sz: int = 16, col: Color = BONE_WHITE) -> void:
+	if font_display == null:
+		_init_fonts()
+	lbl.add_theme_font_override("font", font_display)
+	lbl.add_theme_font_size_override("font_size", sz)
+	lbl.add_theme_color_override("font_color", col)
+
+
+func style_grotesk_label(lbl: Label, sz: int = 13, col: Color = BONE_WHITE, bold: bool = false) -> void:
+	if font_body == null:
+		_init_fonts()
+	lbl.add_theme_font_override("font", font_grotesk_bold if bold else font_body)
+	lbl.add_theme_font_size_override("font_size", sz)
+	lbl.add_theme_color_override("font_color", col)
+
+
+func style_mono_label(lbl: Label, sz: int = 10, col: Color = TEXT_MUTED, bold: bool = false) -> void:
+	if font_mono == null:
+		_init_fonts()
+	lbl.add_theme_font_override("font", font_mono_bold if bold else font_mono)
+	lbl.add_theme_font_size_override("font_size", sz)
+	lbl.add_theme_color_override("font_color", col)
+
+
+func make_panel_style(bg: Color = BG_PANEL, border: Color = LINE_CRISP, border_w: int = 1, _radius: int = 0, pad: int = 10) -> StyleBoxFlat:
+	# Strictly 0px sharp architectural corners across every surface
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.border_color = border
+	sb.set_border_width_all(border_w)
+	sb.set_corner_radius_all(0)
+	sb.set_content_margin_all(pad)
+	return sb
+
+
+func make_button_style(accent: Color = SIGNAL_VOLT, hovered: bool = false, pressed: bool = false) -> StyleBoxFlat:
+	# stark inverse color-blocking on hover/press!
+	var sb := StyleBoxFlat.new()
+	sb.set_corner_radius_all(0)
+	sb.content_margin_left = 12
+	sb.content_margin_right = 12
+	sb.content_margin_top = 6
+	sb.content_margin_bottom = 6
+	if pressed:
+		sb.bg_color = accent
+		sb.border_color = accent
+		sb.set_border_width_all(1)
+	elif hovered:
+		sb.bg_color = accent * Color(1, 1, 1, 0.94)
+		sb.border_color = accent
+		sb.set_border_width_all(1)
+	else:
+		sb.bg_color = Color(0.052, 0.068, 0.084, 0.92)
+		sb.border_color = accent * Color(1, 1, 1, 0.45)
+		sb.set_border_width_all(1)
+		sb.border_width_left = 3
+	return sb
+
+
+func apply_button_theme(btn: Button, accent: Color = SIGNAL_VOLT) -> void:
+	if font_condensed == null:
+		_init_fonts()
+	btn.add_theme_font_override("font", font_condensed)
+	btn.add_theme_stylebox_override("normal", make_button_style(accent, false, false))
+	btn.add_theme_stylebox_override("hover", make_button_style(accent, true, false))
+	btn.add_theme_stylebox_override("pressed", make_button_style(accent, false, true))
+	btn.add_theme_stylebox_override("disabled", make_panel_style(Color(0.03, 0.04, 0.05, 0.72), LINE_FAINT, 1, 0, 6))
+	btn.add_theme_color_override("font_color", BONE_WHITE)
+	var lum := accent.r * 0.299 + accent.g * 0.587 + accent.b * 0.114
+	var hover_ink := BG_CARBON if lum > 0.42 else Color.WHITE
+	btn.add_theme_color_override("font_hover_color", hover_ink)
+	btn.add_theme_color_override("font_pressed_color", hover_ink)
+	btn.add_theme_color_override("font_disabled_color", TEXT_FAINT)
+
+
+func apply_solid_cta_button(btn: Button, accent: Color = SIGNAL_VOLT) -> void:
+	# Monumental solid color-block CTA with razor DINish Condensed Bold (+1px clean word legibility!)
+	if font_display == null:
+		_init_fonts()
+	btn.add_theme_font_override("font", font_display)
+	var norm := StyleBoxFlat.new()
+	norm.bg_color = accent
+	norm.border_color = accent
+	norm.set_border_width_all(1)
+	norm.content_margin_left = 16
+	norm.content_margin_right = 16
+	norm.content_margin_top = 7
+	norm.content_margin_bottom = 7
+	var hov := norm.duplicate()
+	hov.bg_color = BONE_WHITE
+	hov.border_color = BONE_WHITE
+	btn.add_theme_stylebox_override("normal", norm)
+	btn.add_theme_stylebox_override("hover", hov)
+	btn.add_theme_stylebox_override("pressed", norm)
+	btn.add_theme_stylebox_override("disabled", make_panel_style(BG_ASPHALT, LINE_FAINT, 1, 0, 7))
+	btn.add_theme_color_override("font_color", BG_CARBON)
+	btn.add_theme_color_override("font_hover_color", BG_CARBON)
+	btn.add_theme_color_override("font_pressed_color", BG_CARBON)
+	btn.add_theme_color_override("font_disabled_color", TEXT_FAINT)
+
+
+func build_global_theme() -> Theme:
+	if font_body == null:
+		_init_fonts()
+	var t := Theme.new()
+	# Space Grotesk Medium as universal contemporary grotesk UI backbone!
+	t.default_font = font_body
+	t.default_font_size = 13
+
+	# RichTextLabel uses Space Grotesk + Geist Mono (zero generic OS fallback fonts!)
+	t.set_font("normal_font", "RichTextLabel", font_grotesk_reg)
+	t.set_font("bold_font", "RichTextLabel", font_grotesk_bold)
+	t.set_font("italics_font", "RichTextLabel", font_grotesk_reg)
+	t.set_font("bold_italics_font", "RichTextLabel", font_grotesk_bold)
+	t.set_font("mono_font", "RichTextLabel", font_mono)
+
+	# OptionButton & PopupMenu use crisp DINish / Space Grotesk
+	t.set_font("font", "OptionButton", font_body)
+	t.set_font("font", "PopupMenu", font_body)
+	t.set_font("font", "LineEdit", font_mono)
+	t.set_font("font", "CheckBox", font_condensed)
+
+	t.set_stylebox("panel", "PanelContainer", make_panel_style())
+	t.set_stylebox("normal", "Button", make_button_style(SIGNAL_VOLT, false, false))
+	t.set_stylebox("hover", "Button", make_button_style(SIGNAL_VOLT, true, false))
+	t.set_stylebox("pressed", "Button", make_button_style(SIGNAL_VOLT, false, true))
+	t.set_stylebox("disabled", "Button", make_panel_style(BG_VOID, LINE_FAINT, 1, 0, 6))
+	t.set_stylebox("normal", "LineEdit", make_panel_style(Color(0.03, 0.04, 0.05, 0.96), LINE_CRISP, 1, 0, 6))
+	t.set_stylebox("focus", "LineEdit", make_panel_style(Color(0.03, 0.04, 0.05, 0.98), SIGNAL_VOLT, 1, 0, 6))
+	t.set_stylebox("normal", "OptionButton", make_panel_style(Color(0.05, 0.068, 0.084, 0.95), LINE_CRISP, 1, 0, 6))
+	t.set_stylebox("hover", "OptionButton", make_panel_style(BG_ELEVATED, SIGNAL_VOLT, 1, 0, 6))
+	t.set_stylebox("pressed", "OptionButton", make_panel_style(BG_ELEVATED, SIGNAL_VOLT, 1, 0, 6))
+	t.set_stylebox("panel", "PopupMenu", make_panel_style(BG_CARBON, SIGNAL_VOLT, 1, 0, 6))
+
+	t.set_color("font_color", "Label", BONE_WHITE)
+	t.set_color("font_color", "Button", BONE_WHITE)
+	t.set_color("font_hover_color", "Button", BG_CARBON)
+	t.set_color("font_color", "LineEdit", BONE_WHITE)
+	t.set_color("font_placeholder_color", "LineEdit", TEXT_FAINT)
+	t.set_color("default_color", "RichTextLabel", BONE_WHITE)
+	t.set_color("font_color", "OptionButton", BONE_WHITE)
+	t.set_color("font_hover_color", "OptionButton", SIGNAL_VOLT)
+
+	# Keep CheckBox clean carbon-and-volt instead of inheriting solid Button hover fill
+	var cb_sb := make_panel_style(Color(0.05, 0.065, 0.08, 0.92), LINE_CRISP, 1, 0, 5)
+	t.set_stylebox("normal", "CheckBox", cb_sb)
+	t.set_stylebox("hover", "CheckBox", make_panel_style(BG_ELEVATED, SIGNAL_VOLT, 1, 0, 5))
+	t.set_stylebox("pressed", "CheckBox", make_panel_style(Color(0.06, 0.085, 0.10, 0.95), SIGNAL_VOLT, 1, 0, 5))
+	t.set_stylebox("hover_pressed", "CheckBox", make_panel_style(BG_ELEVATED, SIGNAL_VOLT, 1, 0, 5))
+	t.set_color("font_color", "CheckBox", BONE_WHITE)
+	t.set_color("font_pressed_color", "CheckBox", SIGNAL_VOLT)
+	t.set_color("font_hover_color", "CheckBox", SIGNAL_VOLT)
+	t.set_color("font_hover_pressed_color", "CheckBox", SIGNAL_VOLT)
+	return t

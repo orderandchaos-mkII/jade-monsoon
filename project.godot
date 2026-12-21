@@ -1,0 +1,40 @@
+; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
+
+config_version=5
+
+[application]
+
+config/name="Jade Monsoon"
+config/description="Tactical hex-based collectible wardeck strategy game set on the monsoon jungle world of Vespera-IV."
+run/main_scene="res://scenes/Main.tscn"
+config/features=PackedStringArray("4.8", "GL Compatibility")
+config/icon="res://icon.svg"
+
+[autoload]
+
+CardDB="*res://src/core/CardDB.gd"
+ProfileStore="*res://src/meta/ProfileStore.gd"
+NetworkManager="*res://src/net/NetworkManager.gd"
+NoirAudio="*res://src/ui/NoirAudio.gd"
+ThemePalette="*res://src/ui/ThemePalette.gd"
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/size/resizable=true
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+renderer/gl_compatibility/driver.macos="opengl3_angle"
+environment/defaults/default_clear_color=Color(0.0509804, 0.0784314, 0.0941176, 1)

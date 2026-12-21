@@ -1,0 +1,59 @@
+{
+  "factions": [
+    {
+      "id": "solari",
+      "name": "House Solari",
+      "subtitle": "Feudal Expeditionary Corps",
+      "color": "#E8A63A",
+      "base_command_rating": 3,
+      "base_hand_limit": 8,
+      "favored_resources": ["manpower", "resin"],
+      "lore": "Gilded aristocrats descending from orbital frigates in brass-trimmed drop-pods, enforcing feudal resin tithes over Vespera-IV with disciplined combined arms and razor-sharp tactical doctrine.",
+      "signature": "High Command Rating (CR 3), orbital drop-pods, elite Tactician commanders."
+    },
+    {
+      "id": "riverine",
+      "name": "7th Riverine",
+      "subtitle": "Air-Cav & Jungle Operations",
+      "color": "#63C76E",
+      "base_command_rating": 2,
+      "base_hand_limit": 8,
+      "favored_resources": ["manpower", "juice"],
+      "lore": "Hard-bitten expeditionary grunts operating twin-rotor gunships, river barges, and muddy firebases beneath a sky that never stops raining. When the canopy whispers, they call in defoliant fire.",
+      "signature": "VTOL airlift supply chains, napalm defoliation, Combined Arms infantry."
+    },
+    {
+      "id": "mycelial",
+      "name": "The Mycelial Choir",
+      "subtitle": "Symbiote Biosphere Cult",
+      "color": "#36D6C8",
+      "base_command_rating": 2,
+      "base_hand_limit": 8,
+      "favored_resources": ["manpower", "resin"],
+      "lore": "Colonists who stopped fighting Vespera-IV's sentient flora and merged with it instead. Their chitinous harvesters and spore-singers reshape jungle terrain and recycle the dead into living resin.",
+      "signature": "Terrain spore-reclaim, regeneration, organic chimeras, resin harvesting."
+    },
+    {
+      "id": "kuronoir",
+      "name": "Kuro-Noir Syndicate",
+      "subtitle": "Shadow Guild & Wetwork Brokers",
+      "color": "#D9466E",
+      "base_command_rating": 2,
+      "base_hand_limit": 8,
+      "favored_resources": ["juice", "resin"],
+      "lore": "Cigarette smoke, encrypted sax-channel bursts, and ceramic daggers in the rain. Operating from neon-lit jungle riverboats, the Syndicate buys enclaves, blinds enemy radar, and kills generals in their tents.",
+      "signature": "Stealth espionage, assassination, sabotage, Fate manipulation, cheap enclave bribery."
+    },
+    {
+      "id": "rusted",
+      "name": "The Rusted Chorus",
+      "subtitle": "Overgrown Colonial Relics",
+      "color": "#D97B36",
+      "base_command_rating": 2,
+      "base_hand_limit": 9,
+      "favored_resources": ["alloy", "juice"],
+      "lore": "Centuries-old automated terraforming walkers and defense automata left behind by Vespera-IV's first forgotten charter. Draped in glowing moss, their cold telemetry relays still execute extinct security protocols.",
+      "signature": "Heavy armor walkers, radar recon grids, automated collectors, +1 base Hand Limit."
+    }
+  ]
+}

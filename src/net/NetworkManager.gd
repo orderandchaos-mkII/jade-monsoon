@@ -1,0 +1,524 @@
+extends Node
+
+## Authoritative-Host P2P Multiplayer & Solo Match Controller.
+## Uses Godot 4 ENetMultiplayerPeer + UDP LAN Discovery + sanitized Fog-of-War view projections.
+
+signal lobby_updated(lobby: Dictionary)
+signal match_started(view: Dictionary)
+signal view_updated(view: Dictionary)
+signal action_rejected(error_msg: String)
+signal network_status_changed(status: String)
+signal lan_room_discovered(room: Dictionary)
+signal peer_disconnected_notice(reason: String)
+
+const DEFAULT_PORT := 4550
+const LAN_DISCOVERY_PORT := 4551
+
+enum Mode { NONE, SOLO, HOST, CLIENT }
+
+var mode: Mode = Mode.NONE
+var local_player_idx: int = 0
+var engine: MatchEngine = null
+var current_view: Dictionary = {}
+
+var lobby: Dictionary = {
+	"room_name": "Monsoon Table #01",
+	"map_preset": "standard",
+	"deck_budget": 200,
+	"clock_seconds": 2400,
+	"all_access": false,
+	"players": {}, # peer_id -> { "slot": int, "name": String, "ready": bool, "deck_name": String, "factions": Array }
+}
+
+var _peer_decks: Dictionary = {} # peer_id -> full deck dict (Host only!)
+var _client_peer_id: int = -1
+var _enet: ENetMultiplayerPeer = null
+var _udp_broadcaster: PacketPeerUDP = null
+var _udp_listener: PacketPeerUDP = null
+var _broadcast_timer: float = 0.0
+var _clock_sync_timer: float = 0.0
+var _ai_timer: float = 0.0
+var ai_speed_mult: float = 1.0 # 1.0 = visible cinematic pacing (0.9s), 2.0 = brisk (0.45s)
+var _match_active: bool = false
+var _result_recorded: bool = false
+
+
+func _ready() -> void:
+	multiplayer.peer_connected.connect(_on_peer_connected)
+	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
+	multiplayer.connected_to_server.connect(_on_connected_to_server)
+	multiplayer.connection_failed.connect(_on_connection_failed)
+	multiplayer.server_disconnected.connect(_on_server_disconnected)
+
+
+func _process(delta: float) -> void:
+	# LAN Host Beacon
+	if mode == Mode.HOST and not _match_active and _udp_broadcaster != null:
+		_broadcast_timer += delta
+		if _broadcast_timer >= 1.5:
+			_broadcast_timer = 0.0
+			var payload := JSON.stringify({
+				"game": "jade_monsoon",
+				"room_name": lobby["room_name"],
+				"map_preset": lobby["map_preset"],
+				"port": DEFAULT_PORT,
+				"players": lobby["players"].size(),
+			}).to_utf8_buffer()
+			_udp_broadcaster.put_packet(payload)
+
+	# LAN Room Listener
+	if _udp_listener != null:
+		while _udp_listener.get_available_packet_count() > 0:
+			var pkt := _udp_listener.get_packet()
+			var ip := _udp_listener.get_packet_ip()
+			var parsed = JSON.parse_string(pkt.get_string_from_utf8())
+			if parsed is Dictionary and str(parsed.get("game", "")) == "jade_monsoon":
+				parsed["ip"] = ip
+				lan_room_discovered.emit(parsed)
+
+	# Active match chess clock & AI stepping
+	if _match_active and engine != null and engine.state.get("phase", "") != "game_over":
+		if mode == Mode.SOLO or mode == Mode.HOST:
+			engine.tick_clock(delta)
+			if engine.state["phase"] == "game_over":
+				_push_views_to_all()
+				return
+			_clock_sync_timer += delta
+			if _clock_sync_timer >= 1.0:
+				_clock_sync_timer = 0.0
+				_sync_clocks()
+
+		if mode == Mode.SOLO:
+			_step_solo_ai(delta)
+
+
+# ------------------------------------------------------------------------------
+# LAN DISCOVERY
+# ------------------------------------------------------------------------------
+
+func start_lan_scan() -> void:
+	stop_lan_scan()
+	if OS.has_feature("web"):
+		return
+	_udp_listener = PacketPeerUDP.new()
+	_udp_listener.bind(LAN_DISCOVERY_PORT)
+
+
+func stop_lan_scan() -> void:
+	if _udp_listener != null:
+		_udp_listener.close()
+		_udp_listener = null
+
+
+# ------------------------------------------------------------------------------
+# SOLO SKIRMISH MODE
+# ------------------------------------------------------------------------------
+
+func start_solo_match(player_deck: Dictionary, ai_deck: Dictionary, config: Dictionary) -> Dictionary:
+	disconnect_session()
+	mode = Mode.SOLO
+	local_player_idx = 0
+	_result_recorded = false
+
+	engine = MatchEngine.new()
+	var full_cfg := {
+		"map_preset": str(config.get("map_preset", "standard")),
+		"seed": int(config.get("seed", Time.get_unix_time_from_system())),
+		"deck_budget": int(config.get("deck_budget", 200)),
+		"clock_seconds": float(config.get("clock_seconds", 2400.0)),
+		"player_names": [
+			str(ProfileStore.data.get("commander_name", "Commander")),
+			"AI — " + str(ai_deck.get("name", "Vespera Rival")),
+		],
+		"decks": [player_deck, ai_deck],
+		"validate_decks": bool(config.get("validate_decks", true)),
+	}
+	var res := engine.init_match(full_cfg, CardDB)
+	if not res["ok"]:
+		mode = Mode.NONE
+		engine = null
+		return res
+
+	_match_active = true
+	_ai_timer = 0.4
+	current_view = engine.get_view_for_player(0)
+	match_started.emit(current_view)
+	return {"ok": true}
+
+
+func _step_solo_ai(delta: float) -> void:
+	var phase := str(engine.state["phase"])
+	var ai_needs_turn := false
+	if phase == "initiative_bid" and not bool(engine.state["players"][1]["bid_submitted"]):
+		ai_needs_turn = true
+	elif phase == "action" and int(engine.state["active_player"]) == 1:
+		ai_needs_turn = true
+	elif phase == "combat_order" and int(engine.state["active_player"]) == 1:
+		ai_needs_turn = true
+	elif phase == "combat_priority":
+		var side := str(engine.state["combat"].get("awaiting_priority", ""))
+		var target := int(engine.state["combat"]["defender_idx"]) if side == "defender" else int(engine.state["combat"]["attacker_idx"])
+		if target == 1:
+			ai_needs_turn = true
+
+	if not ai_needs_turn:
+		return
+
+	_ai_timer -= delta
+	if _ai_timer > 0.0:
+		return
+
+	var prev_seq: int = int(engine.state.get("event_seq", 0))
+	var act: Dictionary = {}
+	if phase == "initiative_bid":
+		act = SkirmishAI.choose_initiative_bid(engine, 1)
+	elif phase == "combat_order":
+		act = SkirmishAI.choose_next_battle(engine, 1)
+	elif phase == "combat_priority":
+		act = SkirmishAI.choose_combat_response(engine, 1)
+	else:
+		act = SkirmishAI.choose_next_action(engine, 1)
+
+	var res := engine.execute_action(1, act)
+	if not res["ok"]:
+		if phase == "action":
+			engine.execute_action(1, {"type": "END_ACTION_PHASE"})
+		elif phase == "combat_priority":
+			engine.execute_action(1, {"type": "COMBAT_RESPONSE", "choice": "pass"})
+		elif phase == "combat_order":
+			engine.execute_action(1, {"type": "CHOOSE_BATTLE", "battle_index": 0})
+	_push_views_to_all()
+
+	# Adaptive pacing: visible AI moves & combat stack actions pace at ~0.95s so player clearly watches
+	# glides, trajectory arrows & callouts; unseen Fog-of-War steps stay crisp at ~0.28s!
+	var new_seq: int = int(engine.state.get("event_seq", 0))
+	var is_vis_beat := (phase == "combat_priority" or phase == "combat_order")
+	if new_seq > prev_seq and not current_view.is_empty():
+		for ev in current_view.get("recent_events", []):
+			if int(ev.get("seq", 0)) == new_seq and str(ev.get("type", "")) != "fog_activity":
+				is_vis_beat = true
+				break
+	var base_delay: float = 0.95 if is_vis_beat else 0.28
+	_ai_timer = base_delay / maxf(0.5, ai_speed_mult)
+
+
+# ------------------------------------------------------------------------------
+# P2P HOST & JOIN (ENet Authoritative Host)
+# ------------------------------------------------------------------------------
+
+func host_lobby(room_name: String, map_preset: String, budget: int, clock_sec: int, all_access: bool, port: int = DEFAULT_PORT) -> Dictionary:
+	if OS.has_feature("web"):
+		return {"ok": false, "error": "P2P ENet requires the Desktop build. Launch Solo Skirmish to play right here in the Web demo!"}
+	disconnect_session()
+	_enet = ENetMultiplayerPeer.new()
+	var err := _enet.create_server(port, 2)
+	if err != OK:
+		return {"ok": false, "error": "Failed to bind UDP port %d (code %d)." % [port, err]}
+
+	multiplayer.multiplayer_peer = _enet
+	mode = Mode.HOST
+	local_player_idx = 0
+	_match_active = false
+	_result_recorded = false
+	_peer_decks.clear()
+	_client_peer_id = -1
+
+	lobby = {
+		"room_name": room_name if room_name != "" else "Monsoon Table #01",
+		"map_preset": map_preset,
+		"deck_budget": budget,
+		"clock_seconds": clock_sec,
+		"all_access": all_access,
+		"players": {
+			1: {
+				"slot": 0,
+				"name": str(ProfileStore.data.get("commander_name", "Host Commander")),
+				"ready": false,
+				"deck_name": "",
+				"factions": [],
+			}
+		}
+	}
+
+	# Start LAN broadcast beacon
+	_udp_broadcaster = PacketPeerUDP.new()
+	_udp_broadcaster.set_broadcast_enabled(true)
+	_udp_broadcaster.set_dest_address("255.255.255.255", LAN_DISCOVERY_PORT)
+
+	network_status_changed.emit("HOSTING on UDP :%d (waiting for challenger...)" % port)
+	lobby_updated.emit(lobby)
+	return {"ok": true}
+
+
+func join_lobby(host_ip: String, port: int = DEFAULT_PORT) -> Dictionary:
+	if OS.has_feature("web"):
+		return {"ok": false, "error": "P2P ENet requires the Desktop build. Launch Solo Skirmish to play right here in the Web demo!"}
+	disconnect_session()
+	_enet = ENetMultiplayerPeer.new()
+	var err := _enet.create_client(host_ip.strip_edges(), port)
+	if err != OK:
+		return {"ok": false, "error": "Failed to connect to %s:%d (code %d)." % [host_ip, port, err]}
+
+	multiplayer.multiplayer_peer = _enet
+	mode = Mode.CLIENT
+	local_player_idx = 1
+	_match_active = false
+	_result_recorded = false
+	network_status_changed.emit("CONNECTING to %s:%d..." % [host_ip, port])
+	return {"ok": true}
+
+
+func disconnect_session() -> void:
+	stop_lan_scan()
+	if _udp_broadcaster != null:
+		_udp_broadcaster.close()
+		_udp_broadcaster = null
+	if _enet != null:
+		_enet.close()
+		_enet = null
+	if multiplayer != null:
+		multiplayer.multiplayer_peer = null
+	mode = Mode.NONE
+	engine = null
+	_match_active = false
+	_client_peer_id = -1
+	_peer_decks.clear()
+	current_view = {}
+
+
+func submit_lobby_ready(deck: Dictionary, player_name: String) -> void:
+	if mode == Mode.HOST:
+		_server_receive_ready(1, deck, player_name)
+	elif mode == Mode.CLIENT:
+		_rpc_submit_ready.rpc_id(1, deck, player_name)
+
+
+func send_match_action(action: Dictionary) -> void:
+	if mode == Mode.SOLO:
+		if engine == null:
+			return
+		var res := engine.execute_action(0, action)
+		if not res["ok"]:
+			action_rejected.emit(str(res.get("error", "Illegal action.")))
+			return
+		_push_views_to_all()
+	elif mode == Mode.HOST:
+		_server_execute_action(1, action)
+	elif mode == Mode.CLIENT:
+		_rpc_request_action.rpc_id(1, action)
+
+
+# ------------------------------------------------------------------------------
+# ENet SIGNALS & RPC HANDLERS
+# ------------------------------------------------------------------------------
+
+func _on_peer_connected(id: int) -> void:
+	if mode != Mode.HOST:
+		return
+	if _client_peer_id != -1:
+		# Room full
+		multiplayer.multiplayer_peer.disconnect_peer(id)
+		return
+	_client_peer_id = id
+	lobby["players"][id] = {
+		"slot": 1,
+		"name": "Challenger",
+		"ready": false,
+		"deck_name": "",
+		"factions": [],
+	}
+	network_status_changed.emit("CHALLENGER CONNECTED (Peer %d)" % id)
+	_rpc_sync_lobby.rpc(lobby)
+
+
+func _on_peer_disconnected(id: int) -> void:
+	if mode == Mode.HOST:
+		if id == _client_peer_id:
+			_client_peer_id = -1
+			lobby["players"].erase(id)
+			_peer_decks.erase(id)
+			if _match_active:
+				_match_active = false
+				peer_disconnected_notice.emit("Challenger disconnected from the match.")
+			else:
+				network_status_changed.emit("Challenger left lobby. Waiting...")
+				lobby_updated.emit(lobby)
+
+
+func _on_connected_to_server() -> void:
+	network_status_changed.emit("CONNECTED TO HOST — Select your Wardeck and lock READY.")
+
+
+func _on_connection_failed() -> void:
+	disconnect_session()
+	network_status_changed.emit("CONNECTION FAILED — Check Host IP / UDP port %d." % DEFAULT_PORT)
+
+
+func _on_server_disconnected() -> void:
+	var was_active := _match_active
+	disconnect_session()
+	if was_active:
+		peer_disconnected_notice.emit("Host disconnected; match closed.")
+	else:
+		network_status_changed.emit("Disconnected from Host.")
+
+
+@rpc("any_peer", "reliable")
+func _rpc_submit_ready(deck: Dictionary, player_name: String) -> void:
+	if mode != Mode.HOST:
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	_server_receive_ready(sender, deck, player_name)
+
+
+func _server_receive_ready(peer_id: int, deck: Dictionary, player_name: String) -> void:
+	if not lobby["players"].has(peer_id):
+		return
+	var budget := int(lobby["deck_budget"])
+	var val := WardeckValidator.validate(deck, CardDB, budget)
+	if not val["valid"]:
+		var msg := "Wardeck rejected: " + "; ".join(val["errors"])
+		if peer_id == 1:
+			action_rejected.emit(msg)
+		else:
+			_rpc_action_rejected.rpc_id(peer_id, msg)
+		return
+
+	_peer_decks[peer_id] = deck.duplicate(true)
+	lobby["players"][peer_id]["name"] = player_name if player_name != "" else "Commander"
+	lobby["players"][peer_id]["ready"] = true
+	lobby["players"][peer_id]["deck_name"] = str(deck.get("name", "Custom Wardeck"))
+	lobby["players"][peer_id]["factions"] = deck.get("factions", []).duplicate()
+	_rpc_sync_lobby.rpc(lobby)
+
+	# If both Host (1) and Client are ready, launch the authoritative match!
+	if _client_peer_id != -1 and lobby["players"].has(1) and lobby["players"].has(_client_peer_id):
+		if bool(lobby["players"][1]["ready"]) and bool(lobby["players"][_client_peer_id]["ready"]):
+			_start_p2p_match()
+
+
+func _start_p2p_match() -> void:
+	engine = MatchEngine.new()
+	var res := engine.init_match({
+		"map_preset": str(lobby["map_preset"]),
+		"seed": Time.get_unix_time_from_system(),
+		"deck_budget": int(lobby["deck_budget"]),
+		"clock_seconds": float(lobby["clock_seconds"]),
+		"player_names": [
+			str(lobby["players"][1]["name"]),
+			str(lobby["players"][_client_peer_id]["name"]),
+		],
+		"decks": [_peer_decks[1], _peer_decks[_client_peer_id]],
+		"validate_decks": true,
+	}, CardDB)
+
+	if not res["ok"]:
+		action_rejected.emit(str(res.get("error", "Failed to start match.")))
+		return
+
+	_match_active = true
+	_result_recorded = false
+	var v0 := engine.get_view_for_player(0)
+	var v1 := engine.get_view_for_player(1)
+	current_view = v0
+	match_started.emit(v0)
+	_rpc_match_started.rpc_id(_client_peer_id, v1)
+
+
+@rpc("any_peer", "reliable")
+func _rpc_request_action(action: Dictionary) -> void:
+	if mode != Mode.HOST:
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	_server_execute_action(sender, action)
+
+
+func _server_execute_action(peer_id: int, action: Dictionary) -> void:
+	if engine == null or not _match_active:
+		return
+	var pidx := 0 if peer_id == 1 else (1 if peer_id == _client_peer_id else -1)
+	if pidx < 0:
+		return
+	var res := engine.execute_action(pidx, action)
+	if not res["ok"]:
+		var err_msg := str(res.get("error", "Illegal action."))
+		if peer_id == 1:
+			action_rejected.emit(err_msg)
+		else:
+			_rpc_action_rejected.rpc_id(peer_id, err_msg)
+		return
+	_push_views_to_all()
+
+
+func _push_views_to_all() -> void:
+	if engine == null:
+		return
+	var v0 := engine.get_view_for_player(0)
+	current_view = v0
+	view_updated.emit(v0)
+	if mode == Mode.HOST and _client_peer_id != -1:
+		var v1 := engine.get_view_for_player(1)
+		_rpc_view_updated.rpc_id(_client_peer_id, v1)
+
+
+func _sync_clocks() -> void:
+	if engine == null:
+		return
+	var c0 := float(engine.state["players"][0]["clock_seconds"])
+	var c1 := float(engine.state["players"][1]["clock_seconds"])
+	if not current_view.is_empty():
+		current_view["players"][0]["clock_seconds"] = c0
+		current_view["players"][1]["clock_seconds"] = c1
+	if mode == Mode.HOST and _client_peer_id != -1:
+		_rpc_sync_clocks.rpc_id(_client_peer_id, c0, c1)
+
+
+@rpc("authority", "call_local", "reliable")
+func _rpc_sync_lobby(new_lobby: Dictionary) -> void:
+	lobby = new_lobby
+	lobby_updated.emit(lobby)
+
+
+@rpc("authority", "reliable")
+func _rpc_match_started(view: Dictionary) -> void:
+	_match_active = true
+	_result_recorded = false
+	current_view = view
+	match_started.emit(view)
+
+
+@rpc("authority", "reliable")
+func _rpc_view_updated(view: Dictionary) -> void:
+	current_view = view
+	view_updated.emit(view)
+
+
+@rpc("authority", "reliable")
+func _rpc_sync_clocks(c0: float, c1: float) -> void:
+	if not current_view.is_empty() and current_view.has("players"):
+		current_view["players"][0]["clock_seconds"] = c0
+		current_view["players"][1]["clock_seconds"] = c1
+
+
+@rpc("authority", "reliable")
+func _rpc_action_rejected(msg: String) -> void:
+	action_rejected.emit(msg)
+
+
+func claim_match_rewards_once() -> Dictionary:
+	if _result_recorded or current_view.is_empty() or current_view.get("phase", "") != "game_over":
+		return {}
+	_result_recorded = true
+	if engine != null and (mode == Mode.SOLO or mode == Mode.HOST):
+		return ProfileStore.record_match_result(engine.build_match_summary(local_player_idx))
+	# Client fallback summary from sanitized view
+	var p: Dictionary = current_view["players"][local_player_idx]
+	return ProfileStore.record_match_result({
+		"won": int(current_view["winner"]) == local_player_idx,
+		"win_reason": str(current_view.get("win_reason", "")),
+		"rounds": int(current_view.get("round", 1)),
+		"vp": int(p.get("vp", 0)),
+		"coalition_size": p.get("factions", []).size(),
+		"factions": p.get("factions", []),
+		"stats": p.get("stats", {}),
+	})
