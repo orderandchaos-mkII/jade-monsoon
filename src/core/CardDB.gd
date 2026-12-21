@@ -219,71 +219,182 @@ func _archetype_art_id(card: Dictionary) -> String:
 	var f := str(card.get("faction", ""))
 	var ct := str(card.get("card_type", ""))
 	var sub := str(card.get("subtype", ""))
+	var gold_facs: Array = card.get("coalition_factions", [])
+	if gold_facs.size() >= 2:
+		var a := str(gold_facs[0]).substr(0, 3)
+		var b := str(gold_facs[1]).substr(0, 3)
+		var gkey := "gold_%s_%s" % [a, b]
+		if FileAccess.file_exists("res://assets/art/cards/%s.png" % gkey):
+			return gkey
 	if f == "neutral":
 		if ct == "facility":
-			return "riv_outpost" if sub == "outpost" else "kur_market"
+			return "merc_exchange" if sub in ["market", "intel"] else "merc_fob"
 		if ct == "hero":
-			return "kur_hero_mira"
+			return "merc_hero_vance"
 		if ct == "tech":
-			return "sol_tech_shield"
-		if ct == "event":
-			return "riv_event_airdrop"
-		if sub in ["air"]:
-			return "riv_spooky"
-		if sub in ["armor"]:
-			return "riv_amtrac_apc"
-		return "riv_tunnel_rats"
+			return "merc_tech_kit"
+		if ct == "event" or ct == "tactic":
+			return "merc_event_convoy"
+		if sub == "air":
+			return "merc_gunship"
+		if sub == "artillery":
+			return "merc_flak_rig"
+		if sub == "armor":
+			return "merc_apc"
+		if sub == "recon":
+			return "merc_sapper"
+		return "merc_raiders"
 	match f:
 		"solari":
+			if ct == "hq":
+				return "sol_hq_helios"
+			if ct == "hero":
+				return "sol_hero_valerius" if sub == "commander" else "sol_hero_sable"
 			if ct == "event":
+				if sub == "counter":
+					return "sol_event_counter"
+				if sub == "reinforcement":
+					return "sol_event_drop_pod"
+				if sub == "supply_drop":
+					return "sol_event_supply"
+				if sub in ["ward", "extraction"]:
+					return "sol_event_shield"
+				if sub in ["weather", "recovery"]:
+					return "sol_event_ion_storm"
 				return "sol_event_lance"
+			if ct == "tactic":
+				return "sol_tactic_salvo"
 			if ct == "tech":
-				return "sol_tech_shield"
+				return "sol_tech_ram" if "siege" in str(card.get("id", "")) or "ram" in str(card.get("id", "")) else "sol_tech_shield"
 			if ct == "facility":
-				return "sol_outpost"
-			if sub in ["armor", "artillery", "combat"]:
-				return "sol_dreadnought"
-			return "sol_fusiliers"
+				return "sol_airbase" if sub in ["airbase", "silo"] else ("sol_college" if sub in ["college", "intel"] else "sol_outpost")
+			if sub == "air":
+				return "sol_flak_skiff"
+			if sub == "artillery":
+				return "sol_howitzer"
+			if sub == "recon":
+				return "sol_outriders"
+			if sub == "armor":
+				return "sol_dreadnought" if int(card.get("tier", 1)) >= 3 else "sol_cataphract"
+			return "sol_drop_lancers" if int(card.get("tier", 1)) >= 2 else "sol_fusiliers"
 		"riverine":
+			if ct == "hq":
+				return "riv_hq_mekong"
+			if ct == "hero":
+				return "riv_hero_kowalski" if sub == "commander" else "riv_hero_doc"
 			if ct == "event":
+				if sub == "counter":
+					return "riv_event_chaff"
+				if sub == "reinforcement":
+					return "riv_event_reinforce"
+				if sub == "supply_drop":
+					return "riv_event_airdrop"
+				if sub in ["extraction", "recovery"]:
+					return "riv_event_dustoff"
 				return "riv_event_napalm"
+			if ct == "tactic":
+				return "riv_tactic_broken_arrow"
 			if ct == "tech":
-				return "riv_tech_phosphor"
+				return "riv_tech_flakpod" if "chaff" in str(card.get("id", "")) else "riv_tech_phosphor"
 			if ct == "facility":
-				return "riv_outpost"
-			if sub in ["air", "armor", "combat"]:
-				return "riv_spooky"
-			return "riv_grunts"
+				return "riv_silo" if sub in ["silo", "airbase"] else ("riv_lab" if sub in ["lab", "college"] else "riv_outpost")
+			if sub == "air":
+				return "riv_spooky" if int(card.get("tier", 1)) >= 3 else "riv_huey"
+			if sub == "artillery":
+				return "riv_puff_mortar"
+			if sub == "recon":
+				return "riv_lrrp"
+			if sub == "armor":
+				return "riv_gunboat" if "barge" in str(card.get("id", "")) or "monitor" in str(card.get("id", "")) else "riv_amtrac_apc"
+			return "riv_tunnel_rats" if int(card.get("tier", 1)) >= 2 else "riv_grunts"
 		"mycelial":
+			if ct == "hq":
+				return "myc_hq_heart"
+			if ct == "hero":
+				return "myc_hero_vesper" if sub == "commander" else "myc_hero_bloom"
 			if ct == "event":
-				return "myc_event_bloom_drop"
+				if sub == "counter":
+					return "myc_event_jam"
+				if sub == "reinforcement":
+					return "myc_event_bloom_drop"
+				if sub == "supply_drop":
+					return "myc_event_nutrients"
+				if sub in ["recovery", "regen"]:
+					return "myc_event_rebirth"
+				return "myc_event_mire"
+			if ct == "tactic":
+				return "myc_tactic_bloom"
 			if ct == "tech":
-				return "myc_tech_carapace"
+				return "myc_tech_sporesac" if "nectar" in str(card.get("id", "")) else "myc_tech_carapace"
 			if ct == "facility":
-				return "myc_outpost"
-			if sub in ["artillery", "armor", "combat"]:
-				return "myc_goliath"
-			return "myc_spore_belcher"
+				return "myc_rootgate" if sub in ["silo", "wormhole"] else ("myc_lab" if sub in ["lab", "intel"] else "myc_outpost")
+			if sub == "air":
+				return "myc_wasp"
+			if sub == "artillery":
+				return "myc_mortar"
+			if sub == "recon":
+				return "myc_moth"
+			if sub == "armor":
+				return "myc_goliath" if int(card.get("tier", 1)) >= 3 else "myc_spine_hydra"
+			return "myc_stalker" if int(card.get("tier", 1)) >= 2 else "myc_drones"
 		"kuronoir":
+			if ct == "hq":
+				return "kur_hq_penthouse"
+			if ct == "hero":
+				return "kur_hero_rei" if sub == "spy" else "kur_hero_broker"
 			if ct == "event":
-				return "kur_event_blackout"
+				if sub == "counter":
+					return "kur_event_blackout"
+				if sub == "reinforcement":
+					return "kur_event_ambush"
+				if sub == "supply_drop":
+					return "kur_event_dead_drop"
+				if sub in ["extraction", "deception"]:
+					return "kur_event_decoy"
+				return "kur_event_bounty"
+			if ct == "tactic":
+				return "kur_tactic_rigged"
 			if ct == "tech":
-				return "kur_tech_cloak"
+				return "kur_tech_signet" if "bribe" in str(card.get("id", "")) else "kur_tech_cloak"
 			if ct == "facility":
-				return "kur_market"
-			if sub in ["air", "armor", "combat"]:
-				return "kur_flak_trike"
-			return "kur_hero_rei"
+				return "kur_market" if sub in ["market", "silo"] else ("kur_intel" if sub in ["intel", "lab"] else "kur_outpost")
+			if sub == "air":
+				return "kur_skimmer"
+			if sub == "recon":
+				return "kur_ghost"
+			if sub == "armor":
+				return "kur_specter" if int(card.get("tier", 1)) >= 3 else "kur_jammer"
+			return "kur_blade" if int(card.get("tier", 1)) >= 2 else "kur_fixers"
 		"rusted":
+			if ct == "hq":
+				return "rus_hq_kiln"
+			if ct == "hero":
+				return "rus_hero_kilnmaster" if sub == "commander" else "rus_hero_archivist"
 			if ct == "event":
+				if sub == "counter":
+					return "rus_event_flak"
+				if sub == "reinforcement":
+					return "rus_event_crawler"
+				if sub == "supply_drop":
+					return "rus_event_salvage"
+				if sub in ["repair", "recovery"]:
+					return "rus_event_weld"
 				return "rus_event_overdrive"
+			if ct == "tactic":
+				return "rus_tactic_overclock"
 			if ct == "tech":
-				return "rus_tech_plating"
+				return "rus_tech_siegeclaw" if "drill" in str(card.get("id", "")) else "rus_tech_plating"
 			if ct == "facility":
-				return "rus_silo"
-			if sub in ["armor", "artillery", "combat"]:
-				return "rus_colossus"
-			return "rus_foundry_crawler"
+				return "rus_silo" if sub in ["silo", "market"] else ("rus_lab" if sub in ["lab", "college"] else "rus_outpost")
+			if sub == "air":
+				return "rus_carrier"
+			if sub == "artillery":
+				return "rus_rail"
+			if sub == "recon":
+				return "rus_seeker"
+			if sub == "armor":
+				return "rus_colossus" if int(card.get("tier", 1)) >= 3 else "rus_crusher"
+			return "rus_foundry_crawler" if int(card.get("tier", 1)) >= 2 else "rus_chassis"
 	return "sol_fusiliers"
 
 

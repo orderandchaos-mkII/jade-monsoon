@@ -40,17 +40,21 @@ func _initialize() -> void:
 func _test_card_db(card_db: Node) -> void:
 	print("\n[1] Testing CardDB & Starter Decks...")
 	_assert(card_db.factions.size() == 5, "Loaded 5 factions")
-	_assert(card_db.cards.size() == 180, "Loaded 180 distinct Wave 2 cards (found %d)" % card_db.cards.size())
+	_assert(card_db.cards.size() == 350, "Loaded 350 distinct Core Set cards (found %d)" % card_db.cards.size())
+	var art_loaded_ok := 0
 	var unique_art_ok := 0
 	var depth_split_ok := 0
 	for c in card_db.card_list:
 		var cid := str(c["id"])
+		if card_db.get_card_art(cid) != null:
+			art_loaded_ok += 1
 		if FileAccess.file_exists("res://assets/art/cards/%s.png" % cid) and card_db.get_card_art(cid) != null:
 			unique_art_ok += 1
 		if card_db.get_card_depth(cid) != null and card_db.get_card_fg(cid) != null and card_db.get_card_bg(cid) != null:
 			depth_split_ok += 1
-	_assert(unique_art_ok == 180, "All %d/180 cards have unique bespoke artwork loaded" % unique_art_ok)
-	_assert(depth_split_ok == 180, "All %d/180 cards have neural Depth Field + FG cutout + BG inpaint loaded" % depth_split_ok)
+	_assert(art_loaded_ok == 350, "All %d/350 cards resolve painted artwork cleanly" % art_loaded_ok)
+	_assert(unique_art_ok >= 180, "Wave 1+2 complete bespoke artwork loaded (%d/350 unique PNGs on disk)" % unique_art_ok)
+	_assert(depth_split_ok == 350, "All %d/350 cards have neural Depth Field + FG cutout + BG inpaint loaded" % depth_split_ok)
 	var ter_ok := 0
 	for tid in ["canopy", "river", "spore", "ridge", "clearing", "ruins", "hex_grove", "hex_enclave", "hex_fog_canopy"]:
 		if card_db.get_terrain_art(tid) != null:

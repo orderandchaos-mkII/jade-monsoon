@@ -1239,14 +1239,22 @@ static func finalize_combat(state: Dictionary, combat: Dictionary) -> Dictionary
 	var def_pidx: int = int(combat["defender_idx"])
 	if att_pidx >= 0 and att_pidx < state["players"].size():
 		for dead_ent in att_res["lost_entities"]:
-			state["players"][att_pidx]["discard"].append(dead_ent)
+			if not str(dead_ent.get("instance_id", "")).begins_with("reinf_"):
+				var de_copy: Dictionary = dead_ent.duplicate(true)
+				if not de_copy.has("id") and de_copy.has("card_id"):
+					de_copy["id"] = str(de_copy["card_id"])
+				state["players"][att_pidx]["discard"].append(de_copy)
 		if not att_res["lost_entities"].is_empty() and _player_hq_has(state, att_pidx, "scrap_reclaim"):
 			var rec_al: int = att_res["lost_entities"].size()
 			state["players"][att_pidx]["resources"]["alloy"] = int(state["players"][att_pidx]["resources"]["alloy"]) + rec_al
 			combat["phase_log"].append("SCRAP RECLAIM: Kiln HQ salvages +%d Alloy from fallen frames." % rec_al)
 	if not bool(combat["is_neutral"]) and def_pidx >= 0 and def_pidx < state["players"].size():
 		for dead_ent in def_res["lost_entities"]:
-			state["players"][def_pidx]["discard"].append(dead_ent)
+			if not str(dead_ent.get("instance_id", "")).begins_with("reinf_"):
+				var de_copy2: Dictionary = dead_ent.duplicate(true)
+				if not de_copy2.has("id") and de_copy2.has("card_id"):
+					de_copy2["id"] = str(de_copy2["card_id"])
+				state["players"][def_pidx]["discard"].append(de_copy2)
 		if not def_res["lost_entities"].is_empty() and _player_hq_has(state, def_pidx, "scrap_reclaim"):
 			var rec_al2: int = def_res["lost_entities"].size()
 			state["players"][def_pidx]["resources"]["alloy"] = int(state["players"][def_pidx]["resources"]["alloy"]) + rec_al2

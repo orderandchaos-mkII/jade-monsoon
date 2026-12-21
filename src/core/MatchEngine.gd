@@ -426,6 +426,9 @@ func _handle_play_operation(player_idx: int, action: Dictionary) -> Dictionary:
 				var disc: Array = state["players"][sp]["discard"]
 				for di in range(disc.size()):
 					var dc: Dictionary = disc[di]
+					var dcid := str(dc.get("id", dc.get("card_id", "")))
+					if dcid == "":
+						continue
 					var dct := str(dc.get("card_type", ""))
 					if (want_hero and dct == "hero") or (not want_hero and dct == "unit"):
 						var pw := int(dc.get("attack", 2)) + int(dc.get("defense", 2)) + int(dc.get("hp", 2))
@@ -434,7 +437,10 @@ func _handle_play_operation(player_idx: int, action: Dictionary) -> Dictionary:
 							best_idx = di
 							best_src = sp
 			if best_idx >= 0 and p["hand"].size() < _effective_hand_limit(player_idx):
-				var rec: Dictionary = state["players"][best_src]["discard"][best_idx].duplicate(true)
+				var raw_rec: Dictionary = state["players"][best_src]["discard"][best_idx]
+				var rcid := str(raw_rec.get("id", raw_rec.get("card_id", "")))
+				var rec: Dictionary = _card_db.get_card(rcid).duplicate(true) if (_card_db != null and not _card_db.get_card(rcid).is_empty()) else raw_rec.duplicate(true)
+				rec["id"] = rcid
 				state["players"][best_src]["discard"].remove_at(best_idx)
 				rec["hp"] = int(rec.get("max_hp", rec.get("hp", 3)))
 				rec["owner"] = player_idx
@@ -674,7 +680,7 @@ func _handle_deploy_card(player_idx: int, action: Dictionary) -> Dictionary:
 		tile["owner"] = player_idx
 	_refresh_explored(player_idx)
 	var is_reinf_hex: bool = _find_contested_battle_idx(target_key) >= 0
-	_emit_event("reinforce" if is_reinf_hex else "deploy", player_idx, "", target_key, str(card["id"]), "%s %s [%s] at [%s]" % [p["name"], "reinforces" if is_reinf_hex else "deploys", card["name"], target_key])
+	_emit_event("reinforce" if is_reinf_hex else "deploy", player_idx, "", target_key, str(card.get("id", card.get("card_id", ""))), "%s %s [%s] at [%s]" % [p["name"], "reinforces" if is_reinf_hex else "deploys", str(card.get("name", "Unit")), target_key])
 	_log("%s deploys [%s] to %s." % [p["name"], card["name"], target_key])
 	return {"ok": true}
 

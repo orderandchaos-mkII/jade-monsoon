@@ -9,7 +9,7 @@ extends SceneTree
 ## Computes exact order-invariant Bradley-Terry Elo ratings (anchored mean 1000),
 ## 95% confidence bounds, best/worst matchups, economy/tempo telemetry, and a live match trace.
 
-const SEEDS_PER_PAIR := 4  # 10 Wave 2 decks -> 45 pairs * 4 = 180 full Standard matches (36 games/deck)
+const SEEDS_PER_PAIR := 2  # 14 Core Set decks -> 91 pairs * 2 = 182 full Standard matches (26 games/deck)
 
 
 func _init() -> void:
@@ -272,7 +272,7 @@ func _run() -> void:
 	for i in range(n):
 		var cs: int = league[i]["factions"].size()
 		c_elo[cs].append(rating[i])
-	print("\n[COALITION ARCHETYPE ELO AVERAGES (180-Card Wave 2 Meta)]")
+	print("\n[COALITION ARCHETYPE ELO AVERAGES (350-Card Core Set Meta)]")
 	for cs in [1, 2, 3]:
 		var arr: Array = c_elo[cs]
 		var s := 0.0
@@ -442,6 +442,121 @@ func _build_league_decks(cdb: Node) -> Array:
 			{"id": "merc_hero_vance", "count": 1},
 			{"id": "merc_tech_kit", "count": 1},
 			{"id": "merc_event_convoy", "count": 1},
+		]
+	})
+
+	# [10-13] 4 Wave 3 Core Set (350-Card) Showcase Decks testing new HQs, Apexes, Gold Heroes/Events & Mercenaries!
+	out.append({
+		"id": "w3_sungate_seraphs",
+		"name": "[W3] Sun-Gate Seraphs (Mono)",
+		"primary_faction": "solari",
+		"factions": ["solari"],
+		"hq_id": "sol_hq_bastion",
+		"cards": [
+			{"id": "sol_pioneers", "count": 3},
+			{"id": "sol_shield_guard", "count": 2},
+			{"id": "sol_scout_drone", "count": 2},
+			{"id": "sol_valkyrie_drop", "count": 2},
+			{"id": "sol_vanguard_tank", "count": 2},
+			{"id": "sol_sky_carrier", "count": 2},
+			{"id": "sol_titan_seraph", "count": 1},
+			{"id": "sol_orbital_cruiser", "count": 1},
+			{"id": "sol_hero_cassian", "count": 1},
+			{"id": "sol_hero_aurelia", "count": 1},
+			{"id": "sol_collector", "count": 3},
+			{"id": "sol_outpost", "count": 2},
+			{"id": "sol_firebase", "count": 2},
+			{"id": "sol_silo", "count": 1},
+			{"id": "sol_tech_reactive", "count": 2},
+			{"id": "sol_tactic_phalanx", "count": 2},
+			{"id": "sol_event_jam_beam", "count": 2},
+			{"id": "sol_event_guard_drop", "count": 2},
+			{"id": "sol_event_tithe_drop", "count": 2},
+		]
+	})
+	out.append({
+		"id": "w3_canopy_overmind",
+		"name": "[W3] Canopy Overmind (Mono)",
+		"primary_faction": "mycelial",
+		"factions": ["mycelial"],
+		"hq_id": "myc_hq_canopy",
+		"cards": [
+			{"id": "myc_tendril_pack", "count": 3},
+			{"id": "myc_burrow_grub", "count": 2},
+			{"id": "myc_glow_gnats", "count": 2},
+			{"id": "myc_canopy_lurker", "count": 2},
+			{"id": "myc_blight_hulk", "count": 2},
+			{"id": "myc_leech_swarms", "count": 2},
+			{"id": "myc_elder_behemoth", "count": 1},
+			{"id": "myc_world_root_titan", "count": 1},
+			{"id": "myc_hero_silas", "count": 1},
+			{"id": "myc_hero_nyx", "count": 1},
+			{"id": "myc_collector", "count": 3},
+			{"id": "myc_outpost", "count": 2},
+			{"id": "myc_firebase", "count": 2},
+			{"id": "myc_silo", "count": 1},
+			{"id": "myc_tech_chitin_plating", "count": 2},
+			{"id": "myc_tactic_mycelial_mend", "count": 2},
+			{"id": "myc_event_pollen_static", "count": 2},
+			{"id": "myc_event_hive_burst", "count": 2},
+			{"id": "myc_event_sap_harvest", "count": 2},
+		]
+	})
+	out.append({
+		"id": "w3_velvet_iron",
+		"name": "[W3] Velvet Iron (Dual)",
+		"primary_faction": "kuronoir",
+		"factions": ["kuronoir", "rusted"],
+		"hq_id": "kur_hq_exchange",
+		"cards": [
+			{"id": "kur_street_runners", "count": 3},
+			{"id": "kur_neon_enforcers", "count": 2},
+			{"id": "kur_phantom_coupe", "count": 2},
+			{"id": "kur_ledger_raiders", "count": 2},
+			{"id": "kur_obsidian_wraith", "count": 1},
+			{"id": "kur_hero_jin", "count": 1},
+			{"id": "kur_collector", "count": 3},
+			{"id": "kur_outpost", "count": 2},
+			{"id": "kur_firebase", "count": 2},
+			{"id": "kur_event_proxy_spoof", "count": 2},
+			{"id": "kur_event_smuggler_cache", "count": 2},
+			{"id": "gold_hero_kur_rus", "count": 1},
+			{"id": "gold_kur_rus", "count": 2},
+			{"id": "rus_rivet_guard", "count": 3},
+			{"id": "rus_kiln_walker", "count": 2},
+			{"id": "rus_furnace_apc", "count": 2},
+			{"id": "rus_market", "count": 1},
+			{"id": "rus_event_arc_intercept", "count": 1},
+			{"id": "rus_tactic_emergency_patch", "count": 1},
+		]
+	})
+	out.append({
+		"id": "w3_charter_guild",
+		"name": "[W3] Charter Mercs (Tri)",
+		"primary_faction": "riverine",
+		"factions": ["riverine", "solari", "mycelial"],
+		"hq_id": "riv_hq_delta",
+		"cards": [
+			{"id": "riv_pathfinders", "count": 2},
+			{"id": "riv_pbr_skiff", "count": 2},
+			{"id": "riv_cobras", "count": 2},
+			{"id": "riv_collector", "count": 3},
+			{"id": "riv_airbase", "count": 1},
+			{"id": "gold_hero_sol_riv", "count": 1},
+			{"id": "gold_hero_riv_myc", "count": 1},
+			{"id": "gold_ev_sol_myc", "count": 2},
+			{"id": "sol_pioneers", "count": 2},
+			{"id": "myc_tendril_pack", "count": 2},
+			{"id": "merc_militia", "count": 3},
+			{"id": "merc_bikers", "count": 2},
+			{"id": "merc_heavy_tank", "count": 2},
+			{"id": "merc_drop_commando", "count": 2},
+			{"id": "merc_fob", "count": 2},
+			{"id": "merc_exchange", "count": 1},
+			{"id": "merc_hero_kane", "count": 1},
+			{"id": "merc_event_jammer", "count": 2},
+			{"id": "merc_event_drop_team", "count": 1},
+			{"id": "merc_tactic_paid_steel", "count": 1},
 		]
 	})
 
