@@ -126,8 +126,8 @@
 
   /* ---------- 4. Real-Time 3D Parallax + Sunpillar Foil Cards ---------- */
   function attachHoloTilt(card) {
-    const maxTilt = 16;
-    const maxShift = 15;
+    const maxTilt = 14;
+    const maxShift = 9;
     function applyTilt(nx, ny) {
       const rx = (-ny * maxTilt).toFixed(2);
       const ry = (nx * maxTilt).toFixed(2);
@@ -262,9 +262,10 @@
         <div class="holo-card" style="--accent:${f.color}">
           <div class="holo-art-win">
             <img class="holo-layer holo-bg" src="assets/cards/${f.card.id}_bg.webp" alt="${f.card.name} background">
+            <div class="holo-sunpillar-bg"></div>
             <img class="holo-layer holo-shadow" src="assets/cards/${f.card.id}_fg.webp" alt="">
             <img class="holo-layer holo-fg" src="assets/cards/${f.card.id}_fg.webp" alt="${f.card.name}">
-            <div class="holo-sunpillar"></div>
+            <div class="holo-sunpillar-fg"></div>
           </div>
           <div class="holo-fade"></div>
           <div class="holo-glare"></div>
