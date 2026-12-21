@@ -53,7 +53,7 @@ func _test_card_db(card_db: Node) -> void:
 		if card_db.get_card_depth(cid) != null and card_db.get_card_fg(cid) != null and card_db.get_card_bg(cid) != null:
 			depth_split_ok += 1
 	_assert(art_loaded_ok == 350, "All %d/350 cards resolve painted artwork cleanly" % art_loaded_ok)
-	_assert(unique_art_ok >= 256, "Wave 1-3 bespoke artwork loaded (%d/350 unique PNGs on disk)" % unique_art_ok)
+	_assert(unique_art_ok == 350, "Complete 350-card Core Set bespoke artwork loaded (%d/350 unique PNGs on disk)" % unique_art_ok)
 	_assert(depth_split_ok == 350, "All %d/350 cards have neural Depth Field + FG cutout + BG inpaint loaded" % depth_split_ok)
 	var ter_ok := 0
 	for tid in ["canopy", "river", "spore", "ridge", "clearing", "ruins", "hex_grove", "hex_enclave", "hex_fog_canopy"]:
