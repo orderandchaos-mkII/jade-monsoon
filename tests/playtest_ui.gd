@@ -132,8 +132,12 @@ func _run() -> void:
 	print("2. Battle Order Modal visible=", mv._battle_order_modal.visible, " phase=", eng.state["phase"])
 
 	# 3. Pick Battle #1 -> Opens Window 1 (PRE-COMBAT STACK)!
+	# Top up both sides' resources & pause AI timer so our scripted 3-card Counter-War executes cleanly
+	p0["resources"] = {"manpower": 6, "alloy": 5, "juice": 6, "resin": 4}
+	p1["resources"] = {"manpower": 6, "alloy": 5, "juice": 6, "resin": 6}
+	NetworkManager._ai_timer = 99.0
 	NetworkManager.send_match_action({"type": "CHOOSE_BATTLE", "target_key": HexMath.key(e1_pos), "battle_index": 0})
-	await get_tree().create_timer(0.15).timeout
+	await get_tree().create_timer(0.12).timeout
 	# Defender AI casts Mycelial Spore Podfall onto Stack -> Priority passes to Player 0 (Attacker)!
 	var def_drop_idx: int = -1
 	for i in range(p1["hand"].size()):
@@ -144,9 +148,10 @@ func _run() -> void:
 		eng.execute_action(1, {"type": "COMBAT_RESPONSE", "choice": "card", "card_index": def_drop_idx})
 		NetworkManager._push_views_to_all()
 		await get_tree().create_timer(0.12).timeout
-	# Player 0 casts Hot-LZ Air-Cav Drop on top of Stack -> then AI counters OR let's put Player 0's Counter-ECM on top!
+	# Player 0 casts Hot-LZ Air-Cav Drop on top of Stack -> Priority passes to Defender AI!
 	NetworkManager.send_match_action({"type": "COMBAT_RESPONSE", "choice": "card", "card_index": 1})
 	await get_tree().create_timer(0.12).timeout
+	# Defender AI responds with Choir Neural Static (Counter-ECM targeting Hot-LZ!) -> Priority jumps BACK to Player 0!
 	var def_ctr_idx: int = -1
 	for i in range(p1["hand"].size()):
 		if str(p1["hand"][i]["id"]) == "myc_event_jam":
@@ -177,13 +182,13 @@ func _run() -> void:
 		eng.execute_action(pidx, {"type": "COMBAT_RESPONSE", "choice": "pass"})
 	NetworkManager._push_views_to_all()
 	await get_tree().create_timer(0.15).timeout
-	# Put a Post-Roll Combat Tactic on the Damage Stack so we inspect Window 2 live!
+	# Put Enemy Hero Fate on the Damage Stack so we inspect Window 2 + Countered/Resolved History live!
 	if eng.state["phase"] == "combat_priority" and str(eng.state["combat"]["awaiting_priority"]) == "defender":
 		eng.execute_action(1, {"type": "COMBAT_RESPONSE", "choice": "fate"})
 		NetworkManager._push_views_to_all()
 		await get_tree().create_timer(0.15).timeout
 	await _snap("stack_04_damage_stack_live.png")
-	print("4. Damage Stack Window 2 | stage=", eng.state["combat"]["stage"], " stack=", eng.state["combat"]["stack"].size())
+	print("4. Damage Stack Window 2 | stage=", eng.state["combat"]["stage"], " stack=", eng.state["combat"]["stack"].size(), " resolved=", eng.state["combat"].get("resolved_stack", []).size())
 
 	NetworkManager.disconnect_session()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://playtest_stack_profile.json"))

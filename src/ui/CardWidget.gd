@@ -25,7 +25,8 @@ var hover_lift: bool = false
 var in_hand_tray: bool = false
 var base_tray_y: float = 0.0
 var base_z_idx: int = 0
-var play_state: String = "" # "", "ready", "unaffordable", "combat"
+var play_state: String = "" # "", "ready", "unaffordable", "combat", "combat_counter_ready", "combat_play_ready", "combat_wait_enemy", "combat_locked"
+var combat_badge_text: String = ""
 var missing_res: Dictionary = {}
 
 var _accent: Color = Color("#F2B84B")
@@ -513,6 +514,11 @@ func _build_card_back() -> void:
 func _rarity_border_color() -> Color:
 	if selected:
 		return ThemePalette.SIGNAL_VOLT
+	if in_hand_tray:
+		if play_state == "combat_counter_ready":
+			return Color("#FF3B6B")
+		if play_state == "combat_play_ready":
+			return ThemePalette.SIGNAL_VOLT
 	match _rarity:
 		"epic":
 			return Color("#FF3B6B").lerp(_accent, 0.35)
@@ -537,9 +543,10 @@ func _draw_card_graphics() -> void:
 	var font_m: Font = ThemePalette.font_mono_bold if ThemePalette.font_mono_bold != null else ThemeDB.fallback_font
 
 	# 1. Clean Smoked Carbon Gradient Fade blending Full-Bleed Art into Lower Plate
-	if play_state == "unaffordable" and not selected:
-		# Subtle dark carbon veil on currently unaffordable hand cards so live playable cards pop immediately
-		c.draw_rect(Rect2(3, 3, w - 6, h * 0.67 - 3), Color(0.02, 0.03, 0.04, 0.34), true)
+	if (play_state == "unaffordable" or play_state == "combat_wait_enemy" or play_state == "combat_locked") and not selected:
+		# Subtle dark carbon veil on currently non-playable hand cards so live playable cards pop immediately
+		var veil_a := 0.56 if play_state == "combat_locked" else (0.38 if play_state == "combat_wait_enemy" else 0.34)
+		c.draw_rect(Rect2(3, 3, w - 6, h - 6), Color(0.02, 0.03, 0.04, veil_a), true)
 	var fade_top := h * 0.42
 	var fade_bot := h * 0.67
 	for i in range(12):
@@ -564,10 +571,11 @@ func _draw_card_graphics() -> void:
 		c.draw_rect(Rect2(bx, seam_y - 2.0, 1.8 if (bi % 2 == 0) else 1.0, 4.0), Color(1, 1, 1, 0.35), true)
 
 	# 3. Architectural Outer Frame per Rarity Tier (0px Sharp Graphic Realism — ZERO tab/stat overlap!)
-	var sw := 2.4 if (selected or _rarity == "epic") else (2.0 if _rarity == "rare" else (1.5 if _rarity == "uncommon" else 1.1))
+	var is_combat_hot := in_hand_tray and (play_state == "combat_counter_ready" or play_state == "combat_play_ready")
+	var sw := 3.0 if is_combat_hot else (2.4 if (selected or _rarity == "epic") else (2.0 if _rarity == "rare" else (1.5 if _rarity == "uncommon" else 1.1)))
 	c.draw_rect(Rect2(1.2, 1.2, w - 2.4, h - 2.4), trim, false, sw)
-	if selected:
-		c.draw_rect(Rect2(3.5, 3.5, w - 7.0, h - 7.0), ThemePalette.SIGNAL_VOLT * Color(1, 1, 1, 0.55), false, 1.0)
+	if selected or is_combat_hot:
+		c.draw_rect(Rect2(3.8, 3.8, w - 7.6, h - 7.6), trim * Color(1, 1, 1, 0.65), false, 1.2)
 	if _rarity == "uncommon":
 		# Spec-Ops vertical signal rail strictly spanning art window height
 		c.draw_line(Vector2(4.0, 26.0), Vector2(4.0, seam_y - 4.0), _accent * Color(1, 1, 1, 0.72), 1.8)
@@ -620,6 +628,24 @@ func _draw_card_graphics() -> void:
 		if selected:
 			c.draw_rect(Rect2(30.0, 2.0, 38.0, 11.0), ThemePalette.SIGNAL_VOLT, true)
 			c.draw_string(font_m, Vector2(30.0, 10.2), "ARMED", HORIZONTAL_ALIGNMENT_CENTER, 38, 7, ThemePalette.BG_CARBON)
+		elif play_state == "combat_counter_ready":
+			var btxt := combat_badge_text if combat_badge_text != "" else "⚡ COUNTER"
+			c.draw_rect(Rect2(28.0, 3.0, 56.0, 12.0), Color("#FF3B6B"), true)
+			c.draw_string(font_m, Vector2(28.0, 11.8), btxt, HORIZONTAL_ALIGNMENT_CENTER, 56, 7, Color.WHITE)
+		elif play_state == "combat_play_ready":
+			var btxt2 := combat_badge_text if combat_badge_text != "" else "▶ PLAY"
+			c.draw_rect(Rect2(28.0, 3.0, 46.0, 12.0), ThemePalette.SIGNAL_VOLT, true)
+			c.draw_string(font_m, Vector2(28.0, 11.8), btxt2, HORIZONTAL_ALIGNMENT_CENTER, 46, 7, ThemePalette.BG_CARBON)
+		elif play_state == "combat_wait_enemy":
+			var btxt3 := combat_badge_text if combat_badge_text != "" else "STANDBY"
+			c.draw_rect(Rect2(28.0, 3.0, 48.0, 11.0), Color(0.06, 0.02, 0.04, 0.94), true)
+			c.draw_rect(Rect2(28.0, 3.0, 48.0, 11.0), Color("#FF3B6B") * Color(1, 1, 1, 0.72), false, 1.0)
+			c.draw_string(font_m, Vector2(28.0, 11.2), btxt3, HORIZONTAL_ALIGNMENT_CENTER, 48, 7, Color("#FF8AA8"))
+		elif play_state == "combat_locked":
+			if combat_badge_text != "":
+				c.draw_rect(Rect2(28.0, 3.0, 48.0, 11.0), Color(0.04, 0.05, 0.06, 0.92), true)
+				c.draw_rect(Rect2(28.0, 3.0, 48.0, 11.0), ThemePalette.LINE_CRISP, false, 1.0)
+				c.draw_string(font_m, Vector2(28.0, 11.2), combat_badge_text, HORIZONTAL_ALIGNMENT_CENTER, 48, 7, ThemePalette.TEXT_MUTED)
 		elif play_state == "combat":
 			var ctag := "COUNTER" if str(card_data.get("timing", "")) == "counter" else ("EVENT" if str(card_data.get("card_type", "")) == "event" else "COMBAT")
 			var ccol := Color("#FF3B6B") if ctag == "COUNTER" else (ThemePalette.SIGNAL_CYAN if ctag == "EVENT" else ThemePalette.SIGNAL_RED)

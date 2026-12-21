@@ -179,6 +179,7 @@ static func start_combat(
 		"bounty_side": "",
 		"tactics_played": [],
 		"stack": [],          # LIFO Combat Stack: top item is stack[stack.size() - 1]
+		"resolved_stack": [], # Structured resolution & counter history for the current battle
 		"stack_seq": 0,
 		"phase_log": [
 			"PRE-COMBAT DECLARATION at [%s] (%s): Review forces & cast Supply Drops, Reinforcements, or Instants." % [target_key, terrain.to_upper()]
@@ -468,20 +469,32 @@ static func _recalc_tentative_damage(combat: Dictionary) -> void:
 	combat["tentative_def_damage"] = dmg_to_att
 
 
-static func is_card_playable_in_combat(card: Dictionary, combat: Dictionary, resources: Dictionary) -> bool:
+static func get_top_counter_target(combat: Dictionary, caster_side: String = "") -> Dictionary:
+	# Returns the top-most uncountered, counterable card on the LIFO Stack.
+	# When caster_side is specified, ignores own cards so players are never prompted to counter themselves!
+	var stack: Array = combat.get("stack", [])
+	for i in range(stack.size() - 1, -1, -1):
+		var item: Dictionary = stack[i]
+		if str(item.get("kind", "")) == "card" and not bool(item.get("countered", false)) and not bool(item.get("card", {}).get("uncounterable", false)):
+			if caster_side != "" and str(item.get("side", "")) == caster_side:
+				return {}
+			return item
+	return {}
+
+
+static func is_card_playable_in_combat(card: Dictionary, combat: Dictionary, resources: Dictionary, caster_side: String = "") -> bool:
 	var ct := str(card.get("card_type", ""))
 	if ct != "tactic" and ct != "event":
 		return false
 	if not _can_afford(resources, card.get("cost", {})):
 		return false
 	var stage := str(combat.get("stage", "pre_combat"))
-	var stack_has_target := _has_uncountered_card_on_stack(combat)
 	var timing := str(card.get("timing", "post_roll" if ct == "tactic" else "any_stack"))
 	match timing:
 		"action_op":
 			return false
 		"counter":
-			return stack_has_target
+			return not get_top_counter_target(combat, caster_side).is_empty()
 		"pre_combat", "action_or_pre":
 			return stage == "pre_combat"
 		"post_roll":
@@ -493,10 +506,7 @@ static func is_card_playable_in_combat(card: Dictionary, combat: Dictionary, res
 
 
 static func _has_uncountered_card_on_stack(combat: Dictionary) -> bool:
-	for item in combat.get("stack", []):
-		if str(item.get("kind", "")) == "card" and not bool(item.get("countered", false)) and not bool(item.get("card", {}).get("uncounterable", false)):
-			return true
-	return false
+	return not get_top_counter_target(combat, "").is_empty()
 
 
 static func side_can_respond(state: Dictionary, combat: Dictionary, side: String) -> bool:
@@ -510,7 +520,7 @@ static func side_can_respond(state: Dictionary, combat: Dictionary, side: String
 			return true
 	var p: Dictionary = state["players"][pidx]
 	for card in p["hand"]:
-		if is_card_playable_in_combat(card, combat, p["resources"]):
+		if is_card_playable_in_combat(card, combat, p["resources"], side):
 			return true
 	return false
 
@@ -644,8 +654,16 @@ static func apply_priority_action(
 		if card_index < 0 or card_index >= p["hand"].size():
 			return {"ok": false, "error": "Invalid card index."}
 		var card: Dictionary = p["hand"][card_index]
-		if not is_card_playable_in_combat(card, combat, p["resources"]):
+		if not is_card_playable_in_combat(card, combat, p["resources"], side):
 			return {"ok": false, "error": "[%s] cannot be played in this combat window or insufficient resources." % str(card.get("name", "Card"))}
+
+		var target_uid := 0
+		var target_title := ""
+		if str(card.get("timing", "")) == "counter":
+			var tgt := get_top_counter_target(combat, side)
+			if not tgt.is_empty():
+				target_uid = int(tgt.get("uid", 0))
+				target_title = str(tgt.get("title", ""))
 
 		var cost: Dictionary = card.get("cost", {})
 		for rk in cost.keys():
@@ -664,11 +682,15 @@ static func apply_priority_action(
 			"title": str(card["name"]).to_upper(),
 			"summary": describe_card_effect(card),
 			"countered": false,
+			"countered_by": "",
+			"target_uid": target_uid,
+			"target_title": target_title,
 		}
 		combat["stack"].append(item)
 		combat["defender_passed"] = false
 		combat["attacker_passed"] = false
-		combat["phase_log"].append("STACK [+]: %s casts [%s] (%s)!" % [side.to_upper(), str(card["name"]), item["summary"]])
+		var target_note := (" -> TARGETING [%s]" % target_title) if target_title != "" else ""
+		combat["phase_log"].append("STACK [+]: %s casts [%s] (%s)%s!" % [side.to_upper(), str(card["name"]), item["summary"], target_note])
 		return {"ok": true, "pushed_to_stack": true}
 
 	return {"ok": false, "error": "Unknown combat response choice."}
@@ -682,7 +704,19 @@ static func resolve_top_of_stack(state: Dictionary, combat: Dictionary, rng: Ran
 	var item: Dictionary = stack.pop_back()
 	combat["stack"] = stack
 
+	if not combat.has("resolved_stack"):
+		combat["resolved_stack"] = []
+
 	if bool(item.get("countered", false)):
+		var cby := str(item.get("countered_by", ""))
+		combat["resolved_stack"].append({
+			"title": str(item.get("title", "CARD")),
+			"side": str(item.get("side", "")),
+			"card_id": str(item.get("card", {}).get("id", "")),
+			"summary": ("COUNTERED BY %s — CANCELLED" % cby.to_upper()) if cby != "" else "COUNTERED — EFFECT CANCELLED",
+			"status": "countered",
+			"stage": str(combat.get("stage", "pre_combat")),
+		})
 		combat["phase_log"].append("STACK [X]: [%s] was COUNTERED and fizzles!" % str(item["title"]))
 		return true
 
@@ -707,6 +741,14 @@ static func resolve_top_of_stack(state: Dictionary, combat: Dictionary, rng: Ran
 		r["hits"] = int(r.get("hits", 0)) + gained
 		combat[roll_key] = r
 		_recalc_tentative_damage(combat)
+		combat["resolved_stack"].append({
+			"title": "HERO FATE REROLL",
+			"side": side,
+			"card_id": "",
+			"summary": "Re-rolled %d blanks -> +%d hits" % [rerolled, gained],
+			"status": "resolved",
+			"stage": stage,
+		})
 		combat["phase_log"].append("RESOLVES [HERO FATE] (%s): Re-rolled %d blanks -> +%d successes! (DMG Def:%d / Att:%d)" % [
 			side.to_upper(), rerolled, gained, int(combat["tentative_att_damage"]), int(combat["tentative_def_damage"])
 		])
@@ -717,6 +759,8 @@ static func resolve_top_of_stack(state: Dictionary, combat: Dictionary, rng: Ran
 	var etype := str(eff.get("type", ""))
 	var cname := str(card.get("name", "EVENT"))
 	var p: Dictionary = state["players"][pidx]
+	var res_status := "resolved"
+	var res_summary := str(item.get("summary", describe_card_effect(card)))
 
 	match etype:
 		"counter_top":
@@ -724,14 +768,19 @@ static func resolve_top_of_stack(state: Dictionary, combat: Dictionary, rng: Ran
 			for i in range(stack.size() - 1, -1, -1):
 				if str(stack[i].get("kind", "")) == "card" and not bool(stack[i].get("countered", false)) and not bool(stack[i].get("card", {}).get("uncounterable", false)):
 					stack[i]["countered"] = true
+					stack[i]["countered_by"] = cname
+					res_status = "counter_hit"
+					res_summary = "CANCELLED → %s" % str(stack[i]["title"])
 					combat["phase_log"].append("RESOLVES [%s]: COUNTERS [%s] on the Stack!" % [cname, str(stack[i]["title"])])
 					found = true
 					break
 			if not found:
+				res_summary = "No counterable card below"
 				combat["phase_log"].append("RESOLVES [%s]: No counterable card below." % cname)
 			if int(eff.get("fate", 0)) > 0:
 				var fk := "def_fate" if side == "defender" else "att_fate"
 				combat[fk] = int(combat[fk]) + int(eff["fate"])
+				res_summary += " · +%d FATE" % int(eff["fate"])
 				combat["phase_log"].append("  -> +%d Hero Fate gained." % int(eff["fate"]))
 			combat["stack"] = stack
 
@@ -741,10 +790,13 @@ static func resolve_top_of_stack(state: Dictionary, combat: Dictionary, rng: Ran
 				if str(stack[i].get("kind", "")) == "card" and not bool(stack[i].get("countered", false)) and not bool(stack[i].get("card", {}).get("uncounterable", false)):
 					stack[i]["side"] = side
 					stack[i]["player_idx"] = pidx
+					res_status = "hijacked"
+					res_summary = "STOLE CONTROL → %s" % str(stack[i]["title"])
 					combat["phase_log"].append("RESOLVES [%s]: HIJACKS [%s] — control switched to %s!" % [cname, str(stack[i]["title"]), side.to_upper()])
 					hfound = true
 					break
 			if not hfound:
+				res_summary = "No hijackable card below"
 				combat["phase_log"].append("RESOLVES [%s]: No hijackable card on Stack." % cname)
 			combat["stack"] = stack
 
@@ -990,6 +1042,14 @@ static func resolve_top_of_stack(state: Dictionary, combat: Dictionary, rng: Ran
 			combat["att_bonus_damage"] = int(combat["att_bonus_damage"]) + 1
 			combat["phase_log"].append("RESOLVES [%s]: Tactical edge (+1 impact)." % cname)
 
+	combat["resolved_stack"].append({
+		"title": cname.to_upper(),
+		"side": side,
+		"card_id": str(card.get("id", "")),
+		"summary": res_summary,
+		"status": res_status,
+		"stage": stage,
+	})
 	_recalc_tentative_damage(combat)
 	return true
 
