@@ -304,7 +304,7 @@ static func _compute_side_power(
 			has_heavy = true
 		if _has_ability(u, "anti_air"):
 			has_anti_air = true
-		if _has_ability(u, "airlift"):
+		if _has_ability(u, "airlift") and not (str(u.get("card_type", "")) in ["hq", "facility"]):
 			has_airlift = true
 		if _has_ability(u, "siege"):
 			has_siege = true
@@ -332,7 +332,7 @@ static func _compute_side_power(
 			has_sniper = true
 		if _has_ability(u, "anti_air"):
 			has_anti_air = true
-		if _has_ability(u, "airlift"):
+		if _has_ability(u, "airlift") and not (str(u.get("card_type", "")) in ["hq", "facility"]):
 			has_airlift = true
 		if _has_ability(u, "siege"):
 			has_siege = true
@@ -1095,9 +1095,10 @@ static func finalize_combat(state: Dictionary, combat: Dictionary) -> Dictionary
 	var att_sniper := bool(combat.get("att_stats", {}).get("has_sniper", false))
 	var def_sniper := bool(combat.get("def_stats", {}).get("has_sniper", false))
 	var att_break := bool(combat.get("att_stats", {}).get("has_breakthrough", false))
+	var att_siege := bool(combat.get("att_stats", {}).get("has_siege", false))
 
-	var def_res := _apply_damage_to_side(combat["def_front"], combat["def_back"], combat["def_hero"], dmg_to_def, att_sniper, att_break)
-	var att_res := _apply_damage_to_side(combat["att_front"], combat["att_back"], combat["att_hero"], dmg_to_att, def_sniper, false)
+	var def_res := _apply_damage_to_side(combat["def_front"], combat["def_back"], combat["def_hero"], dmg_to_def, att_sniper, att_break, att_siege)
+	var att_res := _apply_damage_to_side(combat["att_front"], combat["att_back"], combat["att_hero"], dmg_to_att, def_sniper, false, false)
 
 	# Volatile backlash: units with 'volatile' explode on death for 1 backlash damage each (max 2)!
 	var def_vol := 0
@@ -1283,7 +1284,8 @@ static func _apply_damage_to_side(
 	hero_in: Dictionary,
 	total_damage: int,
 	is_sniper: bool,
-	is_breakthrough: bool
+	is_breakthrough: bool,
+	is_siege: bool = false
 ) -> Dictionary:
 	var front := front_in.duplicate(true)
 	var back := back_in.duplicate(true)
@@ -1291,6 +1293,21 @@ static func _apply_damage_to_side(
 	var dmg := total_damage
 	var losses: Array[String] = []
 	var lost_entities: Array = []
+
+	# Siege / Breakthrough Breach: direct structural damage punches past screeners into enemy Facilities & HQs!
+	var breach_budget := (2 if is_siege else 0) + (1 if is_breakthrough else 0)
+	if breach_budget > 0 and dmg > 0:
+		for fi in range(front.size() - 1, -1, -1):
+			var ct := str(front[fi].get("card_type", ""))
+			if ct == "hq" or ct == "facility":
+				var hit_f := mini(dmg, breach_budget)
+				front[fi]["hp"] = int(front[fi].get("hp", 3)) - hit_f
+				dmg -= hit_f
+				if int(front[fi]["hp"]) <= 0:
+					losses.append(str(front[fi].get("name", "Facility")))
+					lost_entities.append(front[fi])
+					front.remove_at(fi)
+				break
 
 	if is_sniper and dmg > 0:
 		if not hero.is_empty():

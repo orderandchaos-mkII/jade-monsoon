@@ -2651,18 +2651,25 @@ func _highlight_army_moves(army_id: String) -> void:
 	var min_move := 99
 	var all_air := true
 	var is_deep_scout := true
+	var has_spearhead := false
 	for u in army["units"]:
 		min_move = mini(min_move, int(u.get("move", 1)))
-		if not u.get("abilities", []).has("airlift"):
+		var uabs: Array = u.get("abilities", [])
+		if not uabs.has("airlift"):
 			all_air = false
 		if str(u.get("subtype", "")) != "recon" and int(u.get("stealth", 0)) < 3:
 			is_deep_scout = false
+		if uabs.has("siege") or uabs.has("breakthrough") or uabs.has("mobile_spawn"):
+			has_spearhead = true
 	if not army["hero"].is_empty():
 		min_move = mini(min_move, int(army["hero"].get("move", 2)))
-		if not army["hero"].get("abilities", []).has("airlift"):
+		var habs: Array = army["hero"].get("abilities", [])
+		if not habs.has("airlift"):
 			all_air = false
 		if int(army["hero"].get("stealth", 0)) < 3:
 			is_deep_scout = false
+		if habs.has("siege") or habs.has("breakthrough") or habs.has("mobile_spawn"):
+			has_spearhead = true
 	if min_move == 99 or min_move <= 0:
 		return
 
@@ -2679,11 +2686,12 @@ func _highlight_army_moves(army_id: String) -> void:
 
 	var reach := HexMath.compute_reachable(start, min_move, all_air, view["map"]["tiles"], int(view["map"]["width"]), int(view["map"]["height"]), {}, enemy_keys)
 	var supplied := _board.supplied_hexes
+	var max_expedition := 2 if (is_deep_scout or has_spearhead) else 1
 	for k in reach.keys():
 		var in_sup := all_air or supplied.has(k)
-		if not in_sup and is_deep_scout:
+		if not in_sup:
 			for sk in supplied.keys():
-				if HexMath.distance(HexMath.parse_key(k), HexMath.parse_key(sk)) <= 2:
+				if HexMath.distance(HexMath.parse_key(k), HexMath.parse_key(sk)) <= max_expedition:
 					in_sup = true
 					break
 		if not in_sup:

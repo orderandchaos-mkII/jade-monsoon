@@ -326,11 +326,13 @@ static func choose_next_action(engine: MatchEngine, ai_idx: int) -> Dictionary:
 			var has_efac: bool = not tile.get("facility", {}).is_empty() and int(tile["facility"].get("owner", -1)) == enemy_idx
 			var is_enemy_hq: bool = has_efac and str(tile["facility"].get("card_type", "")) == "hq"
 			if is_enemy_hq:
-				var e_def_pow := 8 + (_army_strength(engine.state["armies"][eaid]) if eaid != "" else 0)
-				if army_power >= e_def_pow - 4 or _army_has_tier3(army):
-					score += 160.0
+				var hq_hp := int(tile["facility"].get("hp", 6))
+				var hq_max := int(tile["facility"].get("max_hp", 6))
+				var e_def_pow := hq_hp + (_army_strength(engine.state["armies"][eaid]) if eaid != "" else 0)
+				if hq_hp < hq_max or army_power >= e_def_pow - 4 or _army_has_tier3(army) or _army_has_siege(army):
+					score += 200.0 + float(hq_max - hq_hp) * 20.0
 				else:
-					score += 35.0
+					score += 75.0
 			elif eaid != "" and detected.has(eaid):
 				var epow := _army_strength(engine.state["armies"][eaid])
 				if army_power >= epow - 2:
@@ -338,13 +340,15 @@ static func choose_next_action(engine: MatchEngine, ai_idx: int) -> Dictionary:
 				else:
 					score -= 22.0
 			elif has_efac:
-				score += 38.0
+				score += 42.0
 			elif not tile.get("enclave", {}).is_empty():
 				score += 20.0 if army_power >= 8 else -15.0
 
-			# Avoid needlessly abandoning a controlled grove unless attacking
-			if bool(tiles[HexMath.key(cur_pos)]["is_grove"]) and eaid == "" and not has_efac:
-				score -= 22.0
+			# Don't abandon an unfortified Grove we're actively extracting VP from, unless attacking or pushing a lethal HQ siege!
+			var cur_tile: Dictionary = tiles[HexMath.key(cur_pos)]
+			var cur_has_my_fac: bool = not cur_tile.get("facility", {}).is_empty() and int(cur_tile["facility"].get("owner", -1)) == ai_idx
+			if bool(cur_tile["is_grove"]) and not cur_has_my_fac and eaid == "" and not has_efac:
+				score -= (14.0 if goal_pos == enemy_hq_pos else 36.0)
 
 			# Respect army's actual effective Command Rating when considering merges!
 			var faid := engine._find_army_at(tk, ai_idx)
@@ -426,21 +430,46 @@ static func _pick_covert_action(engine: MatchEngine, ai_idx: int, enemy_idx: int
 
 static func _pick_goal_for_army(engine: MatchEngine, ai_idx: int, army: Dictionary, army_power: int, from_pos: Vector2i, enemy_hq: Vector2i) -> Vector2i:
 	var tiles: Dictionary = engine.state["map"]["tiles"]
+	var my_hq := HexMath.parse_key(str(engine.state["players"][ai_idx]["hq_key"]))
+	var enemy_idx := 1 - ai_idx
+
+	# Home HQ Emergency Defense: if hostile forces breach inner perimeter (dist <= 2), nearby armies intercept!
+	var hq_threat_pos := Vector2i(-1, -1)
+	var min_threat_d := 99
+	for ea in engine.state["armies"].values():
+		if int(ea["owner"]) != enemy_idx:
+			continue
+		var ep := Vector2i(int(ea["x"]), int(ea["y"]))
+		var td := HexMath.distance(ep, my_hq)
+		if td <= 2 and td < min_threat_d:
+			min_threat_d = td
+			hq_threat_pos = ep
+	if hq_threat_pos.x >= 0 and HexMath.distance(from_pos, my_hq) <= 3:
+		return hq_threat_pos if HexMath.distance(from_pos, hq_threat_pos) <= 2 else my_hq
+
 	var my_groves := 0
 	for t in tiles.values():
 		if bool(t["is_grove"]) and int(t["owner"]) == ai_idx:
 			my_groves += 1
 
-	var enemy_idx := 1 - ai_idx
 	var my_vp := int(engine.state["players"][ai_idx]["vp"])
 	var en_vp := int(engine.state["players"][enemy_idx]["vp"])
 	var rnd := int(engine.state["round"])
 	var has_t3 := _army_has_tier3(army)
+	var has_siege := _army_has_siege(army)
 	var dist_hq := HexMath.distance(from_pos, enemy_hq)
+	var ehq_fac: Dictionary = tiles.get(HexMath.key(enemy_hq), {}).get("facility", {})
+	var ehq_wounded: bool = (not ehq_fac.is_empty()) and int(ehq_fac.get("hp", 6)) < int(ehq_fac.get("max_hp", 6))
 
-	# Heavy Siege Spearhead: push straight for Enemy HQ Decapitation when fielding Tier III Apex
-	# armor, a strong strike group (power >= 24) while holding >=2 groves, close to HQ, or trailing on VP!
-	if (has_t3 and army_power >= 18) or (army_power >= 24 and my_groves >= 2) or (dist_hq <= 4 and army_power >= 16) or (rnd >= 6 and en_vp >= my_vp + 2 and army_power >= 18):
+	# Heavy Siege Spearhead: push straight for Enemy HQ Decapitation when:
+	#   - Enemy HQ is already breached/wounded
+	#   - Fielding Tier III Apex or Siege/Breakthrough spearhead from mid-game onward
+	#   - Holding >=2 Groves with a strong strike force (power >= 21), close to HQ, or trailing on VP!
+	if (ehq_wounded and army_power >= 15) \
+		or ((has_t3 or has_siege) and army_power >= 18 and rnd >= 4) \
+		or (army_power >= 22 and my_groves >= 2) \
+		or (dist_hq <= 4 and army_power >= 17) \
+		or (rnd >= 6 and en_vp >= my_vp + 3 and army_power >= 17):
 		return enemy_hq
 
 	var best_grove := enemy_hq
@@ -537,6 +566,18 @@ static func _army_has_tier3(army: Dictionary) -> bool:
 	return false
 
 
+static func _army_has_siege(army: Dictionary) -> bool:
+	for u in army.get("units", []):
+		var uabs: Array = u.get("abilities", [])
+		if uabs.has("siege") or uabs.has("breakthrough"):
+			return true
+	if not army.get("hero", {}).is_empty():
+		var habs: Array = army["hero"].get("abilities", [])
+		if habs.has("siege") or habs.has("breakthrough"):
+			return true
+	return false
+
+
 static func _find_best_collector_tile(engine: MatchEngine, ai_idx: int, supplied: Dictionary) -> String:
 	var tiles: Dictionary = engine.state["map"]["tiles"]
 	var best := ""
@@ -575,6 +616,10 @@ static func _find_forward_firebase_tile(engine: MatchEngine, ai_idx: int, suppli
 	var tiles: Dictionary = engine.state["map"]["tiles"]
 	var mid := Vector2i(int(engine.state["map"]["width"]) / 2, int(engine.state["map"]["height"]) / 2)
 	var hq_pos := HexMath.parse_key(str(engine.state["players"][ai_idx]["hq_key"]))
+	var enemy_hq := HexMath.parse_key(str(engine.state["players"][1 - ai_idx]["hq_key"]))
+	var existing_fwd := _count_facilities(engine, ai_idx, "firebase") + _count_facilities(engine, ai_idx, "outpost")
+	# 1st forward hub anchors central Groves; 2nd/3rd push a siege beachhead deep toward Enemy HQ!
+	var anchor := enemy_hq if existing_fwd >= 1 else mid
 	var best := ""
 	var best_d := 999
 	for k in supplied.keys():
@@ -586,7 +631,7 @@ static func _find_forward_firebase_tile(engine: MatchEngine, ai_idx: int, suppli
 		var pos := HexMath.parse_key(k)
 		if HexMath.distance(pos, hq_pos) < 2:
 			continue
-		var d := HexMath.distance(pos, mid)
+		var d := HexMath.distance(pos, anchor)
 		if d < best_d:
 			best_d = d
 			best = k
@@ -595,14 +640,28 @@ static func _find_forward_firebase_tile(engine: MatchEngine, ai_idx: int, suppli
 
 static func _pick_best_spawn_hex(engine: MatchEngine, ai_idx: int) -> String:
 	var tiles: Dictionary = engine.state["map"]["tiles"]
-	var mid := Vector2i(int(engine.state["map"]["width"]) / 2, int(engine.state["map"]["height"]) / 2)
-	var best := str(engine.state["players"][ai_idx]["hq_key"])
-	var best_d := HexMath.distance(HexMath.parse_key(best), mid)
+	var hq_k := str(engine.state["players"][ai_idx]["hq_key"])
+	var my_hq := HexMath.parse_key(hq_k)
+	var enemy_idx := 1 - ai_idx
+	# If enemy armies breach our HQ inner perimeter (dist <= 2) and our HQ garrison is light/absent, defend HQ first!
+	var hq_threatened := false
+	for ea in engine.state["armies"].values():
+		if int(ea["owner"]) == enemy_idx and HexMath.distance(Vector2i(int(ea["x"]), int(ea["y"])), my_hq) <= 2:
+			hq_threatened = true
+			break
+	if hq_threatened:
+		var garr := engine._find_army_at(hq_k, ai_idx)
+		if garr == "" or engine.state["armies"][garr]["units"].size() < 2:
+			return hq_k
+
+	var enemy_hq := HexMath.parse_key(str(engine.state["players"][enemy_idx]["hq_key"]))
+	var best := hq_k
+	var best_d := HexMath.distance(my_hq, enemy_hq)
 	for k in tiles.keys():
 		var fac: Dictionary = tiles[k].get("facility", {})
 		var fk_p := str(fac.get("facility_kind", ""))
 		if not fac.is_empty() and int(fac.get("owner", -1)) == ai_idx and (fk_p == "firebase" or fk_p == "outpost"):
-			var d := HexMath.distance(HexMath.parse_key(k), mid)
+			var d := HexMath.distance(HexMath.parse_key(k), enemy_hq)
 			if d < best_d:
 				best_d = d
 				best = k

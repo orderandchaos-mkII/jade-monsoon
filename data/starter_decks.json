@@ -9,26 +9,26 @@
       "hq_id": "riv_hq",
       "cards": [
         {"id": "riv_grunts", "count": 3},
-        {"id": "riv_lrrp", "count": 2},
-        {"id": "riv_quad_guntruck", "count": 2},
+        {"id": "riv_pbr_skiff", "count": 2},
         {"id": "riv_tunnel_rats", "count": 2},
         {"id": "riv_huey", "count": 2},
+        {"id": "riv_recon_chopper", "count": 1},
+        {"id": "riv_sapper_platoon", "count": 2},
         {"id": "riv_amtrac_apc", "count": 2},
         {"id": "riv_gunboat", "count": 2},
-        {"id": "riv_napalm", "count": 1},
+        {"id": "riv_cobras", "count": 1},
         {"id": "riv_spooky", "count": 1},
+        {"id": "riv_sky_fortress", "count": 1},
         {"id": "riv_hero_colonel", "count": 1},
-        {"id": "riv_hero_doc", "count": 1},
+        {"id": "riv_hero_mac", "count": 1},
         {"id": "riv_collector", "count": 3},
         {"id": "riv_outpost", "count": 2},
         {"id": "riv_firebase", "count": 2},
-        {"id": "riv_pbr_skiff", "count": 1},
         {"id": "riv_tech_phosphor", "count": 1},
         {"id": "riv_tactic_broken_arrow", "count": 2},
         {"id": "riv_event_airdrop", "count": 1},
         {"id": "riv_event_reinforce", "count": 2},
-        {"id": "riv_event_chaff", "count": 1},
-        {"id": "riv_event_dustoff", "count": 1}
+        {"id": "riv_event_chaff", "count": 1}
       ]
     },
     {

@@ -26,7 +26,7 @@ const PRESETS := {
 		"name": "Deep Canopy (75-110m)",
 		"width": 15,
 		"height": 11,
-		"vp_target": 30,
+		"vp_target": 32,
 		"max_rounds": 26,
 		"groves": 5,
 		"enclaves": 8,

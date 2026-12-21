@@ -81,6 +81,8 @@ func init_match(config: Dictionary, card_db: Node) -> Dictionary:
 			start_res = {"manpower": 4, "alloy": 6, "juice": 4, "resin": 3}
 		elif hq_tpl.get("abilities", []).has("spore_harvest"):
 			start_res = {"manpower": 5, "alloy": 4, "juice": 4, "resin": 4}
+		elif hq_tpl.get("abilities", []).has("airlift"):
+			start_res = {"manpower": 5, "alloy": 5, "juice": 5, "resin": 3}
 
 		var p := {
 			"index": i,
@@ -1346,6 +1348,8 @@ func _advance_round() -> void:
 	for i in range(2):
 		var p: Dictionary = state["players"][i]
 		if bool(p["hq_alive"]):
+			var hq_f: Dictionary = state["map"]["tiles"].get(str(p["hq_key"]), {}).get("facility", {})
+			var hq_abs: Array = hq_f.get("abilities", [])
 			if _player_has_ability(i, "auto_foundry"):
 				p["resources"]["manpower"] = int(p["resources"]["manpower"]) + 1
 				p["resources"]["alloy"] = int(p["resources"]["alloy"]) + 3
@@ -1356,6 +1360,11 @@ func _advance_round() -> void:
 				p["resources"]["alloy"] = int(p["resources"]["alloy"]) + 1
 				p["resources"]["juice"] = int(p["resources"]["juice"]) + 2
 				p["resources"]["resin"] = int(p["resources"]["resin"]) + 2
+			elif hq_abs.has("airlift"):
+				p["resources"]["manpower"] = int(p["resources"]["manpower"]) + 2
+				p["resources"]["alloy"] = int(p["resources"]["alloy"]) + 2
+				p["resources"]["juice"] = int(p["resources"]["juice"]) + 3
+				p["resources"]["resin"] = int(p["resources"]["resin"]) + 1
 			else:
 				p["resources"]["manpower"] = int(p["resources"]["manpower"]) + 2
 				p["resources"]["alloy"] = int(p["resources"]["alloy"]) + 2
@@ -1388,14 +1397,18 @@ func _advance_round() -> void:
 		if bool(tile["is_grove"]):
 			var a0 := _find_army_at(k, 0) != ""
 			var a1 := _find_army_at(k, 1) != ""
+			var fac_own: int = int(fac.get("owner", -1)) if not fac.is_empty() else -1
 			if a0 and not a1:
 				tile["owner"] = 0
 			elif a1 and not a0:
 				tile["owner"] = 1
+			elif not a0 and not a1 and fac_own >= 0:
+				tile["owner"] = fac_own
 			var own := int(tile["owner"])
-			if own == 0 and (a0 or sup0.has(k)):
+			# Active Grove Extraction: must hold Grove with a friendly army OR facility (Collector/Outpost/Firebase)
+			if own == 0 and (a0 or (fac_own == 0 and sup0.has(k))):
 				grove_scores[0] += 1
-			elif own == 1 and (a1 or sup1.has(k)):
+			elif own == 1 and (a1 or (fac_own == 1 and sup1.has(k))):
 				grove_scores[1] += 1
 
 	for i in range(2):
@@ -1564,18 +1577,25 @@ func get_valid_move_hexes(player_idx: int, army_id: String) -> Dictionary:
 	var min_move := 99
 	var all_air := true
 	var is_deep_scout := true
+	var has_spearhead := false
 	for u in army["units"]:
 		min_move = mini(min_move, int(u.get("move", 1)))
-		if not u.get("abilities", []).has("airlift"):
+		var uabs: Array = u.get("abilities", [])
+		if not uabs.has("airlift"):
 			all_air = false
 		if str(u.get("subtype", "")) != "recon" and int(u.get("stealth", 0)) < 3:
 			is_deep_scout = false
+		if uabs.has("siege") or uabs.has("breakthrough") or uabs.has("mobile_spawn"):
+			has_spearhead = true
 	if not army["hero"].is_empty():
 		min_move = mini(min_move, int(army["hero"].get("move", 2)))
-		if not army["hero"].get("abilities", []).has("airlift"):
+		var habs: Array = army["hero"].get("abilities", [])
+		if not habs.has("airlift"):
 			all_air = false
 		if int(army["hero"].get("stealth", 0)) < 3:
 			is_deep_scout = false
+		if habs.has("siege") or habs.has("breakthrough") or habs.has("mobile_spawn"):
+			has_spearhead = true
 	if min_move == 99 or min_move <= 0:
 		return {}
 
@@ -1597,16 +1617,18 @@ func get_valid_move_hexes(player_idx: int, army_id: String) -> Dictionary:
 	var river_free: bool = _player_has_ability(player_idx, "river_mastery")
 	var raw := HexMath.compute_reachable(start, min_move, all_air, state["map"]["tiles"], width, height, {}, enemy_keys, river_free)
 	var supplied := compute_supplied_hexes(player_idx)
+	# Expeditionary reach beyond supply: 1 hex for standard forces, 2 hexes for Deep Scouts or Siege/Breakthrough Spearheads
+	var max_expedition := 2 if (is_deep_scout or has_spearhead) else 1
 
 	var valid: Dictionary = {}
 	for k in raw.keys():
 		if all_air or supplied.has(k):
 			valid[k] = raw[k]
-		elif is_deep_scout:
+		else:
 			var pos := HexMath.parse_key(k)
 			var near_supply := false
 			for sk in supplied.keys():
-				if HexMath.distance(pos, HexMath.parse_key(sk)) <= 2:
+				if HexMath.distance(pos, HexMath.parse_key(sk)) <= max_expedition:
 					near_supply = true
 					break
 			if near_supply:
