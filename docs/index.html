@@ -27,6 +27,7 @@
         <a href="#foils">3D FOILS</a>
         <a href="#factions">FACTIONS</a>
         <a href="#systems">COMBAT STACK</a>
+        <a href="https://github.com/orderandchaos-mkII/jade-monsoon" target="_blank" rel="noopener">GITHUB ↗</a>
       </nav>
       <a href="#play" id="top-play-demo" class="btn-volt">▶ PLAY WASM DEMO</a>
     </div>
@@ -118,7 +119,7 @@
                 <span class="wasm-pill">1–3 FACTION DECKBUILDER</span>
               </div>
               <button type="button" id="boot-wasm-btn" class="btn-volt btn-lg">▶ BOOT WEBASSEMBLY DEMO</button>
-              <div class="wasm-footnote">Streams ~62 MB (WASM + 180-card WebP pack). Desktop build adds Direct IP / LAN / Tailscale ENet P2P.</div>
+              <div class="wasm-footnote">Streams ~63 MB (WASM + 180-card WebP pack). Want Direct IP / LAN / Tailscale ENet P2P? Grab the Desktop build on <a href="https://github.com/orderandchaos-mkII/jade-monsoon" target="_blank" rel="noopener" style="color:var(--volt);text-decoration:underline;">GitHub ↗</a>.</div>
             </div>
           </div>
         </div>
@@ -382,6 +383,7 @@
           <div style="display:flex;flex-wrap:wrap;gap:12px;">
             <a href="#play" class="btn-volt btn-lg" onclick="document.getElementById('boot-wasm-btn')?.click()">▶ OPEN YOUR 3 FREE PACKS IN WASM</a>
             <a href="play/index.html" target="_blank" rel="noopener" class="btn-ghost btn-lg">↗ STANDALONE FULLSCREEN CLIENT</a>
+            <a href="https://github.com/orderandchaos-mkII/jade-monsoon" target="_blank" rel="noopener" class="btn-ghost btn-lg">GITHUB // DESKTOP P2P ↗</a>
           </div>
         </div>
       </div>
@@ -390,7 +392,12 @@
 
   <footer>
     <div><strong>JADE MONSOON</strong> // VESPERA-IV COLLECTIBLE HEX WARDECK STRATEGY</div>
-    <div>GODOT 4.8 · WEBASSEMBLY + WEBGL2 · SINGLE-THREADED GITHUB PAGES BUILD</div>
+    <div style="display:flex;flex-wrap:wrap;gap:18px;align-items:center;">
+      <a href="https://github.com/orderandchaos-mkII/jade-monsoon" target="_blank" rel="noopener" style="color:var(--bone);">GITHUB REPO ↗</a>
+      <a href="https://github.com/orderandchaos-mkII/jade-monsoon/releases" target="_blank" rel="noopener" style="color:var(--bone);">RELEASES ↗</a>
+      <a href="play/index.html" target="_blank" rel="noopener" style="color:var(--volt);">WASM CLIENT ↗</a>
+      <span>GODOT 4.8 · WEBGL2</span>
+    </div>
   </footer>
 
   <script src="app.js?v=3"></script>

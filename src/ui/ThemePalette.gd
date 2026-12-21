@@ -97,23 +97,35 @@ var font_grotesk_reg: Font     # Space Grotesk Regular (editorial flavor & long 
 var font_grotesk_bold: Font    # Space Grotesk Bold (rules directives & emphasis)
 var font_mono: Font            # Geist Mono Medium (+1px Modular micro-telemetry)
 var font_mono_bold: Font       # Geist Mono Bold (+1px tabular tags & badges)
+var _symbol_fallbacks: Array[Font] = []
 
 
 func _ready() -> void:
 	_init_fonts()
 
 
-func _load_font_var(res_path: String, glyph_spacing: int = 0, top_pad: int = 0, bot_pad: int = 0) -> Font:
-	var base: FontFile = null
+func _load_font_file(res_path: String) -> FontFile:
 	if ResourceLoader.exists(res_path):
 		var res = ResourceLoader.load(res_path)
 		if res is FontFile:
-			base = res
-	if base == null and FileAccess.file_exists(res_path):
-		base = FontFile.new()
-		base.load_dynamic_font(ProjectSettings.globalize_path(res_path))
+			return res
+	if FileAccess.file_exists(res_path):
+		var ff := FontFile.new()
+		ff.load_dynamic_font(ProjectSettings.globalize_path(res_path))
+		return ff
+	return null
+
+
+func _load_font_var(res_path: String, glyph_spacing: int = 0, top_pad: int = 0, bot_pad: int = 0) -> Font:
+	var base := _load_font_file(res_path)
 	if base == null:
 		return ThemeDB.fallback_font
+	if not _symbol_fallbacks.is_empty():
+		var fbs: Array[Font] = []
+		for fb in _symbol_fallbacks:
+			if fb != base:
+				fbs.append(fb)
+		base.fallbacks = fbs
 	var fv := FontVariation.new()
 	fv.base_font = base
 	fv.spacing_glyph = glyph_spacing
@@ -123,6 +135,15 @@ func _load_font_var(res_path: String, glyph_spacing: int = 0, top_pad: int = 0, 
 
 
 func _init_fonts() -> void:
+	# 0. Shared WebAssembly-safe Symbol Fallbacks (Geist Mono arrows/bullets + SIL OFL Noto Sans Symbols 2 stars/marks)
+	_symbol_fallbacks.clear()
+	var geist_fb := _load_font_file("res://assets/fonts/GeistMono-Bold.ttf")
+	if geist_fb != null:
+		_symbol_fallbacks.append(geist_fb)
+	var sym_fb := _load_font_file("res://assets/fonts/NotoSansSymbols2-Regular.ttf")
+	if sym_fb != null:
+		_symbol_fallbacks.append(sym_fb)
+
 	# 1. DINish Family (Open-Source DIN 1451 — condensed display backbone)
 	font_poster = _load_font_var("res://assets/fonts/DINishCondensed-Black.otf", -1, -2, -2)
 	font_display = _load_font_var("res://assets/fonts/DINishCondensed-Bold.otf", 1)
