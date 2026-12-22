@@ -1,8 +1,9 @@
 extends Node
 
-## Procedural Noir Monsoon Jazz Ambience & Polyphonic Tactical Audio Engine.
-## Synthesizes monsoon rain + smoky Dm9 upright-bass/Rhodes drone plus an 8-voice polyphonic
-## SFX pool (industrial metallic foley, foil tears, hover tension hums, and rarity stingers).
+## Grimdark Jungle-Platoon Noir Ambience & 8-Voice Polyphonic Hardware Audio Engine.
+## Synthesizes monsoon rain + dark Dm9 bass/Rhodes pad alongside heavy analog military foley:
+## steel crate slams, serrated foil/canvas tears, pressurized airlock hiss, muted dossier slaps,
+## analog radar/Geiger hover drones, dark D-minor low-brass warhorns, and rolling jungle thunder.
 
 var muted: bool = false
 var _ambience_player: AudioStreamPlayer = null
@@ -20,12 +21,12 @@ func _ready() -> void:
 		return
 
 	_ambience_player = AudioStreamPlayer.new()
-	_ambience_player.volume_db = -18.0
+	_ambience_player.volume_db = -17.5
 	add_child(_ambience_player)
 
 	for _i in range(POOL_SIZE):
 		var p := AudioStreamPlayer.new()
-		p.volume_db = -9.0
+		p.volume_db = -8.5
 		add_child(p)
 		_sfx_pool.append(p)
 
@@ -45,7 +46,6 @@ func play_sfx(name_id: String, pitch_scale: float = 1.0, vol_offset_db: float = 
 		return
 	if not _sfx_cache.has(name_id):
 		return
-	# Prefer an idle voice; fall back to round-robin voice stealing
 	var chosen: AudioStreamPlayer = null
 	for p in _sfx_pool:
 		if not p.playing:
@@ -55,35 +55,35 @@ func play_sfx(name_id: String, pitch_scale: float = 1.0, vol_offset_db: float = 
 		chosen = _sfx_pool[_sfx_cursor % _sfx_pool.size()]
 		_sfx_cursor += 1
 	chosen.stream = _sfx_cache[name_id]
-	chosen.pitch_scale = clampf(pitch_scale, 0.5, 2.2)
-	chosen.volume_db = -9.0 + vol_offset_db
+	chosen.pitch_scale = clampf(pitch_scale, 0.55, 1.8)
+	chosen.volume_db = -8.5 + vol_offset_db
 	chosen.play()
 
 
 func _build_sfx_cache() -> void:
-	# Core tactical UI & battlefield cues
-	_sfx_cache["click"] = _synth_tone(640.0, 0.045, "square", 0.24)
-	_sfx_cache["deploy"] = _synth_chord([220.0, 277.18, 329.63], 0.18, 0.35)
-	_sfx_cache["move"] = _synth_tone(180.0, 0.09, "triangle", 0.30)
-	_sfx_cache["combat"] = _synth_noise_burst(0.22, 0.45)
-	_sfx_cache["pack"] = _synth_chord([293.66, 349.23, 440.0, 523.25], 0.42, 0.35)
-	_sfx_cache["error"] = _synth_tone(130.0, 0.14, "saw", 0.30)
-	_sfx_cache["alert"] = _synth_chord([329.63, 415.30, 493.88], 0.24, 0.32)
+	# Core tactical UI & battlefield cues (gritty muted analog hardware)
+	_sfx_cache["click"] = _synth_mechanical_click(210.0, 0.038, 0.30)
+	_sfx_cache["deploy"] = _synth_low_brass_hit([110.0, 146.83, 174.61], 0.24, 0.36)
+	_sfx_cache["move"] = _synth_tone(135.0, 0.09, "triangle", 0.30)
+	_sfx_cache["combat"] = _synth_noise_burst(0.24, 0.48)
+	_sfx_cache["pack"] = _synth_pack_rip_burst()
+	_sfx_cache["error"] = _synth_tone(98.0, 0.16, "saw", 0.30)
+	_sfx_cache["alert"] = _synth_radio_squelch(260.0, 185.0, 0.16, 0.30)
 
-	# Studio Pack Unboxing Foley & Rarity Stingers
-	_sfx_cache["pack_thud"] = _synth_heavy_thud()
-	_sfx_cache["pack_slice_tick"] = _synth_foil_slice_tick()
+	# Grimdark Field-Requisition Unboxing Foley & Low-Brass Stingers (ZERO bright plings!)
+	_sfx_cache["pack_thud"] = _synth_heavy_crate_slam()
+	_sfx_cache["pack_slice_tick"] = _synth_serrated_foil_rip()
 	_sfx_cache["pack_rip_burst"] = _synth_pack_rip_burst()
-	_sfx_cache["card_deal"] = _synth_card_deal()
-	_sfx_cache["hover_uncommon"] = _synth_hover_hum([293.66, 440.0], 0.20, 0.16)
-	_sfx_cache["hover_rare"] = _synth_hover_hum([146.83, 220.0, 329.63], 0.30, 0.22)
-	_sfx_cache["hover_epic"] = _synth_hover_hum([73.42, 146.83, 220.0, 329.63, 440.0], 0.38, 0.28)
-	_sfx_cache["flip_common"] = _synth_card_snap(420.0, 0.11, 0.28)
-	_sfx_cache["flip_uncommon"] = _synth_chime_reveal([587.33, 880.0], 0.24, 0.28)
-	_sfx_cache["flip_rare"] = _synth_rare_stinger()
-	_sfx_cache["flip_epic"] = _synth_epic_stinger()
-	_sfx_cache["foil_crack"] = _synth_foil_overload_crack()
-	_sfx_cache["scrap_tick"] = _synth_tone(1180.0, 0.04, "triangle", 0.22)
+	_sfx_cache["card_deal"] = _synth_dossier_slap()
+	_sfx_cache["hover_uncommon"] = _synth_geiger_scan(1, 0.16, 0.20)
+	_sfx_cache["hover_rare"] = _synth_radar_drone([73.42, 110.0], 0.32, 0.24)
+	_sfx_cache["hover_epic"] = _synth_radar_drone([48.99, 73.42, 103.83], 0.42, 0.32)
+	_sfx_cache["flip_common"] = _synth_dossier_flip()
+	_sfx_cache["flip_uncommon"] = _synth_radio_confirm()
+	_sfx_cache["flip_rare"] = _synth_rare_horn_lock()
+	_sfx_cache["flip_epic"] = _synth_grimdark_warhorn_thunder()
+	_sfx_cache["foil_crack"] = _synth_breaker_arc_crack()
+	_sfx_cache["scrap_tick"] = _synth_mechanical_click(185.0, 0.032, 0.28)
 
 
 func _start_noir_ambience() -> void:
@@ -100,16 +100,16 @@ func _start_noir_ambience() -> void:
 	for i in range(samples):
 		var t := float(i) / float(rate)
 		var white := rng.randf_range(-1.0, 1.0)
-		lp = lp * 0.86 + white * 0.14
-		var rain := lp * 0.18
+		lp = lp * 0.88 + white * 0.12
+		var rain := lp * 0.20
 
 		var bass_env := 0.5 + 0.5 * sin(TAU * t * 0.5)
 		var bass := sin(TAU * 73.42 * t) * 0.22 * bass_env
 		var pad_env := 0.55 + 0.45 * sin(TAU * t * 0.25)
 		var pad := (
-			sin(TAU * 174.61 * t) * 0.08 +
-			sin(TAU * 261.63 * t) * 0.06 +
-			sin(TAU * 329.63 * t) * 0.05
+			sin(TAU * 174.61 * t) * 0.07 +
+			sin(TAU * 220.0 * t) * 0.06 +
+			sin(TAU * 261.63 * t) * 0.04
 		) * pad_env
 
 		var s := clampf(rain + bass + pad, -0.95, 0.95)
@@ -117,8 +117,7 @@ func _start_noir_ambience() -> void:
 		data[i * 2] = iv & 0xFF
 		data[i * 2 + 1] = (iv >> 8) & 0xFF
 
-	var wav := _wrap_wav(data, rate, true, samples)
-	_ambience_player.stream = wav
+	_ambience_player.stream = _wrap_wav(data, rate, true, samples)
 	_ambience_player.play()
 
 
@@ -140,6 +139,7 @@ func _synth_tone(freq: float, duration: float, wave: String, gain: float) -> Aud
 	var samples := int(rate * duration)
 	var data := PackedByteArray()
 	data.resize(samples * 2)
+	var lp := 0.0
 	for i in range(samples):
 		var t := float(i) / float(rate)
 		var env := exp(-t * 14.0 / maxf(duration, 0.05))
@@ -154,25 +154,28 @@ func _synth_tone(freq: float, duration: float, wave: String, gain: float) -> Aud
 				v = 4.0 * absf(ph - 0.5) - 1.0
 			_:
 				v = sin(TAU * freq * t)
-		var iv := int(clampf(v * env * gain, -0.95, 0.95) * 32767.0)
+		lp = lp * 0.65 + v * 0.35
+		var iv := int(clampf(lp * env * gain, -0.95, 0.95) * 32767.0)
 		data[i * 2] = iv & 0xFF
 		data[i * 2 + 1] = (iv >> 8) & 0xFF
 	return _wrap_wav(data, rate)
 
 
-func _synth_chord(freqs: Array, duration: float, gain: float) -> AudioStreamWAV:
+func _synth_mechanical_click(body_freq: float, duration: float, gain: float) -> AudioStreamWAV:
+	# Dry tactical steel relay / bolt-switch click (zero treble ring!)
 	var rate := 22050
 	var samples := int(rate * duration)
 	var data := PackedByteArray()
 	data.resize(samples * 2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(body_freq * 13.0)
+	var lp := 0.0
 	for i in range(samples):
 		var t := float(i) / float(rate)
-		var env := exp(-t * 6.0 / maxf(duration, 0.1))
-		var sum := 0.0
-		for f in freqs:
-			sum += sin(TAU * float(f) * t)
-		var v := (sum / float(maxi(1, freqs.size()))) * env * gain
-		var iv := int(clampf(v, -0.95, 0.95) * 32767.0)
+		lp = lp * 0.55 + rng.randf_range(-1.0, 1.0) * 0.45
+		var tick := lp * exp(-t * 130.0) * 0.55
+		var body := sin(TAU * body_freq * t) * exp(-t * 75.0) * 0.45
+		var iv := int(clampf((tick + body) * gain, -0.95, 0.95) * 32767.0)
 		data[i * 2] = iv & 0xFF
 		data[i * 2 + 1] = (iv >> 8) & 0xFF
 	return _wrap_wav(data, rate)
@@ -188,59 +191,68 @@ func _synth_noise_burst(duration: float, gain: float) -> AudioStreamWAV:
 	var lp := 0.0
 	for i in range(samples):
 		var t := float(i) / float(rate)
-		var env := exp(-t * 10.0 / maxf(duration, 0.1))
-		lp = lp * 0.72 + rng.randf_range(-1.0, 1.0) * 0.28
-		var thump := sin(TAU * (120.0 - 70.0 * (t / duration)) * t) * 0.6
-		var v := (lp * 0.7 + thump) * env * gain
-		var iv := int(clampf(v, -0.95, 0.95) * 32767.0)
+		var env := exp(-t * 9.5 / maxf(duration, 0.1))
+		lp = lp * 0.78 + rng.randf_range(-1.0, 1.0) * 0.22
+		var thump := sin(TAU * (98.0 - 58.0 * (t / duration)) * t) * 0.65
+		var iv := int(clampf((lp * 0.68 + thump) * env * gain, -0.95, 0.95) * 32767.0)
 		data[i * 2] = iv & 0xFF
 		data[i * 2 + 1] = (iv >> 8) & 0xFF
 	return _wrap_wav(data, rate)
 
 
-func _synth_heavy_thud() -> AudioStreamWAV:
-	# Weighty metallic canister landing on tactical table
+func _synth_heavy_crate_slam() -> AudioStreamWAV:
+	# 15-lb steel-foil ordnance pouch slamming onto wet steel field deck
 	var rate := 22050
-	var duration := 0.28
+	var duration := 0.36
 	var samples := int(rate * duration)
 	var data := PackedByteArray()
 	data.resize(samples * 2)
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 1101
+	rng.seed = 1109
 	var lp := 0.0
+	var lp2 := 0.0
 	for i in range(samples):
 		var t := float(i) / float(rate)
-		var sub_f := 105.0 * exp(-t * 9.0) + 36.0
-		var sub := sin(TAU * sub_f * t) * exp(-t * 11.0) * 0.72
-		var clunk := sin(TAU * 310.0 * t) * exp(-t * 34.0) * 0.26
-		lp = lp * 0.65 + rng.randf_range(-1.0, 1.0) * 0.35
-		var impact := lp * exp(-t * 28.0) * 0.28
-		var v := clampf((sub + clunk + impact) * 0.62, -0.95, 0.95)
+		var sub_f := 72.0 * exp(-t * 10.0) + 27.0
+		var sub := sin(TAU * sub_f * t) * exp(-t * 8.5) * 0.78
+		# Dull steel table resonance (low clang + secondary rattle at t=0.055s)
+		var clang := (sin(TAU * 168.0 * t) * 0.22 + sin(TAU * 241.0 * t) * 0.12) * exp(-t * 24.0)
+		var w := rng.randf_range(-1.0, 1.0)
+		lp = lp * 0.74 + w * 0.26
+		lp2 = lp2 * 0.90 + lp * 0.10
+		var mud_thud := lp2 * exp(-t * 16.0) * 0.55
+		var rattle := 0.0
+		if t > 0.055:
+			var rt := t - 0.055
+			rattle = (lp * 0.20 + sin(TAU * 192.0 * rt) * 0.14) * exp(-rt * 42.0)
+		var v := clampf(tanh((sub + clang + mud_thud + rattle) * 1.15) * 0.68, -0.95, 0.95)
 		var iv := int(v * 32767.0)
 		data[i * 2] = iv & 0xFF
 		data[i * 2 + 1] = (iv >> 8) & 0xFF
 	return _wrap_wav(data, rate)
 
 
-func _synth_foil_slice_tick() -> AudioStreamWAV:
-	# Crisp metallic foil-wrapper tear friction micro-burst (triggered while dragging!)
+func _synth_serrated_foil_rip() -> AudioStreamWAV:
+	# Coarse heavy aluminum-canvas tear + dull mechanical ratchet teeth (mid-low grit!)
 	var rate := 22050
-	var duration := 0.068
+	var duration := 0.072
 	var samples := int(rate * duration)
 	var data := PackedByteArray()
 	data.resize(samples * 2)
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 2026
+	rng.seed = 2029
+	var lp := 0.0
 	var prev := 0.0
 	for i in range(samples):
 		var t := float(i) / float(rate)
-		var env := sin(PI * clampf(t / duration, 0.0, 1.0)) * exp(-t * 12.0)
+		var env := sin(PI * clampf(t / duration, 0.0, 1.0)) * exp(-t * 10.0)
 		var w := rng.randf_range(-1.0, 1.0)
-		# High-pass metallic crinkle + zipper resonance
-		var hp := w - prev * 0.82
-		prev = w
-		var zing := sin(TAU * (1850.0 + t * 5500.0) * t) * 0.22
-		var v := clampf((hp * 0.55 + zing) * env * 0.45, -0.95, 0.95)
+		# Band-pass grit (rejects piercing high-end whistle, keeps husky canvas/metal rip!)
+		lp = lp * 0.62 + w * 0.38
+		var bp := lp - prev * 0.52
+		prev = lp
+		var tooth := sin(TAU * 340.0 * t) * exp(-t * 55.0) * 0.24
+		var v := clampf((bp * 0.78 + tooth) * env * 0.52, -0.95, 0.95)
 		var iv := int(v * 32767.0)
 		data[i * 2] = iv & 0xFF
 		data[i * 2 + 1] = (iv >> 8) & 0xFF
@@ -248,207 +260,300 @@ func _synth_foil_slice_tick() -> AudioStreamWAV:
 
 
 func _synth_pack_rip_burst() -> AudioStreamWAV:
-	# Final metallic shear + pneumatic decompression hiss + resonant warm chord swell
+	# Heavy steel latch breaking + pressurized canister steam hiss + deep dark D1/D2 sub-horn
 	var rate := 22050
-	var duration := 0.62
+	var duration := 0.74
 	var samples := int(rate * duration)
 	var data := PackedByteArray()
 	data.resize(samples * 2)
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 3307
-	var prev := 0.0
+	rng.seed = 3313
 	var lp := 0.0
+	var lp_steam := 0.0
 	for i in range(samples):
 		var t := float(i) / float(rate)
 		var w := rng.randf_range(-1.0, 1.0)
-		var hp := w - prev * 0.78
-		prev = w
-		lp = lp * 0.78 + w * 0.22
-		var rip := hp * exp(-t * 14.0) * 0.42
-		var hiss := lp * exp(-t * 5.2) * 0.22
-		var sub := sin(TAU * (92.0 - 44.0 * minf(1.0, t * 3.0)) * t) * exp(-t * 7.5) * 0.52
-		var swell_env := minf(1.0, t * 14.0) * exp(-t * 3.8)
-		var chord := (
-			sin(TAU * 293.66 * t) * 0.24 +
-			sin(TAU * 440.0 * t) * 0.20 +
-			sin(TAU * 523.25 * t) * 0.18 +
-			sin(TAU * 659.25 * t) * 0.14
-		) * swell_env * 0.44
-		var v := clampf((rip + hiss + sub + chord) * 0.65, -0.95, 0.95)
+		lp = lp * 0.68 + w * 0.32
+		lp_steam = lp_steam * 0.84 + w * 0.16
+		# Hard metallic clasp shear at t=0
+		var shear := (lp * 0.55 + sin(TAU * 220.0 * t) * 0.28) * exp(-t * 28.0)
+		# Pressurized steam venting out of torn waterproof pouch
+		var steam := lp_steam * minf(1.0, t * 25.0) * exp(-t * 4.2) * 0.42
+		# Deep ominous sub drop + low D-minor brass Fifth
+		var sub := sin(TAU * (68.0 * exp(-t * 5.0) + 36.71) * t) * exp(-t * 4.5) * 0.58
+		var horn_env := minf(1.0, t * 10.0) * exp(-t * 3.0)
+		var horn := tanh((sin(TAU * 73.42 * t) + 0.6 * sin(TAU * 110.0 * t) + 0.3 * sin(TAU * 146.83 * t)) * 1.4) * horn_env * 0.28
+		var v := clampf((shear + steam + sub + horn) * 0.66, -0.95, 0.95)
 		var iv := int(v * 32767.0)
 		data[i * 2] = iv & 0xFF
 		data[i * 2 + 1] = (iv >> 8) & 0xFF
 	return _wrap_wav(data, rate)
 
 
-func _synth_card_deal() -> AudioStreamWAV:
-	# Smooth pneumatic card swoosh ending with a crisp cardstock placement tap
+func _synth_dossier_slap() -> AudioStreamWAV:
+	# Thick waxed cardstock dossier slapping flat onto wet steel map table
 	var rate := 22050
-	var duration := 0.14
+	var duration := 0.13
 	var samples := int(rate * duration)
 	var data := PackedByteArray()
 	data.resize(samples * 2)
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 4412
+	rng.seed = 4419
 	var lp := 0.0
 	for i in range(samples):
 		var t := float(i) / float(rate)
 		var u := t / duration
-		lp = lp * 0.62 + rng.randf_range(-1.0, 1.0) * 0.38
-		var whoosh := lp * sin(PI * u) * 0.26
-		var tap := 0.0
-		if u > 0.70:
-			var tu := (u - 0.70) / 0.30
-			tap = sin(TAU * 260.0 * (t - duration * 0.70)) * exp(-tu * 9.0) * 0.34
-		var v := clampf((whoosh + tap) * 0.68, -0.95, 0.95)
+		lp = lp * 0.72 + rng.randf_range(-1.0, 1.0) * 0.28
+		var glide := lp * sin(PI * u) * 0.20
+		var slap := 0.0
+		if u > 0.58:
+			var st := t - duration * 0.58
+			slap = (sin(TAU * 138.0 * st) * 0.46 + lp * 0.38) * exp(-st * 48.0)
+		var v := clampf((glide + slap) * 0.68, -0.95, 0.95)
 		var iv := int(v * 32767.0)
 		data[i * 2] = iv & 0xFF
 		data[i * 2 + 1] = (iv >> 8) & 0xFF
 	return _wrap_wav(data, rate)
 
 
-func _synth_hover_hum(freqs: Array, duration: float, gain: float) -> AudioStreamWAV:
-	# Soft swelling tension hum for hovering high-rarity face-down cards
+func _synth_geiger_scan(clicks: int, duration: float, gain: float) -> AudioStreamWAV:
+	# Short dry analog recon-scanner / Geiger pulse
 	var rate := 22050
 	var samples := int(rate * duration)
 	var data := PackedByteArray()
 	data.resize(samples * 2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5051
+	var lp := 0.0
+	for i in range(samples):
+		var t := float(i) / float(rate)
+		lp = lp * 0.58 + rng.randf_range(-1.0, 1.0) * 0.42
+		var pulse := 0.0
+		for k in range(clicks):
+			var ct := t - float(k) * 0.045
+			if ct >= 0.0:
+				pulse += (lp * 0.55 + sin(TAU * 245.0 * ct) * 0.35) * exp(-ct * 95.0)
+		var iv := int(clampf(pulse * gain, -0.95, 0.95) * 32767.0)
+		data[i * 2] = iv & 0xFF
+		data[i * 2 + 1] = (iv >> 8) & 0xFF
+	return _wrap_wav(data, rate)
+
+
+func _synth_radar_drone(freqs: Array, duration: float, gain: float) -> AudioStreamWAV:
+	# Menacing low analog field-radar lock hum + subtle Geiger crackle
+	var rate := 22050
+	var samples := int(rate * duration)
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5903
+	var lp := 0.0
 	for i in range(samples):
 		var t := float(i) / float(rate)
 		var u := t / duration
-		var env := sin(PI * u) * (0.65 + 0.35 * sin(TAU * 12.0 * t))
+		var env := sin(PI * u) * (0.72 + 0.28 * sin(TAU * 14.0 * t))
 		var sum := 0.0
 		for f in freqs:
-			sum += sin(TAU * float(f) * (1.0 + 0.03 * u) * t)
-		var v := clampf((sum / float(maxi(1, freqs.size()))) * env * gain, -0.95, 0.95)
+			sum += sin(TAU * float(f) * t) + 0.30 * sin(TAU * float(f) * 2.0 * t)
+		lp = lp * 0.72 + rng.randf_range(-1.0, 1.0) * 0.28
+		var static_grit := lp * 0.14 * env
+		var drone := tanh((sum / float(maxi(1, freqs.size()))) * 1.4) * env
+		var v := clampf((drone * 0.78 + static_grit) * gain, -0.95, 0.95)
 		var iv := int(v * 32767.0)
 		data[i * 2] = iv & 0xFF
 		data[i * 2 + 1] = (iv >> 8) & 0xFF
 	return _wrap_wav(data, rate)
 
 
-func _synth_card_snap(freq: float, duration: float, gain: float) -> AudioStreamWAV:
-	# Crisp cardstock flip flick + clean melodic tick
+func _synth_dossier_flip() -> AudioStreamWAV:
+	# Pure dry mechanical dossier flip + muted gunmetal stamp thud (ZERO bright sine ping!)
+	var rate := 22050
+	var duration := 0.11
+	var samples := int(rate * duration)
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 6101
+	var lp := 0.0
+	for i in range(samples):
+		var t := float(i) / float(rate)
+		lp = lp * 0.64 + rng.randf_range(-1.0, 1.0) * 0.36
+		var flick := lp * exp(-t * 58.0) * 0.55
+		var thud := sin(TAU * (165.0 * exp(-t * 14.0) + 78.0) * t) * exp(-t * 36.0) * 0.52
+		var v := clampf((flick + thud) * 0.55, -0.95, 0.95)
+		var iv := int(v * 32767.0)
+		data[i * 2] = iv & 0xFF
+		data[i * 2 + 1] = (iv >> 8) & 0xFF
+	return _wrap_wav(data, rate)
+
+
+func _synth_radio_squelch(f0: float, f1: float, duration: float, gain: float) -> AudioStreamWAV:
 	var rate := 22050
 	var samples := int(rate * duration)
 	var data := PackedByteArray()
 	data.resize(samples * 2)
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 5150
-	var prev := 0.0
+	rng.seed = 6421
+	var lp := 0.0
 	for i in range(samples):
 		var t := float(i) / float(rate)
+		var u := t / duration
+		lp = lp * 0.70 + rng.randf_range(-1.0, 1.0) * 0.30
+		var f := lerpf(f0, f1, u)
+		var env := minf(1.0, u * 18.0) * exp(-t * 12.0)
+		var v := clampf((sin(TAU * f * t) * 0.52 + lp * 0.36) * env * gain, -0.95, 0.95)
+		var iv := int(v * 32767.0)
+		data[i * 2] = iv & 0xFF
+		data[i * 2 + 1] = (iv >> 8) & 0xFF
+	return _wrap_wav(data, rate)
+
+
+func _synth_radio_confirm() -> AudioStreamWAV:
+	# Heavy dossier slap + muted descending tactical field-radio confirm chirp
+	var rate := 22050
+	var duration := 0.19
+	var samples := int(rate * duration)
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 6883
+	var lp := 0.0
+	for i in range(samples):
+		var t := float(i) / float(rate)
+		lp = lp * 0.66 + rng.randf_range(-1.0, 1.0) * 0.34
+		var slap := (lp * 0.45 + sin(TAU * 145.0 * t) * 0.42) * exp(-t * 42.0)
+		var chirp := 0.0
+		if t > 0.025:
+			var ct := t - 0.025
+			var f := lerpf(295.0, 220.0, minf(1.0, ct * 9.0))
+			chirp = (sin(TAU * f * ct) * 0.36 + lp * 0.14) * exp(-ct * 18.0)
+		var v := clampf((slap + chirp) * 0.56, -0.95, 0.95)
+		var iv := int(v * 32767.0)
+		data[i * 2] = iv & 0xFF
+		data[i * 2 + 1] = (iv >> 8) & 0xFF
+	return _wrap_wav(data, rate)
+
+
+func _synth_low_brass_hit(freqs: Array, duration: float, gain: float) -> AudioStreamWAV:
+	var rate := 22050
+	var samples := int(rate * duration)
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+	var lp := 0.0
+	for i in range(samples):
+		var t := float(i) / float(rate)
+		var env := minf(1.0, t * 28.0) * exp(-t * 6.5 / maxf(duration, 0.15))
+		var sum := 0.0
+		for f in freqs:
+			sum += sin(TAU * float(f) * t) + 0.35 * sin(TAU * float(f) * 2.0 * t)
+		var raw := tanh((sum / float(maxi(1, freqs.size()))) * 1.55)
+		lp = lp * 0.72 + raw * 0.28
+		var iv := int(clampf(lp * env * gain, -0.95, 0.95) * 32767.0)
+		data[i * 2] = iv & 0xFF
+		data[i * 2 + 1] = (iv >> 8) & 0xFF
+	return _wrap_wav(data, rate)
+
+
+func _synth_rare_horn_lock() -> AudioStreamWAV:
+	# Heavy breech-lock bolt clack + dark muted D-minor low-brass fifth (warm, heavy, ZERO sparkle!)
+	var rate := 22050
+	var duration := 0.76
+	var samples := int(rate * duration)
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7103
+	var freqs := [73.42, 110.0, 146.83, 174.61] # D2, A2, D3, F3 (dark D-minor)
+	var lp_n := 0.0
+	var lp_b := 0.0
+	for i in range(samples):
+		var t := float(i) / float(rate)
+		lp_n = lp_n * 0.65 + rng.randf_range(-1.0, 1.0) * 0.35
+		# Heavy metallic bolt-action clack
+		var bolt := (lp_n * 0.42 + sin(TAU * 195.0 * t) * 0.35) * exp(-t * 48.0)
+		# Sub weight
+		var sub := sin(TAU * (82.0 * exp(-t * 9.0) + 55.0) * t) * exp(-t * 7.5) * 0.44
+		# Dark muted brass swell (low-passed warm grit)
+		var env := minf(1.0, t * 18.0) * exp(-t * 3.4)
+		var sum := 0.0
+		for f in freqs:
+			sum += sin(TAU * float(f) * t) + 0.38 * sin(TAU * float(f) * 2.0 * t) * exp(-t * 2.8)
+		var br := tanh((sum / float(freqs.size())) * 1.75)
+		lp_b = lp_b * 0.78 + br * 0.22
+		var v := clampf((bolt + sub + lp_b * env * 0.52) * 0.68, -0.95, 0.95)
+		var iv := int(v * 32767.0)
+		data[i * 2] = iv & 0xFF
+		data[i * 2 + 1] = (iv >> 8) & 0xFF
+	return _wrap_wav(data, rate)
+
+
+func _synth_grimdark_warhorn_thunder() -> AudioStreamWAV:
+	# GRIMDARK MONSOON WARHORN + DISTANT JUNGLE THUNDERCLAP + HEAVY BULKHEAD SLAM!
+	# Zero high fairy bells, zero major-key plings — pure dark military dread & awe.
+	var rate := 22050
+	var duration := 1.45
+	var samples := int(rate * duration)
+	var data := PackedByteArray()
+	data.resize(samples * 2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 8089
+	# Dark D-Phrygian / minor industrial warhorn stack: D1, D2, A2, Eb3/F3 subtle dissonance
+	var horn_f := [36.71, 73.42, 110.0, 146.83, 174.61, 220.0]
+	var lp_th1 := 0.0
+	var lp_th2 := 0.0
+	var lp_br := 0.0
+	for i in range(samples):
+		var t := float(i) / float(rate)
+		# 1. Massive hydraulic bulkhead drop (sub-bass chest hit)
+		var sub_f := 96.0 * exp(-t * 7.5) + 36.71
+		var sub := sin(TAU * sub_f * t) * exp(-t * 3.8) * 0.62
+
+		# 2. Rolling low-passed monsoon thunder crack & rumble
 		var w := rng.randf_range(-1.0, 1.0)
-		var snap := (w - prev * 0.7) * exp(-t * 65.0) * 0.45
-		prev = w
-		var ping := sin(TAU * freq * t) * exp(-t * 22.0) * 0.55
-		var v := clampf((snap + ping) * gain, -0.95, 0.95)
+		lp_th1 = lp_th1 * 0.86 + w * 0.14
+		lp_th2 = lp_th2 * 0.94 + lp_th1 * 0.06
+		var crack := lp_th1 * exp(-t * 14.0) * 0.45
+		var rumble_mod := 0.68 + 0.32 * sin(TAU * 4.2 * t + 0.8)
+		var thunder := lp_th2 * minf(1.0, t * 22.0) * exp(-t * 1.85) * rumble_mod * 0.85
+
+		# 3. Dark overdriven brass foghorn / platoon warhorn (strictly low-passed warm register!)
+		var h_env := minf(1.0, t * 8.5) * exp(-t * 1.75)
+		var h_sum := 0.0
+		for j in range(horn_f.size()):
+			var f := float(horn_f[j])
+			var detune := 1.0 + (0.004 if j % 2 == 0 else -0.003)
+			h_sum += sin(TAU * f * detune * t) + 0.45 * sin(TAU * f * 2.0 * detune * t) * exp(-t * 1.4) + 0.18 * sin(TAU * f * 3.0 * t) * exp(-t * 2.5)
+		var br_raw := tanh((h_sum / float(horn_f.size())) * 2.05)
+		lp_br = lp_br * 0.80 + br_raw * 0.20
+
+		var v := clampf(tanh((sub + crack + thunder + lp_br * h_env * 0.62) * 1.08) * 0.74, -0.95, 0.95)
 		var iv := int(v * 32767.0)
 		data[i * 2] = iv & 0xFF
 		data[i * 2 + 1] = (iv >> 8) & 0xFF
 	return _wrap_wav(data, rate)
 
 
-func _synth_chime_reveal(freqs: Array, duration: float, gain: float) -> AudioStreamWAV:
+func _synth_breaker_arc_crack() -> AudioStreamWAV:
+	# Harsh industrial circuit-breaker slam + sputtering tungsten arc + sub punch (Foil Overload!)
 	var rate := 22050
-	var samples := int(rate * duration)
-	var data := PackedByteArray()
-	data.resize(samples * 2)
-	for i in range(samples):
-		var t := float(i) / float(rate)
-		var env := minf(1.0, t * 90.0) * exp(-t * 9.5)
-		var sum := 0.0
-		for idx in range(freqs.size()):
-			var f := float(freqs[idx])
-			sum += (sin(TAU * f * t) + 0.25 * sin(TAU * f * 2.0 * t)) * (1.0 if t >= float(idx) * 0.035 else 0.0)
-		var v := clampf((sum / float(maxi(1, freqs.size()))) * env * gain, -0.95, 0.95)
-		var iv := int(v * 32767.0)
-		data[i * 2] = iv & 0xFF
-		data[i * 2 + 1] = (iv >> 8) & 0xFF
-	return _wrap_wav(data, rate)
-
-
-func _synth_rare_stinger() -> AudioStreamWAV:
-	# Smoky warm noir minor-9th Rhodes/brass pulse + bass thump
-	var rate := 22050
-	var duration := 0.68
-	var samples := int(rate * duration)
-	var data := PackedByteArray()
-	data.resize(samples * 2)
-	var freqs := [146.83, 220.0, 261.63, 329.63, 440.0, 659.25] # Dm9
-	for i in range(samples):
-		var t := float(i) / float(rate)
-		var sub := sin(TAU * (85.0 * exp(-t * 8.0) + 55.0) * t) * exp(-t * 9.0) * 0.42
-		var env := minf(1.0, t * 40.0) * exp(-t * 4.0)
-		var sum := 0.0
-		for j in range(freqs.size()):
-			var f := float(freqs[j])
-			var onset := float(j) * 0.022
-			if t >= onset:
-				var lt := t - onset
-				sum += (sin(TAU * f * lt) + 0.22 * sin(TAU * f * 2.0 * lt) * exp(-lt * 8.0))
-		var v := clampf((sub + (sum / float(freqs.size())) * env * 0.52) * 0.65, -0.95, 0.95)
-		var iv := int(v * 32767.0)
-		data[i * 2] = iv & 0xFF
-		data[i * 2 + 1] = (iv >> 8) & 0xFF
-	return _wrap_wav(data, rate)
-
-
-func _synth_epic_stinger() -> AudioStreamWAV:
-	# Monumental Sunpillar Reveal: deep sub-bass drop + ascending metallic shimmer bells + brassy chord swell
-	var rate := 22050
-	var duration := 1.18
-	var samples := int(rate * duration)
-	var data := PackedByteArray()
-	data.resize(samples * 2)
-	var chord_f := [73.42, 146.83, 220.0, 293.66, 369.99, 440.0, 659.25] # Lush Dmaj9 triumph
-	var bell_f := [880.0, 1174.66, 1318.51, 1760.0]
-	for i in range(samples):
-		var t := float(i) / float(rate)
-		# Heavy cinematic sub-bass drop
-		var sub_f := 110.0 * exp(-t * 6.5) + 48.0
-		var sub := sin(TAU * sub_f * t) * exp(-t * 4.8) * 0.55
-		# Warm brassy chord body (soft-clipped harmonics)
-		var c_env := minf(1.0, t * 18.0) * exp(-t * 2.3)
-		var c_sum := 0.0
-		for f in chord_f:
-			c_sum += sin(TAU * float(f) * t) + 0.28 * sin(TAU * float(f) * 2.0 * t) * exp(-t * 3.0)
-		var brass := tanh((c_sum / float(chord_f.size())) * 1.6) * c_env * 0.45
-		# Shimmering Sunpillar crystalline chime cascade
-		var b_sum := 0.0
-		for j in range(bell_f.size()):
-			var onset := 0.04 + float(j) * 0.055
-			if t >= onset:
-				var lt := t - onset
-				var bf := float(bell_f[j])
-				b_sum += (sin(TAU * bf * lt) + 0.35 * sin(TAU * bf * 2.756 * lt)) * exp(-lt * 6.5)
-		var v := clampf((sub + brass + b_sum * 0.16) * 0.72, -0.95, 0.95)
-		var iv := int(v * 32767.0)
-		data[i * 2] = iv & 0xFF
-		data[i * 2 + 1] = (iv >> 8) & 0xFF
-	return _wrap_wav(data, rate)
-
-
-func _synth_foil_overload_crack() -> AudioStreamWAV:
-	# High-voltage crystalline crack + upward plasma pitch surge for mid-flip Foil Overload proc!
-	var rate := 22050
-	var duration := 0.42
+	var duration := 0.44
 	var samples := int(rate * duration)
 	var data := PackedByteArray()
 	data.resize(samples * 2)
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 7777
-	var prev := 0.0
+	rng.seed = 7781
+	var lp := 0.0
 	for i in range(samples):
 		var t := float(i) / float(rate)
 		var u := t / duration
 		var w := rng.randf_range(-1.0, 1.0)
-		var crack := (w - prev * 0.85) * exp(-t * 32.0) * 0.65
-		prev = w
-		var sweep_f := 240.0 + 1600.0 * (u * u)
-		var surge := sin(TAU * sweep_f * t) * sin(PI * u) * 0.38
-		var ring := sin(TAU * 2349.3 * t) * exp(-t * 11.0) * 0.25
-		var v := clampf((crack + surge + ring) * 0.66, -0.95, 0.95)
+		lp = lp * 0.58 + w * 0.42
+		# Heavy breaker snap at t=0 + 60Hz/180Hz sputtering electric arc
+		var slam := (sin(TAU * 155.0 * t) * 0.48 + lp * 0.55) * exp(-t * 36.0)
+		var stutter := 1.0 if sin(TAU * 42.0 * t) > -0.2 else 0.15
+		var arc := tanh((sin(TAU * 120.0 * t) + 0.5 * sin(TAU * 360.0 * t) + lp * 0.9) * 1.8) * stutter * sin(PI * u) * 0.34
+		var drop := sin(TAU * (92.0 - 48.0 * u) * t) * exp(-t * 7.0) * 0.42
+		var v := clampf((slam + arc + drop) * 0.68, -0.95, 0.95)
 		var iv := int(v * 32767.0)
 		data[i * 2] = iv & 0xFF
 		data[i * 2 + 1] = (iv >> 8) & 0xFF

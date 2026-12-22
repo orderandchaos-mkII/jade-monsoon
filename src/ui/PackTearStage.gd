@@ -1,21 +1,23 @@
 class_name PackTearStage
 extends Control
 
-## Tactile Interactive Foil Booster Pack Stage.
-## Features a heavyweight 3D-tilting booster pouch split cleanly across a perforated top foil seal:
-##   - Drag cursor across the tear line to physically slice & peel the crimped top strip off 1:1
-##     with live metallic sparks, speed-matched foil-rip SFX, and rare/foil anomaly seam bleed!
-##   - Click the pack body (or press SPACE) for an instant crisp auto-slice.
+## Grimdark Field-Requisition Foil Booster Pack Stage.
+## Heavy waterproof military-foil pouch slammed onto a wet steel drop deck:
+##   - Zero floaty bobbing; dead-weight ballistic drop slam with mud/rain impact feedback!
+##   - Drag across the stenciled military ordnance tear strip to physically shear the crimped
+##     top foil off 1:1 with gritty mechanical jitter, hot tungsten welding sparks & dark steam!
+##   - Click pack or press SPACE for a sharp hydraulic auto-slice.
 
 signal tear_completed()
+signal pack_slammed()
 signal tear_progress_changed(progress: float, cut_global_pos: Vector2)
 
 const PACK_W := 214.0
 const PACK_H := 366.0
 const TEAR_RATIO := 0.142  # Slices cleanly right below the metallic crimped foil top seal!
 
-var accent_color: Color = ThemePalette.SIGNAL_AMBER
-var anomaly_color: Color = ThemePalette.SIGNAL_VOLT
+var accent_color: Color = Color("#C98C28")
+var anomaly_color: Color = Color("#D9383A")
 var has_high_anomaly: bool = false
 var is_prismatic_anomaly: bool = false
 var interactive: bool = true
@@ -34,18 +36,19 @@ var _pointer_norm: Vector2 = Vector2(0.5, 0.5)
 var _cur_tilt: Vector2 = Vector2.ZERO
 var _drop_offset_y: float = 0.0
 
-# Detached top foil strip physics after rip
+# Detached top crimped strip ballistic kick after shear
 var _strip_vel: Vector2 = Vector2.ZERO
 var _strip_pos: Vector2 = Vector2.ZERO
 var _strip_rot: float = 0.0
 var _strip_rot_vel: float = 0.0
 var _strip_alpha: float = 1.0
 
-# Body exit tween offset
+# Body drop-away exit
 var _body_offset_y: float = 0.0
 var _body_alpha: float = 1.0
 
 var _sparks: Array[Dictionary] = []
+var _smoke: Array[Dictionary] = []
 var _body_clip: Control = null
 var _body_tex_rect: TextureRect = null
 var _body_mat: ShaderMaterial = null
@@ -71,7 +74,8 @@ func setup_pack(tex: Texture2D, accent: Color, pack_rarity_tier: int, is_prismat
 	accent_color = accent
 	has_high_anomaly = pack_rarity_tier >= 2
 	is_prismatic_anomaly = is_prismatic or pack_rarity_tier >= 3
-	anomaly_color = Color("#FF79F2") if is_prismatic_anomaly else (ThemePalette.SIGNAL_AMBER if pack_rarity_tier >= 2 else ThemePalette.SIGNAL_VOLT)
+	# Grimdark military flare palette: signal crimson for apex/foil heat, molten amber for rare, olive-amber standard
+	anomaly_color = Color("#D9383A") if is_prismatic_anomaly else (Color("#E09628") if pack_rarity_tier >= 2 else Color("#B89535"))
 	reset_state(true)
 
 
@@ -81,7 +85,6 @@ func _crop_to_foil_pouch(tex: Texture2D) -> Texture2D:
 	var sz := tex.get_size()
 	if sz.x < 64.0 or sz.y < 64.0:
 		return tex
-	# Tightly frame the metallic crimped foil pouch inside pack_supply / pack_dossier (zero stone backdrop margin!)
 	var at := AtlasTexture.new()
 	at.atlas = tex
 	at.region = Rect2(sz.x * 0.206, sz.y * 0.163, sz.x * 0.588, sz.y * 0.673)
@@ -101,6 +104,7 @@ func reset_state(play_drop_in: bool = true) -> void:
 	_body_offset_y = 0.0
 	_body_alpha = 1.0
 	_sparks.clear()
+	_smoke.clear()
 	interactive = true
 	visible = true
 
@@ -114,16 +118,20 @@ func reset_state(play_drop_in: bool = true) -> void:
 		_strip_mat.set_shader_parameter("accent_color", accent_color)
 
 	if play_drop_in and DisplayServer.get_name() != "headless":
-		_drop_offset_y = -110.0
+		# Dead-weight ballistic gravity drop onto wet steel deck (zero floaty bounce!)
+		_drop_offset_y = -185.0
 		modulate.a = 0.0
-		scale = Vector2(1.08, 1.08)
+		scale = Vector2(1.12, 1.12)
 		pivot_offset = custom_minimum_size * 0.5
 		var tw := create_tween()
 		tw.set_parallel(true)
-		tw.tween_property(self, "_drop_offset_y", 0.0, 0.30).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		tw.tween_property(self, "modulate:a", 1.0, 0.16)
-		tw.tween_property(self, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		tw.chain().tween_callback(func(): NoirAudio.play_sfx("pack_thud", randf_range(0.96, 1.04)))
+		tw.tween_property(self, "_drop_offset_y", 0.0, 0.20).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_IN)
+		tw.tween_property(self, "modulate:a", 1.0, 0.10)
+		tw.tween_property(self, "scale", Vector2.ONE, 0.20).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_IN)
+		tw.chain().tween_callback(func():
+			NoirAudio.play_sfx("pack_thud", randf_range(0.94, 1.03), 1.0)
+			pack_slammed.emit()
+		)
 	else:
 		_drop_offset_y = 0.0
 		modulate.a = 1.0
@@ -141,8 +149,10 @@ func trigger_auto_slice() -> void:
 		_tear_progress = 1.0
 		_complete_tear()
 		return
+	# Gritty mechanical tear with slight mid-cut resistance snag before snapping through
 	var tw := create_tween()
-	tw.tween_method(_set_auto_slice_progress, _tear_progress, 1.0, 0.36).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_method(_set_auto_slice_progress, _tear_progress, 0.62, 0.19).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_method(_set_auto_slice_progress, 0.62, 1.0, 0.15).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_IN)
 	tw.tween_callback(_complete_tear)
 
 
@@ -157,7 +167,7 @@ func _build_layers() -> void:
 	var pad := Vector2(48.0, 45.0)
 	var tear_px := roundf(PACK_H * TEAR_RATIO)
 
-	# 1. Bottom Pouch Body (y = tear_px .. PACK_H)
+	# 1. Bottom Waterproof Foil Pouch Body
 	_body_clip = Control.new()
 	_body_clip.position = pad + Vector2(0.0, tear_px)
 	_body_clip.size = Vector2(PACK_W, PACK_H - tear_px)
@@ -174,13 +184,13 @@ func _build_layers() -> void:
 	_body_mat = ShaderMaterial.new()
 	_body_mat.shader = holo_shader
 	_body_mat.set_shader_parameter("render_mode_id", 0)
-	_body_mat.set_shader_parameter("holo_style", 2)
-	_body_mat.set_shader_parameter("foil_intensity", 0.85)
+	_body_mat.set_shader_parameter("holo_style", 1) # Subdued oil-slick dark metallic sheen (not candy rainbow!)
+	_body_mat.set_shader_parameter("foil_intensity", 0.50)
 	_body_mat.set_shader_parameter("accent_color", accent_color)
 	_body_tex_rect.material = _body_mat
 	_body_clip.add_child(_body_tex_rect)
 
-	# 2. Removable Top Foil Seal Strip (y = 0 .. tear_px)
+	# 2. Removable Top Crimped Foil Strip
 	_strip_pivot = Control.new()
 	_strip_pivot.position = pad
 	_strip_pivot.size = Vector2(PACK_W, tear_px)
@@ -204,13 +214,13 @@ func _build_layers() -> void:
 	_strip_mat = ShaderMaterial.new()
 	_strip_mat.shader = holo_shader
 	_strip_mat.set_shader_parameter("render_mode_id", 0)
-	_strip_mat.set_shader_parameter("holo_style", 2)
-	_strip_mat.set_shader_parameter("foil_intensity", 0.92)
+	_strip_mat.set_shader_parameter("holo_style", 1)
+	_strip_mat.set_shader_parameter("foil_intensity", 0.56)
 	_strip_mat.set_shader_parameter("accent_color", accent_color)
 	_strip_tex_rect.material = _strip_mat
 	_strip_clip.add_child(_strip_tex_rect)
 
-	# 3. Dynamic Rim Frame, Shadow, Perforated Tear Line, Seam Glow & Sparks Overlay
+	# 3. Stenciled Ordnance Seal, Hot Welding Sparks & Vented Steam Overlay
 	_overlay = Control.new()
 	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -222,33 +232,47 @@ func _process(delta: float) -> void:
 	var dt := minf(delta, 0.033)
 	_time += dt
 
-	# Gentle spring tilt toward pointer (or subtle idle showcase hover)
-	var target_tilt := Vector2(sin(_time * 1.35) * 0.28, cos(_time * 0.95) * 0.16)
+	# Heavy grounded metallic tilt (stays dead-still when unhovered; tilts deliberately under pointer)
+	var target_tilt := Vector2.ZERO
 	if _hovering:
-		target_tilt = Vector2(_pointer_norm.x * 2.0 - 1.0, _pointer_norm.y * 2.0 - 1.0)
-	_cur_tilt = _cur_tilt.lerp(target_tilt, minf(1.0, dt * 11.0))
+		target_tilt = Vector2(_pointer_norm.x * 2.0 - 1.0, _pointer_norm.y * 2.0 - 1.0) * 0.72
+	_cur_tilt = _cur_tilt.lerp(target_tilt, minf(1.0, dt * 9.0))
 
 	if not _tearing and not _torn and _tear_progress > 0.0:
-		# Elastic snap-back if player released slice early (< 72%)
-		_tear_progress = maxf(0.0, _tear_progress - dt * 2.8)
+		_tear_progress = maxf(0.0, _tear_progress - dt * 3.4)
 
 	if _torn:
-		_strip_vel.y += 980.0 * dt
+		_strip_vel.y += 1240.0 * dt
 		_strip_pos += _strip_vel * dt
 		_strip_rot += _strip_rot_vel * dt
-		_strip_alpha = maxf(0.0, _strip_alpha - dt * 2.4)
+		_strip_alpha = maxf(0.0, _strip_alpha - dt * 2.8)
 
-	# Update metallic sparks along tear seam
-	var alive: Array[Dictionary] = []
+	# Update hot tungsten welding sparks (fast ballistic fall)
+	var alive_sp: Array[Dictionary] = []
 	for sp in _sparks:
 		sp["life"] = float(sp["life"]) - dt
 		if float(sp["life"]) > 0.0:
 			var vel: Vector2 = sp["vel"]
-			vel.y += 420.0 * dt
+			vel.y += 640.0 * dt
+			vel.x *= (1.0 - dt * 1.4)
 			sp["vel"] = vel
 			sp["pos"] = Vector2(sp["pos"]) + vel * dt
-			alive.append(sp)
-	_sparks = alive
+			alive_sp.append(sp)
+	_sparks = alive_sp
+
+	# Update dark vented steam / smoke puffs drifting sideways in monsoon wind
+	var alive_sm: Array[Dictionary] = []
+	for sm in _smoke:
+		sm["life"] = float(sm["life"]) - dt
+		if float(sm["life"]) > 0.0:
+			var vel2: Vector2 = sm["vel"]
+			vel2.x += 38.0 * dt
+			vel2.y *= (1.0 - dt * 2.1)
+			sm["vel"] = vel2
+			sm["pos"] = Vector2(sm["pos"]) + vel2 * dt
+			sm["radius"] = float(sm["radius"]) + dt * 32.0
+			alive_sm.append(sm)
+	_smoke = alive_sm
 
 	_sync_visuals()
 
@@ -256,13 +280,13 @@ func _process(delta: float) -> void:
 func _sync_visuals() -> void:
 	var pad := Vector2(48.0, 45.0)
 	var tear_px := roundf(PACK_H * TEAR_RATIO)
-	var float_y := sin(_time * 2.1) * (2.5 if not _torn else 0.0)
 	var jitter := Vector2.ZERO
-	if _tearing and _tear_progress > 0.04 and not _torn:
-		var amp := 1.4 + _tear_progress * 3.0
-		jitter = Vector2(sin(_time * 62.0) * amp, cos(_time * 54.0) * amp * 0.6)
+	if _tearing and _tear_progress > 0.02 and not _torn:
+		# Gritty serrated resistance tremor as the foil tears!
+		var amp := 1.6 + _tear_progress * 3.6
+		jitter = Vector2(sin(_time * 88.0) * amp, cos(_time * 74.0) * amp * 0.75)
 
-	var base_origin := pad + Vector2(0.0, _drop_offset_y + float_y + _body_offset_y) + jitter
+	var base_origin := pad + Vector2(0.0, _drop_offset_y + _body_offset_y) + jitter
 
 	if _body_clip != null:
 		_body_clip.position = base_origin + Vector2(0.0, tear_px)
@@ -273,24 +297,23 @@ func _sync_visuals() -> void:
 			_strip_pivot.rotation = _strip_rot
 			_strip_pivot.modulate.a = _strip_alpha
 		else:
-			# Peel back realistically from the cut side!
-			var peel_angle := -_tear_progress * 0.34 * _drag_dir
-			var peel_lift := Vector2(_tear_progress * 10.0 * _drag_dir, -_tear_progress * 18.0)
+			var peel_angle := -_tear_progress * 0.28 * _drag_dir
+			var peel_lift := Vector2(_tear_progress * 8.0 * _drag_dir, -_tear_progress * 15.0)
 			_strip_pivot.pivot_offset = Vector2(PACK_W if _drag_dir > 0.0 else 0.0, tear_px)
 			_strip_pivot.position = base_origin + peel_lift
 			_strip_pivot.rotation = peel_angle
 			_strip_pivot.modulate.a = _body_alpha
 
 	var ptr := Vector2(0.5 + _cur_tilt.x * 0.42, 0.5 + _cur_tilt.y * 0.42)
-	var boost := 1.0 if (_hovering or _tearing) else 0.42
+	var boost := 0.72 if (_hovering or _tearing) else 0.25
 	if _body_mat != null:
 		_body_mat.set_shader_parameter("tilt", _cur_tilt)
 		_body_mat.set_shader_parameter("pointer", ptr)
 		_body_mat.set_shader_parameter("hover_boost", boost)
 	if _strip_mat != null:
-		_strip_mat.set_shader_parameter("tilt", _cur_tilt + Vector2(_tear_progress * 0.5, -_tear_progress * 0.4))
+		_strip_mat.set_shader_parameter("tilt", _cur_tilt + Vector2(_tear_progress * 0.4, -_tear_progress * 0.35))
 		_strip_mat.set_shader_parameter("pointer", ptr)
-		_strip_mat.set_shader_parameter("hover_boost", boost + _tear_progress * 0.5)
+		_strip_mat.set_shader_parameter("hover_boost", boost + _tear_progress * 0.35)
 
 	if _overlay != null:
 		_overlay.queue_redraw()
@@ -300,85 +323,98 @@ func _draw_overlay() -> void:
 	var c := _overlay
 	var pad := Vector2(48.0, 45.0)
 	var tear_px := roundf(PACK_H * TEAR_RATIO)
-	var float_y := sin(_time * 2.1) * (2.5 if not _torn else 0.0)
-	var origin := pad + Vector2(0.0, _drop_offset_y + float_y + _body_offset_y)
+	var origin := pad + Vector2(0.0, _drop_offset_y + _body_offset_y)
 	var full_rect := Rect2(origin, Vector2(PACK_W, PACK_H))
 	var body_rect := Rect2(origin + Vector2(0.0, tear_px), Vector2(PACK_W, PACK_H - tear_px))
 
-	# 1. Grounded Heavy Contact Shadow + Subtle Feathered Rim Aura Tightly Hugging the Foil Pouch
+	# 1. Heavy Wet-Deck Contact Shadow + Subtle Gunmetal Edge Seam
 	if _body_alpha > 0.02:
-		var sh_r := Rect2(full_rect.position + Vector2(-_cur_tilt.x * 7.0 + 7.0, 14.0), full_rect.size)
-		c.draw_rect(sh_r, Color(0.0, 0.01, 0.02, 0.56 * _body_alpha), true)
-		var pulse := 0.5 + 0.5 * sin(_time * (5.5 if is_prismatic_anomaly else 3.0))
-		var aura_col := anomaly_color if (has_high_anomaly and (_hovering or _tear_progress > 0.05)) else accent_color
-		if is_prismatic_anomaly and (_hovering or _tear_progress > 0.05):
-			aura_col = Color.from_hsv(fmod(_time * 0.45, 1.0), 0.82, 1.0)
-		var glow_a := (0.12 + 0.18 * pulse + _tear_progress * 0.40) * _body_alpha
-		for pad_i in [6.0, 3.0]:
-			var gr := Rect2(body_rect.position - Vector2(pad_i, pad_i), body_rect.size + Vector2(pad_i * 2.0, pad_i * 2.0))
-			c.draw_rect(gr, aura_col * Color(1, 1, 1, glow_a * (0.35 if pad_i > 4.0 else 0.75)), false, 1.8)
+		var sh_r := Rect2(full_rect.position + Vector2(7.0, 12.0), full_rect.size)
+		c.draw_rect(sh_r, Color(0.0, 0.008, 0.012, 0.72 * _body_alpha), true)
+		c.draw_rect(body_rect, Color(0.36, 0.34, 0.28, 0.45 * _body_alpha), false, 1.1)
 
-		# Sleek hairline metallic edge highlight
-		c.draw_rect(body_rect, accent_color * Color(1, 1, 1, 0.72 * _body_alpha), false, 1.5)
-
-	# 2. Perforated Hazard Tear Line & Radiant Seam Light Bleed
+	# 2. Stenciled Military Ordnance Tear Strip & Hot Tungsten Cut Seam
 	if not _torn and _body_alpha > 0.05:
 		var sy := origin.y + tear_px
 		var x0 := origin.x
 		var x1 := origin.x + PACK_W
 		var cut_x := lerpf(x0, x1, _tear_progress) if _drag_dir > 0.0 else lerpf(x1, x0, _tear_progress)
 
-		# Dark perforated seam guide
-		c.draw_line(Vector2(x0 - 6.0, sy), Vector2(x1 + 6.0, sy), Color(0.02, 0.03, 0.04, 0.85), 5.0)
+		# Dark recessed mechanical tear channel + side tear-notches
+		c.draw_line(Vector2(x0 - 4.0, sy), Vector2(x1 + 4.0, sy), Color(0.015, 0.02, 0.024, 0.94), 6.0)
+		# Crisp side V-notches on foil edge
+		c.draw_colored_polygon(PackedVector2Array([Vector2(x0 - 3, sy - 5), Vector2(x0 + 5, sy), Vector2(x0 - 3, sy + 5)]), Color(0.015, 0.02, 0.024, 0.96))
+		c.draw_colored_polygon(PackedVector2Array([Vector2(x1 + 3, sy - 5), Vector2(x1 - 5, sy), Vector2(x1 + 3, sy + 5)]), Color(0.015, 0.02, 0.024, 0.96))
 
-		# Uncut dashed chevron track
-		var dash_col := ThemePalette.SIGNAL_VOLT if _hover_seam else ThemePalette.BONE_WHITE * Color(1, 1, 1, 0.72)
-		var x_cur := x0 + 4.0
-		while x_cur < x1 - 6.0:
-			c.draw_line(Vector2(x_cur, sy), Vector2(minf(x_cur + 9.0, x1 - 4.0), sy), dash_col, 1.6)
-			x_cur += 16.0
+		# Stenciled hazard ochre perforation ticks along uncut foil
+		var tick_col := Color("#E5A22E") if _hover_seam else Color("#9C8B68")
+		var x_cur := x0 + 6.0
+		while x_cur < x1 - 8.0:
+			c.draw_line(Vector2(x_cur, sy), Vector2(minf(x_cur + 7.0, x1 - 6.0), sy), tick_col * Color(1, 1, 1, 0.85), 1.5)
+			x_cur += 13.0
 
-		# Live Glowing Slit along already-sliced portion!
+		# Dark opened foil cavity + hot tungsten/flare ember glow along sliced seam!
 		if _tear_progress > 0.01:
 			var slit_a := minf(cut_x, x0 if _drag_dir > 0.0 else x1)
 			var slit_b := maxf(cut_x, x0 if _drag_dir > 0.0 else x1)
-			var slit_col := Color.from_hsv(fmod(_time * 0.8, 1.0), 0.75, 1.0) if is_prismatic_anomaly else anomaly_color
-			c.draw_line(Vector2(slit_a, sy), Vector2(slit_b, sy), slit_col * Color(1, 1, 1, 0.55), 14.0 + _tear_progress * 10.0)
-			c.draw_line(Vector2(slit_a, sy), Vector2(slit_b, sy), Color(1.0, 0.99, 0.92, 0.96), 4.0 + _tear_progress * 3.0)
-			# Blinding hot spark point at exact cursor blade position
-			c.draw_circle(Vector2(cut_x, sy), 6.5 + _tear_progress * 4.5, Color(1.0, 1.0, 0.95, 0.95))
+			# Dark interior gap opening up
+			c.draw_line(Vector2(slit_a, sy), Vector2(slit_b, sy), Color(0.01, 0.012, 0.016, 0.96), 8.0 + _tear_progress * 5.0)
+			# Hot smoky amber / flare-red tungsten filament bleed
+			var heat_col := Color("#D9383A") if is_prismatic_anomaly else Color("#E09628")
+			c.draw_line(Vector2(slit_a, sy), Vector2(slit_b, sy), heat_col * Color(1, 1, 1, 0.48), 9.0 + _tear_progress * 4.0)
+			c.draw_line(Vector2(slit_a, sy), Vector2(slit_b, sy), Color("#FFE2A8") * Color(1, 1, 1, 0.85), 2.2)
+			# White-hot shear spark point at active cut edge
+			c.draw_circle(Vector2(cut_x, sy), 4.8 + _tear_progress * 2.5, Color("#FFF0CC"))
 
-		# Animated Drag Handle Pill on Left Notch ("▶ SLICE SEAL >>>")
-		var pulse_x := sin(_time * 4.8) * 4.0
-		var pill_r := Rect2(x0 + 18.0 + pulse_x, sy - 11.0, PACK_W - 36.0, 22.0)
-		if _tear_progress < 0.12:
-			c.draw_rect(pill_r, Color(0.03, 0.04, 0.05, 0.92), true)
-			c.draw_rect(pill_r, ThemePalette.SIGNAL_VOLT if _hover_seam else accent_color, false, 1.6)
-			var lbl_txt := "▶ DRAG TO SLICE SEAL ▶" if _hover_seam else ">>> SLICE FOIL SEAL >>>"
-			c.draw_string(ThemePalette.font_mono, Vector2(pill_r.position.x, pill_r.position.y + 15.0), lbl_txt, HORIZONTAL_ALIGNMENT_CENTER, int(pill_r.size.x), 10, ThemePalette.SIGNAL_VOLT if _hover_seam else ThemePalette.BONE_WHITE)
+		# Weathered Stencil Pull-Tab Label (fades cleanly once slicing starts)
+		if _tear_progress < 0.10:
+			var pill_r := Rect2(x0 + 16.0, sy - 11.0, PACK_W - 32.0, 22.0)
+			c.draw_rect(pill_r, Color(0.03, 0.036, 0.04, 0.94), true)
+			var border_c := Color("#E5A22E") if _hover_seam else Color("#8E7A52")
+			c.draw_rect(pill_r, border_c, false, 1.5)
+			# Industrial diagonal hazard end-caps
+			c.draw_rect(Rect2(pill_r.position.x, pill_r.position.y, 4.0, pill_r.size.y), border_c, true)
+			c.draw_rect(Rect2(pill_r.position.x + pill_r.size.x - 4.0, pill_r.position.y, 4.0, pill_r.size.y), border_c, true)
+			var lbl_txt := "▶ BREAK SEAL // DRAG ▶" if _hover_seam else "BREAK SEAL  //  SLICE >>>"
+			c.draw_string(ThemePalette.font_mono, Vector2(pill_r.position.x, pill_r.position.y + 15.0), lbl_txt, HORIZONTAL_ALIGNMENT_CENTER, int(pill_r.size.x), 9, Color("#F2D28B") if _hover_seam else Color("#C8C2B4"))
 
-	# 3. Live Metallic Sparks
+	# 3. Dark Vented Vapor / Smoke Puffs
+	for sm in _smoke:
+		var lr: float = clampf(float(sm["life"]) / float(sm["max_life"]), 0.0, 1.0)
+		var col: Color = sm["col"]
+		c.draw_circle(Vector2(sm["pos"]), float(sm["radius"]), col * Color(1, 1, 1, lr * 0.24))
+
+	# 4. Hot Tungsten / Molten-Brass Welding Sparks
 	for sp in _sparks:
-		var life_ratio: float = clampf(float(sp["life"]) / float(sp["max_life"]), 0.0, 1.0)
+		var lr: float = clampf(float(sp["life"]) / float(sp["max_life"]), 0.0, 1.0)
 		var pos: Vector2 = sp["pos"]
 		var vel: Vector2 = sp["vel"]
 		var col: Color = sp["col"]
-		var tail := pos - vel.normalized() * (6.0 + life_ratio * 10.0)
-		c.draw_line(tail, pos, col * Color(1, 1, 1, life_ratio), 1.8)
-		c.draw_circle(pos, 1.6 + life_ratio * 1.4, Color(1.0, 1.0, 0.95, life_ratio))
+		var tail := pos - vel.normalized() * (5.0 + lr * 13.0)
+		c.draw_line(tail, pos, col * Color(1, 1, 1, lr * 0.95), 1.6)
+		c.draw_circle(pos, 1.3 + lr * 0.9, Color("#FFF2CC") * Color(1, 1, 1, lr))
 
 
-func _spawn_cut_sparks(local_pos: Vector2, count: int) -> void:
-	for _i in range(count):
-		var ang := _rng.randf_range(-PI * 0.92, -PI * 0.08)
-		var spd := _rng.randf_range(90.0, 310.0)
-		var col := Color.from_hsv(_rng.randf(), 0.78, 1.0) if is_prismatic_anomaly else (anomaly_color if _rng.randf() < 0.65 else Color("#FFF4D4"))
+func _spawn_cut_debris(local_pos: Vector2, spark_count: int, smoke_count: int) -> void:
+	for _i in range(spark_count):
+		var ang := _rng.randf_range(-PI * 0.88, -PI * 0.12)
+		var spd := _rng.randf_range(110.0, 340.0)
+		var col := Color("#FF9A3C") if _rng.randf() < 0.65 else (Color("#E04538") if is_prismatic_anomaly else Color("#FFD27D"))
 		_sparks.append({
-			"pos": local_pos + Vector2(_rng.randf_range(-4, 4), _rng.randf_range(-3, 3)),
-			"vel": Vector2(cos(ang) * spd + _drag_dir * 60.0, sin(ang) * spd - 40.0),
-			"life": _rng.randf_range(0.18, 0.44),
-			"max_life": 0.44,
+			"pos": local_pos + Vector2(_rng.randf_range(-3, 3), _rng.randf_range(-2, 2)),
+			"vel": Vector2(cos(ang) * spd + _drag_dir * 75.0, sin(ang) * spd - 35.0),
+			"life": _rng.randf_range(0.16, 0.42),
+			"max_life": 0.42,
 			"col": col,
+		})
+	for _j in range(smoke_count):
+		_smoke.append({
+			"pos": local_pos + Vector2(_rng.randf_range(-6, 6), _rng.randf_range(-3, 3)),
+			"vel": Vector2(_rng.randf_range(-18, 36), _rng.randf_range(-68, -28)),
+			"radius": _rng.randf_range(7.0, 13.0),
+			"life": _rng.randf_range(0.38, 0.72),
+			"max_life": 0.72,
+			"col": Color(0.16, 0.19, 0.21) if _rng.randf() < 0.7 else Color(0.28, 0.22, 0.16),
 		})
 
 
@@ -387,11 +423,11 @@ func _emit_slice_feedback() -> void:
 	var sy := pad.y + roundf(PACK_H * TEAR_RATIO)
 	var cut_x := lerpf(pad.x, pad.x + PACK_W, _tear_progress) if _drag_dir > 0.0 else lerpf(pad.x + PACK_W, pad.x, _tear_progress)
 	var local_cut := Vector2(cut_x, sy)
-	_spawn_cut_sparks(local_cut, 4 if is_prismatic_anomaly else 2)
-	var step := int(_tear_progress * 11.0)
+	_spawn_cut_debris(local_cut, 4, 2)
+	var step := int(_tear_progress * 10.0)
 	if step != _last_sfx_step:
 		_last_sfx_step = step
-		NoirAudio.play_sfx("pack_slice_tick", 0.88 + _tear_progress * 0.52, -2.0)
+		NoirAudio.play_sfx("pack_slice_tick", 0.85 + _tear_progress * 0.26, -1.5)
 	tear_progress_changed.emit(_tear_progress, global_position + local_cut)
 
 
@@ -402,22 +438,22 @@ func _complete_tear() -> void:
 	_tearing = false
 	interactive = false
 	_tear_progress = 1.0
-	NoirAudio.play_sfx("pack_rip_burst", 1.04 if is_prismatic_anomaly else 1.0, 1.5)
+	NoirAudio.play_sfx("pack_rip_burst", 0.96 if is_prismatic_anomaly else 1.0, 1.5)
 
-	# Launch detached foil top strip up & away with realistic spin
-	_strip_vel = Vector2(210.0 * _drag_dir, -390.0)
-	_strip_rot_vel = 4.6 * _drag_dir
+	# Heavy metallic snap-kick of the crimped foil top off the pouch
+	_strip_vel = Vector2(245.0 * _drag_dir, -340.0)
+	_strip_rot_vel = 5.4 * _drag_dir
 	var pad := Vector2(48.0, 45.0)
 	var sy := pad.y + roundf(PACK_H * TEAR_RATIO)
 	for sx in range(0, 7):
-		_spawn_cut_sparks(Vector2(pad.x + PACK_W * (float(sx) / 6.0), sy), 4)
+		_spawn_cut_debris(Vector2(pad.x + PACK_W * (float(sx) / 6.0), sy), 4, 2)
 
 	if DisplayServer.get_name() != "headless":
 		var tw := create_tween()
-		tw.tween_interval(0.12)
+		tw.tween_interval(0.11)
 		tw.set_parallel(true)
-		tw.tween_property(self, "_body_offset_y", 120.0, 0.30).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-		tw.tween_property(self, "_body_alpha", 0.0, 0.26)
+		tw.tween_property(self, "_body_offset_y", 130.0, 0.26).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_IN)
+		tw.tween_property(self, "_body_alpha", 0.0, 0.22)
 		tw.chain().tween_callback(func(): visible = false)
 	else:
 		_body_alpha = 0.0
@@ -462,7 +498,6 @@ func _gui_input(event: InputEvent) -> void:
 				if _tear_progress >= 0.72:
 					_complete_tear()
 				elif moved < 14.0:
-					# Crisp click on pack -> run fast cinematic auto-slice!
 					trigger_auto_slice()
 
 

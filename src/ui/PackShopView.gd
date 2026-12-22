@@ -1,14 +1,14 @@
 class_name PackShopView
 extends Control
 
-## Studio-Grade Orbital Drop & Foil-Slice Collectible Pack Unboxing Theater (fits 1280x720+).
-## Act I:   Heavyweight 3D-tilting booster pack on center orbital pedestal — drag across the
-##          perforated foil seal to physically slice it open 1:1 (or click / press SPACE to quick-rip).
-## Act II:  Cards launch out of the torn pouch into a fanned tabletop arc; hovering any face-down
-##          card triggers escalating rarity tells (cyan / amber / prismatic tremor + tension hum).
-## Act III: Tiered reveal choreography (pentatonic common cascade, noir-brass Rare, spotlight Hero
-##          Moment + auto 3D parallax sweep + surprise mid-flip Foil Overload proc for Foil/Epic!).
-## Act IV:  Duplicate-to-Scrap energy ribbons, click-to-inspect 3D modal, and zero-friction NEXT DROP.
+## Grimdark Jungle-Platoon Field-Requisition Unboxing Theater (fits 1280x720+).
+## Act I:   15-lb waterproof foil ordnance pouch slams onto wet steel deck in pouring monsoon rain.
+##          Drag across the stenciled ordnance strip to physically shear it open 1:1 (or click / SPACE).
+## Act II:  Heavy waxed dossiers slap flat onto the steel deck; hovering any face-down card triggers
+##          gritty military recon scanlines & radar drones (slate / oxidized amber / crimson-amber lock).
+## Act III: Stiff industrial reveals — dry cardstock flip, breech-lock brass Rare, and Monsoon Strike
+##          blackout + lightning + overhead smoked tungsten floodlight + rising embers for Foil/Epic!
+## Act IV:  Molten-amber welding salvage tracers to SCRAP, click-to-inspect 3D Foil modal, NEXT DROP.
 
 signal back_requested()
 
@@ -52,26 +52,54 @@ var _batch_epic_hits: int = 0
 var _batch_scrap_total: int = 0
 var _pending_pack_res: Dictionary = {}
 
-# Live Procedural VFX State (100% WebGL2-safe CanvasItem _draw!)
+# Live Grimdark Monsoon Atmosphere & Procedural VFX State (100% WebGL2-safe CanvasItem _draw!)
 var _time: float = 0.0
 var _armed_at: float = 0.30
 var _shake_amp: float = 0.0
 var _spotlight_target: float = 0.0
 var _spotlight_alpha: float = 0.0
+var _lightning_alpha: float = 0.0
 var _particles: Array[Dictionary] = []
-var _rings: Array[Dictionary] = []
+var _embers: Array[Dictionary] = []
+var _smoke_plumes: Array[Dictionary] = []
+var _brackets: Array[Dictionary] = []
 var _pillars: Array[Dictionary] = []
 var _scrap_orbs: Array[Dictionary] = []
+var _rain_drops: Array[Dictionary] = []
+var _mist_wisps: Array[Dictionary] = []
 var _rng := RandomNumberGenerator.new()
 
 
 func _ready() -> void:
 	_rng.randomize()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_init_monsoon_atmosphere()
 	_build_ui()
 	ProfileStore.profile_changed.connect(refresh)
 	refresh()
 	_enter_pedestal_mode(true)
+
+
+func _init_monsoon_atmosphere() -> void:
+	_rain_drops.clear()
+	for _i in range(44):
+		_rain_drops.append({
+			"x": _rng.randf_range(-40.0, 1080.0),
+			"y": _rng.randf_range(0.0, 620.0),
+			"len": _rng.randf_range(16.0, 34.0),
+			"spd": _rng.randf_range(460.0, 720.0),
+			"alpha": _rng.randf_range(0.07, 0.17),
+		})
+	_mist_wisps.clear()
+	for _j in range(9):
+		_mist_wisps.append({
+			"x": _rng.randf_range(0.0, 1020.0),
+			"y": _rng.randf_range(80.0, 560.0),
+			"w": _rng.randf_range(180.0, 360.0),
+			"h": _rng.randf_range(34.0, 76.0),
+			"spd": _rng.randf_range(10.0, 24.0),
+			"alpha": _rng.randf_range(0.04, 0.09),
+		})
 
 
 func _build_ui() -> void:
@@ -96,7 +124,7 @@ func _build_ui() -> void:
 	margin.add_theme_constant_override("margin_left", 22)
 	margin.add_theme_constant_override("margin_right", 22)
 	margin.add_theme_constant_override("margin_top", 14)
-	margin.add_theme_constant_override("margin_bottom", 16)
+	margin.add_theme_constant_override("margin_bottom", 22)
 	add_child(margin)
 
 	var root_vb := VBoxContainer.new()
@@ -254,9 +282,10 @@ func _build_ui() -> void:
 	_bg_vfx_layer.draw.connect(_draw_bg_vfx_layer)
 	_stage_area.add_child(_bg_vfx_layer)
 
-	# 3. Interactive Center Foil Booster Pack (Act I)
+	# 3. Interactive Center Foil Ordnance Pouch (Act I)
 	_pack_tear = PackTearStage.new()
 	_pack_tear.tear_completed.connect(_on_pack_tear_completed)
+	_pack_tear.pack_slammed.connect(_on_pack_slammed)
 	_pack_tear.tear_progress_changed.connect(_on_pack_tear_progress)
 	_stage_area.add_child(_pack_tear)
 
@@ -368,9 +397,9 @@ func _enter_pedestal_mode(play_drop_in: bool = true) -> void:
 	_pedestal_sub.visible = true
 	_pedestal_sub.modulate.a = 1.0
 	_update_pedestal_copy()
-	_reveal_status.text = "DRAG ACROSS THE FOIL SEAL TO SLICE OPEN  —  OR CLICK PACK / PRESS SPACE"
+	_reveal_status.text = "DRAG ACROSS THE ORDNANCE SEAL TO BREAK OPEN  —  OR CLICK PACK / PRESS SPACE"
 	_action_btn.visible = true
-	_action_btn.text = "SLICE SEAL [SPACE]"
+	_action_btn.text = "BREAK SEAL [SPACE]"
 	ThemePalette.apply_solid_cta_button(_action_btn, ThemePalette.SIGNAL_VOLT)
 	call_deferred("_layout_stage_elements")
 
@@ -486,30 +515,61 @@ func _on_pack_tear_completed() -> void:
 		tw.tween_callback(_deal_pending_pack_cards)
 
 
-func _spawn_pack_burst_vfx(max_tier: int, has_foil: bool, pack_accent: Color) -> void:
-	var center := _stage_area.size * 0.5
-	var burst_col := Color("#FF79F2") if (has_foil or max_tier >= 3) else (ThemePalette.SIGNAL_AMBER if max_tier >= 2 else pack_accent)
-	_trigger_flash(burst_col, 0.42 if max_tier >= 3 else 0.28, 0.34)
-	_shake_amp = maxf(_shake_amp, 9.0 if max_tier >= 3 else 5.5)
+func _on_pack_slammed() -> void:
+	if DisplayServer.get_name() == "headless" or _stage_area == null:
+		return
+	# Heavy wet-steel table impact recoil + spray/mud mist kicking out from pouch base!
+	_shake_amp = maxf(_shake_amp, 7.5)
+	var impact_pos := _stage_area.size * 0.5 + Vector2(0.0, 152.0)
+	_spawn_smoke_plume(impact_pos, 9, Color(0.14, 0.17, 0.18), 64.0)
+	for _i in range(18):
+		var side := -1.0 if _rng.randf() < 0.5 else 1.0
+		var vx := side * _rng.randf_range(95.0, 290.0)
+		var vy := _rng.randf_range(-120.0, -25.0)
+		var ml := _rng.randf_range(0.18, 0.42)
+		_particles.append({
+			"pos": impact_pos + Vector2(_rng.randf_range(-88.0, 88.0), _rng.randf_range(-6.0, 6.0)),
+			"vel": Vector2(vx, vy),
+			"life": ml,
+			"max_life": ml,
+			"size": _rng.randf_range(1.4, 2.6),
+			"col": Color(0.46, 0.56, 0.62) if _rng.randf() < 0.72 else Color(0.68, 0.58, 0.38),
+			"gravity": 520.0,
+		})
 
-	# Vertical volumetric light shaft erupting from torn foil pouch!
+
+func _spawn_pack_burst_vfx(max_tier: int, has_foil: bool, _pack_accent: Color) -> void:
+	var center := _stage_area.size * 0.5
+	var burst_col := Color("#D9383A") if (has_foil or max_tier >= 3) else (Color("#DF9328") if max_tier >= 2 else Color("#B89242"))
+	# Cold monsoon lightning flicker across rain instead of bright candy flash!
+	_trigger_lightning(0.24 if max_tier >= 3 else 0.14)
+	_shake_amp = maxf(_shake_amp, 10.5 if max_tier >= 3 else 6.5)
+
+	# Overhead smoked tungsten floodlight shaft behind torn canister
 	_pillars.append({
 		"x": center.x,
-		"width": 160.0 if max_tier >= 3 else 110.0,
+		"width": 165.0 if max_tier >= 3 else 118.0,
 		"col": burst_col,
-		"prismatic": has_foil or max_tier >= 3,
+		"is_apex": has_foil or max_tier >= 3,
 		"life": 0.72,
 		"max_life": 0.72,
 	})
-	_rings.append({
-		"pos": center + Vector2(0, -40),
-		"radius": 24.0,
-		"max_radius": 290.0 if max_tier >= 3 else 210.0,
+	# Crisp tactical lock-on bracket snapping open
+	_brackets.append({
+		"pos": center + Vector2(0, -18),
+		"half_w": 112.0,
+		"half_h": 148.0,
+		"target_w": 165.0,
+		"target_h": 195.0,
 		"col": burst_col,
-		"life": 0.48,
-		"max_life": 0.48,
+		"life": 0.44,
+		"max_life": 0.44,
 	})
-	_spawn_burst_particles(center + Vector2(0, -48), 38 if max_tier >= 3 else 22, burst_col, has_foil or max_tier >= 3)
+	# Pressurized dark canister steam plume + hot ballistic welding sparks
+	_spawn_smoke_plume(center + Vector2(0, -60), 14 if max_tier >= 3 else 9, Color(0.14, 0.16, 0.17), 86.0)
+	_spawn_welding_sparks(center + Vector2(0, -56), 34 if max_tier >= 3 else 20, burst_col)
+	if max_tier >= 2:
+		_spawn_embers(center + Vector2(0, -40), 16 if max_tier >= 3 else 8, burst_col)
 
 
 func _deal_pending_pack_cards() -> void:
@@ -592,18 +652,24 @@ func _deal_pending_pack_cards() -> void:
 			stage.rotation = tgt_rot
 			stage.scale = Vector2.ONE
 		else:
-			stage.position = origin - stage.custom_minimum_size * 0.5 + Vector2(0, 18)
+			# Heavy waxed dossiers slap flat onto the wet steel table (zero cartoon rubbery bounce!)
+			stage.position = origin - stage.custom_minimum_size * 0.5 + Vector2(0, 14)
 			stage.rotation = 0.0
-			stage.scale = Vector2(0.32, 0.32)
+			stage.scale = Vector2(0.42, 0.42)
 			stage.modulate.a = 0.0
+			var cap_tgt := tgt_pos + stage.custom_minimum_size * 0.5
 			var tw := create_tween()
-			tw.tween_interval(float(i) * 0.085)
-			tw.tween_callback(func(): NoirAudio.play_sfx("card_deal", 0.94 + float(i) * 0.04, -2.5))
+			tw.tween_interval(float(i) * 0.078)
+			tw.tween_callback(func(): NoirAudio.play_sfx("card_deal", _rng.randf_range(0.92, 1.04), -2.0))
 			tw.set_parallel(true)
-			tw.tween_property(stage, "position", tgt_pos, 0.34).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-			tw.tween_property(stage, "rotation", tgt_rot, 0.34).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-			tw.tween_property(stage, "scale", Vector2.ONE, 0.32).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-			tw.tween_property(stage, "modulate:a", 1.0, 0.14)
+			tw.tween_property(stage, "position", tgt_pos, 0.24).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
+			tw.tween_property(stage, "rotation", tgt_rot, 0.24).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
+			tw.tween_property(stage, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
+			tw.tween_property(stage, "modulate:a", 1.0, 0.10)
+			tw.chain().tween_callback(func():
+				_shake_amp = maxf(_shake_amp, 1.8)
+				_spawn_smoke_plume(cap_tgt + Vector2(0, 82), 2, Color(0.14, 0.17, 0.18), 26.0)
+			)
 
 
 func _on_card_reveal_apex(stage: ParallaxCardStage, _card: Dictionary, is_f: bool, rarity: String, did_upgrade: bool, item: Dictionary) -> void:
@@ -623,76 +689,86 @@ func _on_card_reveal_apex(stage: ParallaxCardStage, _card: Dictionary, is_f: boo
 		return
 
 	if tier >= 3:
-		# HERO MOMENT: Spotlight vignette dim + Sunpillar vertical beam + dual shockwave + heavy shake!
-		var pcol := Color("#FF72EE") if (is_f and rarity == "epic") else (ThemePalette.SIGNAL_VOLT if did_upgrade else Color("#F5C35B"))
-		_shake_amp = maxf(_shake_amp, 12.0 if did_upgrade else 9.5)
-		_trigger_flash(pcol, 0.44 if did_upgrade else 0.30, 0.42)
-		_spotlight_target = 0.56
+		# MONSOON STRIKE HERO MOMENT: Blackout chamber + cold lightning + overhead smoked tungsten shaft + embers!
+		var pcol := Color("#D9383A") if (rarity == "epic" or did_upgrade) else Color("#E59A2E")
+		_shake_amp = maxf(_shake_amp, 15.5 if did_upgrade else 12.5)
+		_trigger_lightning(0.32 if did_upgrade else 0.24)
+		_spotlight_target = 0.72
+		# Drop sibling cards into storm shadow so the Hero Sunpillar Foil card owns the room!
+		for sib in _revealed_widgets:
+			if is_instance_valid(sib) and sib != stage:
+				var d_tw := create_tween()
+				d_tw.tween_property(sib, "modulate", Color(0.42, 0.46, 0.50, 1.0), 0.14)
+				d_tw.tween_interval(0.92)
+				d_tw.tween_property(sib, "modulate", Color.WHITE, 0.32)
 		var sp_tw := create_tween()
-		sp_tw.tween_interval(0.95)
+		sp_tw.tween_interval(1.05)
 		sp_tw.tween_callback(func(): _spotlight_target = 0.0)
 
 		_pillars.append({
 			"x": center.x,
-			"width": 146.0 if did_upgrade else 124.0,
+			"width": 162.0 if did_upgrade else 138.0,
 			"col": pcol,
-			"prismatic": true,
-			"life": 1.25,
-			"max_life": 1.25,
+			"is_apex": true,
+			"life": 1.38,
+			"max_life": 1.38,
 		})
-		_rings.append({
+		# Crisp stenciled military lock-on brackets snapping tight onto the revealed card corners!
+		_brackets.append({
 			"pos": center,
-			"radius": 18.0,
-			"max_radius": 235.0,
+			"half_w": 140.0,
+			"half_h": 190.0,
+			"target_w": 84.0,
+			"target_h": 122.0,
 			"col": pcol,
-			"life": 0.56,
-			"max_life": 0.56,
+			"life": 0.68,
+			"max_life": 0.68,
 		})
-		_rings.append({
-			"pos": center,
-			"radius": 8.0,
-			"max_radius": 150.0,
-			"col": Color(1.0, 0.99, 0.92),
-			"life": 0.36,
-			"max_life": 0.36,
-		})
-		_spawn_burst_particles(center, 48 if did_upgrade else 36, pcol, true)
+		_spawn_smoke_plume(center + Vector2(0, 65), 11, Color(0.11, 0.13, 0.14), 72.0)
+		_spawn_welding_sparks(center, 36 if did_upgrade else 26, pcol)
+		_spawn_embers(center, 26 if did_upgrade else 18, pcol)
 		if did_upgrade:
-			_reveal_status.text = "⚡ FOIL OVERLOAD DETECTED — SIGNAL SURGED TO ★ SUNPILLAR HOLO FOIL!"
+			_reveal_status.text = "⚠ BREAKER SURGE // ASSET UPGRADED TO ★ SUNPILLAR HOLO FOIL!"
 	elif tier == 2:
-		# Warm Amber Rare shockwave + subtle beam
-		_shake_amp = maxf(_shake_amp, 4.0)
+		# Heavy Rare reveal: oxidized tungsten-amber overhead beam + lock brackets + brass sparks
+		_shake_amp = maxf(_shake_amp, 5.2)
 		_pillars.append({
 			"x": center.x,
-			"width": 84.0,
-			"col": ThemePalette.SIGNAL_AMBER,
-			"prismatic": false,
-			"life": 0.65,
-			"max_life": 0.65,
+			"width": 96.0,
+			"col": Color("#D98E2B"),
+			"is_apex": false,
+			"life": 0.74,
+			"max_life": 0.74,
 		})
-		_rings.append({
+		_brackets.append({
 			"pos": center,
-			"radius": 16.0,
-			"max_radius": 145.0,
-			"col": ThemePalette.SIGNAL_AMBER,
-			"life": 0.40,
-			"max_life": 0.40,
+			"half_w": 116.0,
+			"half_h": 158.0,
+			"target_w": 82.0,
+			"target_h": 120.0,
+			"col": Color("#D98E2B"),
+			"life": 0.46,
+			"max_life": 0.46,
 		})
-		_spawn_burst_particles(center, 18, ThemePalette.SIGNAL_AMBER, false)
+		_spawn_smoke_plume(center + Vector2(0, 68), 5, Color(0.14, 0.15, 0.15), 44.0)
+		_spawn_welding_sparks(center, 16, Color("#E59A2E"))
+		_spawn_embers(center, 7, Color("#D98E2B"))
 	elif tier == 1:
-		_rings.append({
+		_brackets.append({
 			"pos": center,
-			"radius": 14.0,
-			"max_radius": 100.0,
-			"col": ThemePalette.SIGNAL_CYAN,
+			"half_w": 98.0,
+			"half_h": 140.0,
+			"target_w": 80.0,
+			"target_h": 118.0,
+			"col": Color("#5CA6B0"),
 			"life": 0.30,
 			"max_life": 0.30,
 		})
-		_spawn_burst_particles(center, 9, ThemePalette.SIGNAL_CYAN, false)
+		_spawn_welding_sparks(center, 6, Color("#7CB6BF"))
 	else:
-		_spawn_burst_particles(center, 5, ThemePalette.BONE_WHITE, false)
+		_spawn_smoke_plume(center + Vector2(0, 74), 2, Color(0.15, 0.17, 0.17), 24.0)
 
-	# Launch Duplicate -> Scrap telemetry energy orbs toward the top-right Scrap counter!
+	# Launch Duplicate -> Salvage molten-amber welding spark tracers toward the top-right SCRAP counter!
 	if scrap_gain > 0:
 		var dst_local := Vector2(_stage_area.size.x - 42.0, -42.0)
 		var orb_cnt := clampi(scrap_gain / 10, 2, 6)
@@ -704,11 +780,11 @@ func _on_card_reveal_apex(stage: ParallaxCardStage, _card: Dictionary, is_f: boo
 			if amt <= 0:
 				continue
 			_scrap_orbs.append({
-				"p0": center + Vector2(_rng.randf_range(-18, 18), _rng.randf_range(-18, 18)),
-				"ctrl": Vector2(lerpf(center.x, dst_local.x, 0.45) + _rng.randf_range(-60, 60), minf(center.y, dst_local.y) - 90.0),
+				"p0": center + Vector2(_rng.randf_range(-16, 16), _rng.randf_range(-16, 16)),
+				"ctrl": Vector2(lerpf(center.x, dst_local.x, 0.45) + _rng.randf_range(-48, 48), minf(center.y, dst_local.y) - 72.0),
 				"p2": dst_local,
-				"t": -float(oi) * 0.06,
-				"dur": 0.56,
+				"t": -float(oi) * 0.055,
+				"dur": 0.48,
 				"amount": amt,
 			})
 
@@ -827,43 +903,79 @@ func _set_rail_dimmed(dimmed: bool) -> void:
 	tw.tween_property(_left_panel, "modulate:a", 0.34 if dimmed else 1.0, 0.25)
 
 
-func _trigger_flash(col: Color, peak_alpha: float, duration: float) -> void:
+func _trigger_lightning(peak_alpha: float) -> void:
 	if _flash_rect == null or DisplayServer.get_name() == "headless":
 		return
-	_flash_rect.color = Color(col.r, col.g, col.b, peak_alpha)
+	# Sharp cold tropical monsoon lightning double-flicker!
+	_lightning_alpha = peak_alpha
+	_flash_rect.color = Color(0.74, 0.86, 0.94, peak_alpha)
 	var tw := create_tween()
-	tw.tween_property(_flash_rect, "color:a", 0.0, duration).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_flash_rect, "color:a", 0.02, 0.09).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_flash_rect, "color:a", peak_alpha * 0.52, 0.04)
+	tw.tween_property(_flash_rect, "color:a", 0.0, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
 
-func _spawn_burst_particles(origin: Vector2, count: int, base_col: Color, prismatic: bool) -> void:
+func _spawn_welding_sparks(origin: Vector2, count: int, base_col: Color) -> void:
+	# Hot ballistic tungsten welding sparks (zero rainbow confetti dots!)
 	for _i in range(count):
 		var ang := _rng.randf_range(0.0, TAU)
-		var spd := _rng.randf_range(75.0, 390.0 if prismatic else 240.0)
-		var col := Color.from_hsv(_rng.randf(), 0.78, 1.0) if (prismatic and _rng.randf() < 0.72) else (base_col if _rng.randf() < 0.75 else Color("#FFF8E0"))
-		var ml := _rng.randf_range(0.32, 0.85 if prismatic else 0.56)
+		var spd := _rng.randf_range(135.0, 440.0)
+		var col := base_col if _rng.randf() < 0.45 else (Color("#FF9E3B") if _rng.randf() < 0.72 else Color("#FFE6A8"))
+		var ml := _rng.randf_range(0.32, 0.74)
 		_particles.append({
-			"pos": origin + Vector2(_rng.randf_range(-10, 10), _rng.randf_range(-12, 12)),
-			"vel": Vector2(cos(ang) * spd, sin(ang) * spd - (45.0 if prismatic else 20.0)),
+			"pos": origin + Vector2(_rng.randf_range(-34, 34), _rng.randf_range(-42, 42)),
+			"vel": Vector2(cos(ang) * spd, sin(ang) * spd - 95.0),
 			"life": ml,
 			"max_life": ml,
-			"size": _rng.randf_range(2.0, 4.6 if prismatic else 3.2),
+			"size": _rng.randf_range(1.6, 3.0),
 			"col": col,
+			"gravity": 460.0,
+		})
+
+
+func _spawn_embers(origin: Vector2, count: int, base_col: Color) -> void:
+	# Slow rising glowing forge/flare ash & embers drifting up into the overhead floodlight cone
+	for _i in range(count):
+		var ml := _rng.randf_range(1.10, 2.20)
+		var col := Color("#FF862E") if _rng.randf() < 0.58 else (base_col if _rng.randf() < 0.80 else Color("#FFD078"))
+		_embers.append({
+			"pos": origin + Vector2(_rng.randf_range(-92, 92), _rng.randf_range(-135, 95)),
+			"vel": Vector2(_rng.randf_range(-28, 42), _rng.randf_range(-115, -38)),
+			"phase": _rng.randf_range(0.0, TAU),
+			"life": ml,
+			"max_life": ml,
+			"size": _rng.randf_range(1.8, 3.6),
+			"col": col,
+		})
+
+
+func _spawn_smoke_plume(origin: Vector2, count: int, base_col: Color, spread_x: float) -> void:
+	for _i in range(count):
+		var ml := _rng.randf_range(0.55, 1.20)
+		_smoke_plumes.append({
+			"pos": origin + Vector2(_rng.randf_range(-spread_x, spread_x), _rng.randf_range(-14, 14)),
+			"vel": Vector2(_rng.randf_range(-28, 46), _rng.randf_range(-78, -22)),
+			"radius": _rng.randf_range(14.0, 28.0),
+			"life": ml,
+			"max_life": ml,
+			"col": base_col,
 		})
 
 
 func _process(delta: float) -> void:
 	var dt := minf(delta, 0.033)
 	_time += dt
+	_lightning_alpha = maxf(0.0, _lightning_alpha - dt * 1.8)
 
-	# Smooth spotlight dim behind Hero-Moment reveals
-	_spotlight_alpha = lerpf(_spotlight_alpha, _spotlight_target, minf(1.0, dt * 8.0))
+	# Smooth blackout chamber dip behind Monsoon Strike reveals
+	_spotlight_alpha = lerpf(_spotlight_alpha, _spotlight_target, minf(1.0, dt * 8.5))
 	if _spotlight_rect != null:
 		_spotlight_rect.color.a = _spotlight_alpha
 
 	# Trauma micro screen-shake strictly on inner stage layers (never fights VBoxContainer layout!)
 	if _shake_amp > 0.08:
-		_shake_amp = maxf(0.0, _shake_amp - dt * 28.0)
-		var off := Vector2(_rng.randf_range(-_shake_amp, _shake_amp), _rng.randf_range(-_shake_amp * 0.7, _shake_amp * 0.7))
+		_shake_amp = maxf(0.0, _shake_amp - dt * 32.0)
+		var off := Vector2(_rng.randf_range(-_shake_amp, _shake_amp), _rng.randf_range(-_shake_amp * 0.72, _shake_amp * 0.72))
 		if _card_layer != null:
 			_card_layer.position = off
 		if _mat_bg != null:
@@ -877,38 +989,74 @@ func _process(delta: float) -> void:
 		if _vfx_layer != null:
 			_vfx_layer.position = Vector2.ZERO
 
-	var need_vfx_draw := false
+	# Continuous slanted monsoon rain & drifting dark diesel mist
+	var st_sz := _stage_area.size if _stage_area != null else Vector2(960, 560)
+	if st_sz.x > 40.0 and st_sz.y > 40.0:
+		for rd in _rain_drops:
+			var spd := float(rd["spd"])
+			rd["x"] = float(rd["x"]) - spd * 0.18 * dt
+			rd["y"] = float(rd["y"]) + spd * dt
+			if float(rd["y"]) > st_sz.y + 36.0 or float(rd["x"]) < -40.0:
+				rd["x"] = _rng.randf_range(-10.0, st_sz.x + 120.0)
+				rd["y"] = _rng.randf_range(-40.0, -4.0)
+		for mw in _mist_wisps:
+			mw["x"] = float(mw["x"]) + float(mw["spd"]) * dt
+			if float(mw["x"]) - float(mw["w"]) * 0.5 > st_sz.x + 40.0:
+				mw["x"] = -float(mw["w"]) * 0.5 - 20.0
 
-	# Update radial particles
+	# Update ballistic welding sparks
 	if not _particles.is_empty():
-		need_vfx_draw = true
 		var kept_p: Array[Dictionary] = []
 		for p in _particles:
 			p["life"] = float(p["life"]) - dt
 			if float(p["life"]) > 0.0:
 				var v: Vector2 = p["vel"]
-				v *= (1.0 - dt * 2.2)
-				v.y += 140.0 * dt
+				v *= (1.0 - dt * 1.9)
+				v.y += float(p.get("gravity", 420.0)) * dt
 				p["vel"] = v
 				p["pos"] = Vector2(p["pos"]) + v * dt
 				kept_p.append(p)
 		_particles = kept_p
 
-	# Update expanding shockwave rings
-	if not _rings.is_empty():
-		need_vfx_draw = true
-		var kept_r: Array[Dictionary] = []
-		for r in _rings:
-			r["life"] = float(r["life"]) - dt
-			if float(r["life"]) > 0.0:
-				var u := 1.0 - clampf(float(r["life"]) / float(r["max_life"]), 0.0, 1.0)
-				r["radius"] = lerpf(16.0, float(r["max_radius"]), 1.0 - pow(1.0 - u, 3.0))
-				kept_r.append(r)
-		_rings = kept_r
+	# Update rising glowing forge/flare embers
+	if not _embers.is_empty():
+		var kept_e: Array[Dictionary] = []
+		for e in _embers:
+			e["life"] = float(e["life"]) - dt
+			if float(e["life"]) > 0.0:
+				var v: Vector2 = e["vel"]
+				v.x += sin(_time * 4.5 + float(e["phase"])) * 24.0 * dt
+				e["vel"] = v
+				e["pos"] = Vector2(e["pos"]) + v * dt
+				kept_e.append(e)
+		_embers = kept_e
 
-	# Update vertical volumetric light pillars
+	# Update rising dark smoke / pressurized steam plumes
+	if not _smoke_plumes.is_empty():
+		var kept_s: Array[Dictionary] = []
+		for sm in _smoke_plumes:
+			sm["life"] = float(sm["life"]) - dt
+			if float(sm["life"]) > 0.0:
+				var v: Vector2 = sm["vel"]
+				v.x += 22.0 * dt
+				v.y *= (1.0 - dt * 1.6)
+				sm["vel"] = v
+				sm["pos"] = Vector2(sm["pos"]) + v * dt
+				sm["radius"] = float(sm["radius"]) + dt * 36.0
+				kept_s.append(sm)
+		_smoke_plumes = kept_s
+
+	# Update snapping stenciled military lock-on brackets
+	if not _brackets.is_empty():
+		var kept_b: Array[Dictionary] = []
+		for b in _brackets:
+			b["life"] = float(b["life"]) - dt
+			if float(b["life"]) > 0.0:
+				kept_b.append(b)
+		_brackets = kept_b
+
+	# Update overhead smoked tungsten floodlight cones
 	if not _pillars.is_empty():
-		need_vfx_draw = true
 		var kept_l: Array[Dictionary] = []
 		for l in _pillars:
 			l["life"] = float(l["life"]) - dt
@@ -916,9 +1064,8 @@ func _process(delta: float) -> void:
 				kept_l.append(l)
 		_pillars = kept_l
 
-	# Update Duplicate -> Scrap energy ribbons flying to Scrap counter
+	# Update Duplicate -> Salvage welding spark tracers flying to SCRAP counter
 	if not _scrap_orbs.is_empty():
-		need_vfx_draw = true
 		var kept_o: Array[Dictionary] = []
 		for o in _scrap_orbs:
 			o["t"] = float(o["t"]) + dt
@@ -926,7 +1073,7 @@ func _process(delta: float) -> void:
 			if u >= 1.0:
 				_displayed_scrap = mini(int(ProfileStore.data.get("scrap", 0)), _displayed_scrap + int(o["amount"]))
 				_scrap_lbl.text = "SCRAP: %d" % _displayed_scrap
-				NoirAudio.play_sfx("scrap_tick", randf_range(0.95, 1.15), -3.0)
+				NoirAudio.play_sfx("scrap_tick", _rng.randf_range(0.92, 1.08), -3.0)
 			else:
 				kept_o.append(o)
 		_scrap_orbs = kept_o
@@ -934,16 +1081,12 @@ func _process(delta: float) -> void:
 			_displayed_scrap = int(ProfileStore.data.get("scrap", 0))
 			_scrap_lbl.text = "SCRAP: %d" % _displayed_scrap
 
-	if need_vfx_draw:
-		if _bg_vfx_layer != null:
-			_bg_vfx_layer.queue_redraw()
-		if _vfx_layer != null:
-			_vfx_layer.queue_redraw()
-	elif _particles.is_empty() and _rings.is_empty() and _pillars.is_empty() and _scrap_orbs.is_empty():
-		if _bg_vfx_layer != null:
-			_bg_vfx_layer.queue_redraw()
-		if _vfx_layer != null:
-			_vfx_layer.queue_redraw()
+	if _mat_bg != null:
+		_mat_bg.queue_redraw()
+	if _bg_vfx_layer != null:
+		_bg_vfx_layer.queue_redraw()
+	if _vfx_layer != null:
+		_vfx_layer.queue_redraw()
 
 
 func _draw_tactical_mat() -> void:
@@ -952,8 +1095,8 @@ func _draw_tactical_mat() -> void:
 	var cx := sz.x * 0.5
 	var cy := sz.y * 0.5
 
-	# Subtle tactical calibration grid lines
-	var grid_col := Color(0.18, 0.25, 0.30, 0.16)
+	# Wet dark steel plate grid + subtle deck plating seams
+	var grid_col := Color(0.16, 0.21, 0.21, 0.14)
 	var step := 48.0
 	var gx := fmod(cx, step)
 	while gx < sz.x:
@@ -964,73 +1107,135 @@ func _draw_tactical_mat() -> void:
 		c.draw_line(Vector2(0, gy), Vector2(sz.x, gy), grid_col, 1.0)
 		gy += step
 
-	# Orbital Drop Target Reticle at center of table
+	# Slow drifting dark jungle/diesel mist bands across the wet drop deck
+	for mw in _mist_wisps:
+		var mx := float(mw["x"])
+		var my := float(mw["y"])
+		var w := float(mw["w"])
+		var h := float(mw["h"])
+		var a := float(mw["alpha"])
+		c.draw_rect(Rect2(mx - w * 0.5, my - h * 0.5, w, h), Color(0.14, 0.19, 0.20, a), true)
+		c.draw_rect(Rect2(mx - w * 0.34, my - h * 0.28, w * 0.68, h * 0.56), Color(0.18, 0.23, 0.24, a * 0.7), true)
+
+	# Weathered Military Drop-Zone Target Reticle (olive-steel & oxidized brass)
 	var r_outer := minf(sz.x, sz.y) * 0.41
 	var r_inner := r_outer * 0.68
-	c.draw_arc(Vector2(cx, cy), r_outer, 0.0, TAU, 72, ThemePalette.SIGNAL_VOLT * Color(1, 1, 1, 0.14), 1.2)
-	c.draw_arc(Vector2(cx, cy), r_inner, 0.0, TAU, 56, ThemePalette.SIGNAL_CYAN * Color(1, 1, 1, 0.12), 1.0)
-	# Crosshair tick marks
-	c.draw_line(Vector2(cx - r_outer - 18, cy), Vector2(cx - r_outer + 10, cy), ThemePalette.SIGNAL_VOLT * Color(1, 1, 1, 0.28), 1.5)
-	c.draw_line(Vector2(cx + r_outer - 10, cy), Vector2(cx + r_outer + 18, cy), ThemePalette.SIGNAL_VOLT * Color(1, 1, 1, 0.28), 1.5)
-	c.draw_line(Vector2(cx, cy - r_outer - 14), Vector2(cx, cy - r_outer + 10), ThemePalette.SIGNAL_VOLT * Color(1, 1, 1, 0.28), 1.5)
-	c.draw_line(Vector2(cx, cy + r_outer - 10), Vector2(cx, cy + r_outer + 14), ThemePalette.SIGNAL_VOLT * Color(1, 1, 1, 0.28), 1.5)
+	c.draw_arc(Vector2(cx, cy), r_outer, 0.0, TAU, 72, Color(0.46, 0.54, 0.44, 0.18), 1.3)
+	c.draw_arc(Vector2(cx, cy), r_inner, 0.0, TAU, 56, Color(0.76, 0.56, 0.24, 0.14), 1.0)
+	var tick_col := Color(0.78, 0.58, 0.25, 0.32)
+	c.draw_line(Vector2(cx - r_outer - 18, cy), Vector2(cx - r_outer + 10, cy), tick_col, 1.5)
+	c.draw_line(Vector2(cx + r_outer - 10, cy), Vector2(cx + r_outer + 18, cy), tick_col, 1.5)
+	c.draw_line(Vector2(cx, cy - r_outer - 14), Vector2(cx, cy - r_outer + 10), tick_col, 1.5)
+	c.draw_line(Vector2(cx, cy + r_outer - 10), Vector2(cx, cy + r_outer + 14), tick_col, 1.5)
+
+	# Weathered stenciled bay markings on steel deck corners
+	if ThemePalette.font_mono != null:
+		c.draw_string(ThemePalette.font_mono, Vector2(14, 20), "DROP DECK 09 // WET STORAGE", HORIZONTAL_ALIGNMENT_LEFT, 260, 9, Color(0.48, 0.54, 0.50, 0.42))
+		c.draw_string(ThemePalette.font_mono, Vector2(sz.x - 210, sz.y - 10), "SECTOR: MONSOON CANOPY", HORIZONTAL_ALIGNMENT_RIGHT, 196, 9, Color(0.48, 0.54, 0.50, 0.36))
 
 
 func _draw_bg_vfx_layer() -> void:
 	var c := _bg_vfx_layer
 	var h := c.size.y
 
-	# Silky 14-Band Gaussian-Feathered Volumetric Sunpillar Light Pillars (drawn BEHIND cards!)
+	# 1. Smoked Dark Steam / Vapor Plumes rising BEHIND cards
+	for sm in _smoke_plumes:
+		var lr := clampf(float(sm["life"]) / float(sm["max_life"]), 0.0, 1.0)
+		var col: Color = sm["col"]
+		c.draw_circle(Vector2(sm["pos"]), float(sm["radius"]), col * Color(1, 1, 1, lr * 0.26))
+
+	# 2. Tapered Overhead Industrial Tungsten / Flare-Smoked Floodlight Cones (BEHIND cards!)
 	for l in _pillars:
 		var ratio := clampf(float(l["life"]) / float(l["max_life"]), 0.0, 1.0)
 		var env := sin(PI * minf(1.0, (1.0 - ratio) * 4.5)) if ratio > 0.78 else ratio
 		var x := float(l["x"])
-		var max_w := float(l["width"]) * (1.25 + 0.35 * ratio)
-		var is_prism := bool(l["prismatic"])
-		var base_col: Color = Color.from_hsv(fmod(_time * 0.55 + x * 0.0018, 1.0), 0.72, 1.0) if is_prism else Color(l["col"])
+		var max_w := float(l["width"]) * (1.18 + 0.24 * ratio)
+		var is_apex := bool(l.get("is_apex", false))
+		var base_col := Color(l["col"])
 
 		var steps := 14
 		for s in range(steps):
-			var u := float(s) / float(steps - 1) # 0 = wide soft outer halo, 1 = bright warm core
-			var bw := lerpf(max_w * 1.45, max_w * 0.14, u)
+			var u := float(s) / float(steps - 1) # 0 = wide smoked outer spill, 1 = hot tungsten core
+			var top_w := lerpf(max_w * 0.65, max_w * 0.08, u)
+			var bot_w := lerpf(max_w * 1.65, max_w * 0.36, u)
 			var gauss := exp(-pow((1.0 - u) * 2.1, 2.0))
-			var band_col := base_col
-			if is_prism:
-				band_col = Color.from_hsv(fmod(_time * 0.55 + u * 0.28, 1.0), lerpf(0.82, 0.30, u), 1.0)
-			else:
-				band_col = base_col.lerp(Color(1.0, 0.97, 0.88), u * 0.65)
-			c.draw_rect(Rect2(x - bw * 0.5, 0.0, bw, h), band_col * Color(1, 1, 1, (0.022 + 0.055 * gauss) * env), true)
+			# Warm oxidized tungsten amber core with smoked crimson/brass outer spill (ZERO candy rainbow!)
+			var core_tint := Color("#FFE2A8") if is_apex else Color("#F5D390")
+			var band_col := base_col.lerp(core_tint, u * 0.62)
+			var poly := PackedVector2Array([
+				Vector2(x - top_w * 0.5, 0.0),
+				Vector2(x + top_w * 0.5, 0.0),
+				Vector2(x + bot_w * 0.5, h),
+				Vector2(x - bot_w * 0.5, h),
+			])
+			c.draw_colored_polygon(poly, band_col * Color(1, 1, 1, (0.020 + 0.052 * gauss) * env))
 
 
 func _draw_vfx_layer() -> void:
 	var c := _vfx_layer
 
-	# 1. Crisp Expanding Shockwave Rings & Delicate Geometric Diamond Reticles
-	for r in _rings:
-		var ratio := clampf(float(r["life"]) / float(r["max_life"]), 0.0, 1.0)
-		var pos: Vector2 = r["pos"]
-		var rad := float(r["radius"])
-		var col: Color = r["col"]
-		c.draw_arc(pos, rad, 0.0, TAU, 56, col * Color(1, 1, 1, ratio * 0.78), 1.8 * ratio + 0.6)
-		var d := rad * 0.68
-		var pts := PackedVector2Array([pos + Vector2(0, -d), pos + Vector2(d, 0), pos + Vector2(0, d), pos + Vector2(-d, 0), pos + Vector2(0, -d)])
-		c.draw_polyline(pts, col * Color(1, 1, 1, ratio * 0.35), 1.1)
+	# 1. Continuous Slanted Monsoon Rain Streaks across the wet field deck!
+	var rain_boost := 1.0 + _lightning_alpha * 3.8
+	for rd in _rain_drops:
+		var rx := float(rd["x"])
+		var ry := float(rd["y"])
+		var rl := float(rd["len"])
+		var ra := minf(0.55, float(rd["alpha"]) * rain_boost)
+		c.draw_line(Vector2(rx, ry), Vector2(rx - rl * 0.18, ry + rl), Color(0.62, 0.76, 0.84, ra), 1.0)
 
-	# 3. Velocity-Damped Sparks & Embers
+	# 2. Snapping Stenciled Military Target-Lock Corner Brackets (replaces candy circles!)
+	for b in _brackets:
+		var ratio := clampf(float(b["life"]) / float(b["max_life"]), 0.0, 1.0)
+		var u := 1.0 - pow(ratio, 3.0) # fast snap onto corners!
+		var pos: Vector2 = b["pos"]
+		var hw := lerpf(float(b["half_w"]), float(b["target_w"]), u)
+		var hh := lerpf(float(b["half_h"]), float(b["target_h"]), u)
+		var col: Color = b["col"]
+		var alpha := minf(1.0, ratio * 1.45)
+		var leg := 18.0
+		var bc := col * Color(1, 1, 1, alpha * 0.92)
+		var thick := 2.4
+		# 4 L-shaped heavy stencil brackets
+		var x0 := pos.x - hw
+		var x1 := pos.x + hw
+		var y0 := pos.y - hh
+		var y1 := pos.y + hh
+		c.draw_line(Vector2(x0, y0), Vector2(x0 + leg, y0), bc, thick)
+		c.draw_line(Vector2(x0, y0), Vector2(x0, y0 + leg), bc, thick)
+		c.draw_line(Vector2(x1, y0), Vector2(x1 - leg, y0), bc, thick)
+		c.draw_line(Vector2(x1, y0), Vector2(x1, y0 + leg), bc, thick)
+		c.draw_line(Vector2(x0, y1), Vector2(x0 + leg, y1), bc, thick)
+		c.draw_line(Vector2(x0, y1), Vector2(x0, y1 - leg), bc, thick)
+		c.draw_line(Vector2(x1, y1), Vector2(x1 - leg, y1), bc, thick)
+		c.draw_line(Vector2(x1, y1), Vector2(x1, y1 - leg), bc, thick)
+		# Thin tactical hairline frame
+		c.draw_rect(Rect2(x0, y0, hw * 2.0, hh * 2.0), col * Color(1, 1, 1, alpha * 0.24), false, 1.0)
+
+	# 3. Slow Rising Glowing Forge / Signal-Flare Embers & Ash
+	for e in _embers:
+		var lr := clampf(float(e["life"]) / float(e["max_life"]), 0.0, 1.0)
+		var flicker := 0.65 + 0.35 * sin(_time * 18.0 + float(e["phase"]))
+		var pos: Vector2 = e["pos"]
+		var col: Color = e["col"]
+		var sz := float(e["size"]) * (0.4 + 0.6 * lr)
+		c.draw_circle(pos, sz * 1.8, col * Color(1, 1, 1, lr * 0.24 * flicker))
+		c.draw_circle(pos, sz, col * Color(1, 1, 1, lr * 0.92 * flicker))
+		c.draw_circle(pos, sz * 0.45, Color("#FFF0C8", lr * 0.85 * flicker))
+
+	# 4. Hot Ballistic Tungsten Welding Sparks
 	for p in _particles:
 		var ratio := clampf(float(p["life"]) / float(p["max_life"]), 0.0, 1.0)
 		var pos: Vector2 = p["pos"]
 		var vel: Vector2 = p["vel"]
 		var col: Color = p["col"]
-		var sz := float(p["size"]) * (0.45 + 0.55 * ratio)
+		var sz := float(p["size"]) * (0.4 + 0.6 * ratio)
 		var spd := vel.length()
-		if spd > 25.0:
-			var tail := pos - vel.normalized() * minf(22.0, spd * 0.045)
-			c.draw_line(tail, pos, col * Color(1, 1, 1, ratio * 0.85), sz * 0.85)
-		c.draw_circle(pos, sz, col * Color(1, 1, 1, ratio))
-		c.draw_circle(pos, sz * 0.45, Color(1.0, 1.0, 0.96, ratio * 0.9))
+		if spd > 28.0:
+			var tail := pos - vel.normalized() * minf(24.0, spd * 0.048)
+			c.draw_line(tail, pos, col * Color(1, 1, 1, ratio * 0.92), sz * 0.82)
+		c.draw_circle(pos, sz * 0.85, Color("#FFF2CC", ratio * 0.92))
 
-	# 4. Duplicate -> Scrap Telemetry Orbs (Quadratic Bezier Arc!)
+	# 5. Duplicate -> Salvage Molten-Amber Welding Spark Tracers (Quadratic Bezier Arc!)
 	for o in _scrap_orbs:
 		var t_raw := float(o["t"])
 		if t_raw < 0.0:
@@ -1040,8 +1245,9 @@ func _draw_vfx_layer() -> void:
 		var ctrl: Vector2 = o["ctrl"]
 		var p2: Vector2 = o["p2"]
 		var pos := p0.lerp(ctrl, u).lerp(ctrl.lerp(p2, u), u)
-		var prev_u := maxf(0.0, u - 0.08)
+		var prev_u := maxf(0.0, u - 0.10)
 		var prev_pos := p0.lerp(ctrl, prev_u).lerp(ctrl.lerp(p2, prev_u), prev_u)
-		c.draw_line(prev_pos, pos, ThemePalette.BIO_TEAL * Color(1, 1, 1, 0.85), 3.0)
-		c.draw_circle(pos, 4.5, ThemePalette.SIGNAL_VOLT)
-		c.draw_circle(pos, 2.2, Color.WHITE)
+		c.draw_line(prev_pos, pos, Color("#E59A2E", 0.90), 2.8)
+		c.draw_line(prev_pos.lerp(pos, 0.45), pos, Color("#FFF0C4", 0.95), 1.4)
+		c.draw_circle(pos, 3.6, Color("#E59A2E", 0.88))
+		c.draw_circle(pos, 1.8, Color("#FFF4D4"))
