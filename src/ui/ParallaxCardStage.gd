@@ -10,6 +10,8 @@ extends Control
 signal card_clicked(card_data: Dictionary, index: int)
 signal card_hovered(card_data: Dictionary)
 signal card_inspect_requested(card_data: Dictionary, is_foil: bool)
+signal reveal_apex(stage: ParallaxCardStage, card_data: Dictionary, is_foil: bool, rarity: String, did_upgrade: bool)
+signal reveal_finished(stage: ParallaxCardStage)
 
 enum ViewMode {
 	PARALLAX_3D = 0,
@@ -31,6 +33,8 @@ var badge_text: String = ""
 var is_foil: bool = false
 var face_down: bool = false
 var showcase_mode: bool = true
+var pack_reveal_mode: bool = false
+var dramatic_upgrade: bool = false
 var holo_style: int = 0
 var view_mode: int = ViewMode.PARALLAX_3D
 var parallax_multiplier: float = 1.0
@@ -52,8 +56,12 @@ var _cur_lift: float = 0.0
 var _vel_lift: float = 0.0
 var _hovered: bool = false
 var _forced_pose: bool = false
+var _flipping: bool = false
 var _flip_angle_y: float = 0.0
 var _time_seed: float = 0.0
+var _time_elapsed: float = 0.0
+var _hover_tell_played: bool = false
+var _glitch_flash: float = 0.0
 
 var _accent: Color = Color("#F2B84B")
 var _rarity: String = "common"
@@ -61,6 +69,7 @@ var _rarity: String = "common"
 var _sv: SubViewport = null
 var _display_rect: TextureRect = null
 var _outer_mat: ShaderMaterial = null
+var _back_aura: Control = null
 var _bg_rect: TextureRect = null
 var _bg_mat: ShaderMaterial = null
 var _fg_shadow_rect: TextureRect = null
@@ -178,26 +187,152 @@ func clear_forced_tilt() -> void:
 		_target_lift = 0.0
 
 
+func get_reveal_tier() -> int:
+	if is_foil or _rarity == "epic":
+		return 3
+	if _rarity == "rare":
+		return 2
+	if _rarity == "uncommon":
+		return 1
+	return 0
+
+
+func get_masked_tell_tier() -> int:
+	# Dramatic Foil Overload hides behind a calm Rare tell until mid-flip!
+	if dramatic_upgrade:
+		return 2
+	return get_reveal_tier()
+
+
+func is_flipping() -> bool:
+	return _flipping
+
+
 func flip_face_up() -> void:
-	if not face_down:
+	flip_face_up_tiered(0)
+
+
+func flip_face_up_tiered(combo_idx: int = 0) -> void:
+	if not face_down or _flipping:
 		return
+	_flipping = true
+	var tier := get_reveal_tier()
 	if DisplayServer.get_name() == "headless":
 		face_down = false
+		_flipping = false
 		_rebuild()
+		reveal_apex.emit(self, card_data, is_foil, _rarity, dramatic_upgrade)
+		reveal_finished.emit(self)
 		return
+
+	pivot_offset = (card_size + stage_padding * 2.0) * 0.5
+	var base_z := z_index
+	if tier >= 2:
+		z_index = base_z + (16 if tier >= 3 else 8)
+
 	var tw := create_tween()
-	tw.tween_method(func(a: float): _flip_angle_y = a; _apply_layer_transforms(), 0.0, PI * 0.48, 0.16).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
-	tw.tween_callback(func():
-		face_down = false
-		_rebuild()
-		_flip_angle_y = -PI * 0.48
-		_apply_layer_transforms()
+	if tier <= 1:
+		# Snappy Common / Uncommon flip with ascending pentatonic pitch cascade
+		var pent := [1.0, 1.06, 1.122, 1.26, 1.335]
+		var pitch: float = pent[combo_idx % pent.size()]
+		tw.tween_method(func(a: float): _flip_angle_y = a; _apply_layer_transforms(), 0.0, PI * 0.48, 0.13).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+		tw.tween_callback(func():
+			face_down = false
+			_rebuild()
+			_flip_angle_y = -PI * 0.48
+			_apply_layer_transforms()
+			NoirAudio.play_sfx("flip_uncommon" if tier == 1 else "flip_common", pitch)
+			reveal_apex.emit(self, card_data, is_foil, _rarity, false)
+		)
+		tw.tween_method(func(a: float): _flip_angle_y = a; _apply_layer_transforms(), -PI * 0.48, 0.0, 0.21).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_callback(func():
+			_flipping = false
+			reveal_finished.emit(self)
+		)
+	elif tier == 2:
+		# Weighted Rare reveal with brief lift + smoky noir brass chord
+		tw.set_parallel(true)
+		tw.tween_method(func(a: float): _flip_angle_y = a; _apply_layer_transforms(), 0.0, PI * 0.48, 0.18).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+		tw.tween_property(self, "scale", Vector2(1.07, 1.07), 0.18).set_trans(Tween.TRANS_SINE)
+		tw.chain().tween_callback(func():
+			face_down = false
+			_rebuild()
+			_flip_angle_y = -PI * 0.48
+			_apply_layer_transforms()
+			NoirAudio.play_sfx("flip_rare", randf_range(0.98, 1.03), 1.0)
+			reveal_apex.emit(self, card_data, is_foil, _rarity, false)
+		)
+		tw.set_parallel(true)
+		tw.tween_method(func(a: float): _flip_angle_y = a; _apply_layer_transforms(), -PI * 0.48, 0.0, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_property(self, "scale", Vector2.ONE, 0.30).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.chain().tween_callback(func():
+			z_index = base_z
+			_flipping = false
+			reveal_finished.emit(self)
+		)
+	else:
+		# HERO MOMENT (Epic / Sunpillar Foil) + Optional Mid-Flip Foil Overload Upgrade Proc!
+		tw.set_parallel(true)
+		tw.tween_method(func(a: float): _flip_angle_y = a; _apply_layer_transforms(), 0.0, PI * 0.46, 0.18).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+		tw.tween_property(self, "scale", Vector2(1.13, 1.13), 0.18).set_trans(Tween.TRANS_SINE)
+		if dramatic_upgrade:
+			# Freeze right near the edge, crackle with high-voltage upgrade surge, then shatter open!
+			tw.chain().tween_callback(func():
+				_glitch_flash = 1.0
+				NoirAudio.play_sfx("foil_crack", 1.0, 2.0)
+			)
+			tw.tween_method(func(t_u: float):
+				_glitch_flash = 1.0 - t_u * 0.3
+				if _display_rect != null:
+					_display_rect.position = Vector2(sin(t_u * 75.0) * 5.0, cos(t_u * 62.0) * 3.0)
+				if _back_aura != null:
+					_back_aura.queue_redraw()
+			, 0.0, 1.0, 0.28)
+		tw.chain().tween_callback(func():
+			_glitch_flash = 0.0
+			face_down = false
+			_rebuild()
+			_flip_angle_y = -PI * 0.48
+			_apply_layer_transforms()
+			NoirAudio.play_sfx("flip_epic", 1.0, 2.0)
+			reveal_apex.emit(self, card_data, is_foil, _rarity, dramatic_upgrade)
+		)
+		tw.tween_interval(0.055) # Crisp cinematic hit-stop at apex!
+		tw.set_parallel(true)
+		tw.tween_method(func(a: float): _flip_angle_y = a; _apply_layer_transforms(), -PI * 0.48, 0.0, 0.36).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_property(self, "scale", Vector2(1.04, 1.04), 0.36).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.chain().tween_property(self, "scale", Vector2.ONE, 0.24).set_trans(Tween.TRANS_SINE)
+		tw.tween_callback(func():
+			z_index = base_z
+			_flipping = false
+			if is_foil:
+				_run_auto_parallax_sweep()
+			reveal_finished.emit(self)
+		)
+
+
+func _run_auto_parallax_sweep() -> void:
+	if _hovered or DisplayServer.get_name() == "headless":
+		return
+	var sw := create_tween()
+	sw.tween_method(func(u: float):
+		if _hovered:
+			clear_forced_tilt()
+			return
+		var env := sin(PI * u)
+		var tx := sin(TAU * u) * 0.78 * env
+		var ty := -sin(PI * u * 1.5) * 0.34 * env
+		set_forced_tilt(Vector2(tx, ty), env * 0.92)
+	, 0.0, 1.0, 0.95).set_trans(Tween.TRANS_SINE)
+	sw.tween_callback(func():
+		if not _hovered:
+			clear_forced_tilt()
 	)
-	tw.tween_method(func(a: float): _flip_angle_y = a; _apply_layer_transforms(), -PI * 0.48, 0.0, 0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
 func _process(delta: float) -> void:
 	var dt := minf(delta, 0.033)
+	_time_elapsed += dt
 	if not _forced_pose:
 		# Damped Harmonic Spring integration for physical cardboard weight & smooth overshoot!
 		var acc_t := (_target_tilt - _cur_tilt) * _spring_stiffness - _vel_tilt * _spring_damping
@@ -212,6 +347,20 @@ func _process(delta: float) -> void:
 		_vel_lift += acc_l * dt
 		_cur_lift += _vel_lift * dt
 
+	if face_down and pack_reveal_mode:
+		if _back_aura != null and (_cur_lift > 0.02 or _glitch_flash > 0.01):
+			_back_aura.queue_redraw()
+		if _display_rect != null and not _flipping:
+			var tell_t := get_masked_tell_tier()
+			if tell_t >= 3 and _cur_lift > 0.12:
+				var amp := (_cur_lift - 0.12) * 1.9
+				_display_rect.position = Vector2(sin(_time_elapsed * 54.0) * amp, cos(_time_elapsed * 47.0) * amp * 0.7)
+			elif tell_t == 2 and _cur_lift > 0.25:
+				var amp2 := (_cur_lift - 0.25) * 0.75
+				_display_rect.position = Vector2(sin(_time_elapsed * 38.0) * amp2, 0.0)
+			else:
+				_display_rect.position = Vector2.ZERO
+
 	_apply_layer_transforms()
 
 
@@ -225,6 +374,15 @@ func _apply_layer_transforms() -> void:
 		_outer_mat.set_shader_parameter("rot_rad", Vector2(rot_x, rot_y))
 		_outer_mat.set_shader_parameter("pointer", _cur_ptr)
 		_outer_mat.set_shader_parameter("hover_lift", clampf(_cur_lift, 0.0, 1.0))
+		if face_down and pack_reveal_mode:
+			# Strictly matte/neutral until hovered so unhovered cards never spoil their rarity!
+			var l_val := clampf(_cur_lift, 0.0, 1.0)
+			var tell := get_masked_tell_tier()
+			var active_holo := 0
+			if l_val > 0.06:
+				active_holo = 4 if tell >= 3 else (2 if tell == 2 else (1 if tell == 1 else 0))
+			_outer_mat.set_shader_parameter("holo_style", active_holo)
+			_outer_mat.set_shader_parameter("foil_intensity", smoothstep(0.06, 0.85, l_val) * (1.15 if tell >= 3 else 0.85))
 
 	var p_scale := (1.0 if showcase_mode else 0.58) * parallax_multiplier
 	var base_pos := -_art_overscan_px
@@ -276,6 +434,7 @@ func _rebuild() -> void:
 	_sv = null
 	_display_rect = null
 	_outer_mat = null
+	_back_aura = null
 	_bg_rect = null
 	_bg_mat = null
 	_fg_shadow_rect = null
@@ -317,9 +476,12 @@ func _rebuild() -> void:
 	_outer_mat.shader = load("res://shaders/card_3d_stage.gdshader")
 	_outer_mat.set_shader_parameter("card_scale", Vector2(card_size.x / total_size.x, card_size.y / total_size.y))
 	_outer_mat.set_shader_parameter("card_aspect", card_size.x / maxf(1.0, card_size.y))
-	_outer_mat.set_shader_parameter("holo_style", holo_style if not face_down else (4 if (_rarity == "epic" or is_foil) else (2 if _rarity == "rare" else 0)))
-	_outer_mat.set_shader_parameter("foil_intensity", 1.15 if holo_style == 4 else 1.0)
-	_outer_mat.set_shader_parameter("accent_color", _rarity_border_color())
+	var fd_tell := get_masked_tell_tier()
+	var fd_holo := 0 if pack_reveal_mode else (4 if fd_tell >= 3 else (2 if fd_tell == 2 else (1 if fd_tell == 1 else 0)))
+	var fd_col := ThemePalette.SIGNAL_AMBER if fd_tell == 2 else (ThemePalette.SIGNAL_CYAN if fd_tell == 1 else _rarity_border_color())
+	_outer_mat.set_shader_parameter("holo_style", holo_style if not face_down else fd_holo)
+	_outer_mat.set_shader_parameter("foil_intensity", (1.15 if holo_style == 4 else 1.0) if not face_down else (0.0 if pack_reveal_mode else (1.15 if fd_tell >= 3 else 0.78)))
+	_outer_mat.set_shader_parameter("accent_color", _rarity_border_color() if not face_down else fd_col)
 	_outer_mat.set_shader_parameter("shadow_strength", 0.78 if showcase_mode else 0.62)
 	_display_rect.material = _outer_mat
 	add_child(_display_rect)
@@ -349,12 +511,18 @@ func _build_face_down_stage(sv: SubViewport) -> void:
 		bg.color = ThemePalette.BG_CARBON
 		root_c.add_child(bg)
 
-	# Crisp matte outer border framing the cropped card back
+	# Crisp matte outer border framing the cropped card back (neutral at rest in pack_reveal_mode!)
 	var border := Control.new()
 	border.size = card_size
-	var bcol := ThemePalette.rarity_color(_rarity) if (is_foil or _rarity in ["rare", "epic"]) else ThemePalette.LINE_BRIGHT
-	border.draw.connect(func(): border.draw_rect(Rect2(1.2, 1.2, card_size.x - 2.4, card_size.y - 2.4), bcol, false, 2.0 if is_foil else 1.2))
+	var rest_col := ThemePalette.LINE_BRIGHT if pack_reveal_mode else (ThemePalette.rarity_color(_rarity) if (is_foil or _rarity in ["rare", "epic"]) else ThemePalette.LINE_BRIGHT)
+	border.draw.connect(func(): border.draw_rect(Rect2(1.2, 1.2, card_size.x - 2.4, card_size.y - 2.4), rest_col, false, 1.6))
 	root_c.add_child(border)
+
+	# Dynamic Pre-Flip Hover Rarity Tell & Mid-Flip Foil Overload Crack Overlay
+	_back_aura = Control.new()
+	_back_aura.size = card_size
+	_back_aura.draw.connect(_draw_face_down_tell)
+	root_c.add_child(_back_aura)
 
 	var hint_bg := ColorRect.new()
 	hint_bg.position = Vector2(12, card_size.y - 24)
@@ -366,11 +534,71 @@ func _build_face_down_stage(sv: SubViewport) -> void:
 	hint.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	hint.text = "DECRYPT // CLICK"
+	hint.text = "SCAN // DECRYPT" if pack_reveal_mode else "DECRYPT // CLICK"
 	hint.add_theme_font_override("font", ThemePalette.font_mono)
 	hint.add_theme_font_size_override("font_size", 10 if showcase_mode else 8)
-	hint.add_theme_color_override("font_color", ThemePalette.SIGNAL_VOLT if is_foil else ThemePalette.BONE_WHITE)
+	hint.add_theme_color_override("font_color", ThemePalette.TEXT_MUTED if pack_reveal_mode else (ThemePalette.SIGNAL_VOLT if is_foil else ThemePalette.BONE_WHITE))
 	hint_bg.add_child(hint)
+
+
+func _draw_face_down_tell() -> void:
+	if _back_aura == null:
+		return
+	var c := _back_aura
+	var w := card_size.x
+	var h := card_size.y
+	var lift := clampf(_cur_lift, 0.0, 1.0)
+
+	# Mid-flip Foil Overload high-voltage glitch shatter!
+	if _glitch_flash > 0.01:
+		var gcol := ThemePalette.SIGNAL_VOLT if fmod(_time_elapsed * 26.0, 2.0) < 1.0 else Color("#FF46B5")
+		c.draw_rect(Rect2(0, 0, w, h), gcol * Color(1, 1, 1, 0.34 * _glitch_flash), true)
+		c.draw_rect(Rect2(2, 2, w - 4, h - 4), Color(1, 1, 1, 0.95 * _glitch_flash), false, 3.5)
+		c.draw_line(Vector2(w * 0.15, h * 0.12), Vector2(w * 0.88, h * 0.72), Color.WHITE, 2.4)
+		c.draw_line(Vector2(w * 0.76, h * 0.18), Vector2(w * 0.22, h * 0.85), gcol, 2.2)
+		return
+
+	if not pack_reveal_mode or lift < 0.04:
+		return
+
+	var tell := get_masked_tell_tier()
+	var pulse := 0.55 + 0.45 * sin(_time_elapsed * (9.0 if tell >= 3 else 5.2))
+	var col := ThemePalette.BONE_WHITE
+	if tell == 1:
+		col = ThemePalette.SIGNAL_CYAN
+	elif tell == 2:
+		col = ThemePalette.SIGNAL_AMBER
+	elif tell >= 3:
+		col = Color.from_hsv(fmod(_time_elapsed * 0.65, 1.0), 0.82, 1.0)
+
+	# Escalating inner rim glow on hover
+	c.draw_rect(Rect2(1.5, 1.5, w - 3.0, h - 3.0), col * Color(1, 1, 1, lift * (0.45 + 0.55 * pulse)), false, 1.8 + float(tell) * 0.9)
+	if tell >= 1:
+		# Corner telemetry brackets
+		var bl := 12.0 + float(tell) * 3.0
+		var bc := col * Color(1, 1, 1, lift * 0.95)
+		c.draw_line(Vector2(5, 5), Vector2(5 + bl, 5), bc, 2.0)
+		c.draw_line(Vector2(5, 5), Vector2(5, 5 + bl), bc, 2.0)
+		c.draw_line(Vector2(w - 5, 5), Vector2(w - 5 - bl, 5), bc, 2.0)
+		c.draw_line(Vector2(w - 5, 5), Vector2(w - 5, 5 + bl), bc, 2.0)
+		c.draw_line(Vector2(5, h - 5), Vector2(5 + bl, h - 5), bc, 2.0)
+		c.draw_line(Vector2(5, h - 5), Vector2(5, h - 5 - bl), bc, 2.0)
+		c.draw_line(Vector2(w - 5, h - 5), Vector2(w - 5 - bl, h - 5), bc, 2.0)
+		c.draw_line(Vector2(w - 5, h - 5), Vector2(w - 5, h - 5 - bl), bc, 2.0)
+
+	if tell >= 2:
+		# Sweeping horizontal telemetry scan bar + top signal classification tag
+		var scan_y := fmod(_time_elapsed * (110.0 if tell >= 3 else 68.0), h - 16.0) + 8.0
+		c.draw_line(Vector2(4, scan_y), Vector2(w - 4, scan_y), col * Color(1, 1, 1, lift * 0.55), 2.5 if tell >= 3 else 1.5)
+		var tag_r := Rect2(14, 12, w - 28, 18)
+		c.draw_rect(tag_r, Color(0.02, 0.03, 0.04, 0.86 * lift), true)
+		c.draw_rect(tag_r, col * Color(1, 1, 1, lift * 0.92), false, 1.3)
+		var tag_txt := "⚡ HOLO ANOMALY" if tell >= 3 else "◆ HIGH SIGNAL"
+		c.draw_string(ThemePalette.font_mono, Vector2(tag_r.position.x, tag_r.position.y + 13), tag_txt, HORIZONTAL_ALIGNMENT_CENTER, int(tag_r.size.x), 8, col * Color(1, 1, 1, lift))
+
+	if tell >= 3:
+		# Prismatic double glow frame for Epic / Sunpillar Foil!
+		c.draw_rect(Rect2(5, 5, w - 10, h - 10), ThemePalette.SIGNAL_VOLT * Color(1, 1, 1, lift * 0.45 * pulse), false, 1.4)
 
 
 func _build_face_up_stage(sv: SubViewport) -> void:
@@ -766,7 +994,8 @@ func _gui_input(event: InputEvent) -> void:
 		_target_lift = 1.0
 	elif event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_LEFT:
-			NoirAudio.play_sfx("click")
+			if not (face_down and pack_reveal_mode):
+				NoirAudio.play_sfx("click")
 			card_clicked.emit(card_data, card_index)
 		elif event.button_index == MOUSE_BUTTON_RIGHT and not face_down:
 			NoirAudio.play_sfx("click")
@@ -778,9 +1007,22 @@ func _notification(what: int) -> void:
 		_hovered = true
 		_forced_pose = false
 		_target_lift = 1.0
+		if face_down and pack_reveal_mode and not _flipping:
+			if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+				card_clicked.emit(card_data, card_index)
+			elif not _hover_tell_played:
+				_hover_tell_played = true
+				var tell := get_masked_tell_tier()
+				if tell >= 3:
+					NoirAudio.play_sfx("hover_epic", randf_range(0.96, 1.05), -1.0)
+				elif tell == 2:
+					NoirAudio.play_sfx("hover_rare", randf_range(0.96, 1.05), -2.0)
+				elif tell == 1:
+					NoirAudio.play_sfx("hover_uncommon", randf_range(0.96, 1.05), -4.0)
 		card_hovered.emit(card_data)
 	elif what == NOTIFICATION_MOUSE_EXIT:
 		_hovered = false
+		_hover_tell_played = false
 		if not _forced_pose:
 			if view_mode == ViewMode.EXPLODED_3D:
 				_target_tilt = Vector2(0.68, -0.28)
