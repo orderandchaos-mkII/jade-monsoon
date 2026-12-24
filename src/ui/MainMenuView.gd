@@ -110,9 +110,9 @@ func _build_ui() -> void:
 	left_vb.set_anchors_preset(Control.PRESET_LEFT_WIDE)
 	left_vb.offset_left = 54
 	left_vb.offset_right = 478
-	left_vb.offset_top = 26
-	left_vb.offset_bottom = -58
-	left_vb.add_theme_constant_override("separation", 7)
+	left_vb.offset_top = 22
+	left_vb.offset_bottom = -62
+	left_vb.add_theme_constant_override("separation", 6)
 	add_child(left_vb)
 
 	# 4A. Top Industrial Signal Ribbon (Live Pill + Orange Index + Emblem + Barcode)
@@ -138,17 +138,19 @@ func _build_ui() -> void:
 
 	var idx_pill := PanelContainer.new()
 	var ip_sb := StyleBoxFlat.new()
-	ip_sb.bg_color = ThemePalette.SIGNAL_ORANGE
+	ip_sb.bg_color = ThemePalette.BG_ELEVATED
+	ip_sb.border_color = ThemePalette.LINE_BRIGHT
+	ip_sb.set_border_width_all(1)
 	ip_sb.content_margin_left = 6
 	ip_sb.content_margin_right = 6
-	ip_sb.content_margin_top = 2
-	ip_sb.content_margin_bottom = 2
+	ip_sb.content_margin_top = 1
+	ip_sb.content_margin_bottom = 1
 	idx_pill.add_theme_stylebox_override("panel", ip_sb)
 	tag_hb.add_child(idx_pill)
 
 	var idx_l := Label.new()
 	idx_l.text = "V.09"
-	ThemePalette.style_mono_label(idx_l, 9, ThemePalette.BG_CARBON, true)
+	ThemePalette.style_mono_label(idx_l, 9, ThemePalette.INDUSTRIAL_WHITE, true)
 	idx_pill.add_child(idx_l)
 
 	var coord_l := Label.new()
@@ -246,7 +248,7 @@ func _build_ui() -> void:
 		meta3.add_child(mvb)
 
 	var gap := Control.new()
-	gap.custom_minimum_size = Vector2(0, 4)
+	gap.custom_minimum_size = Vector2(0, 2)
 	left_vb.add_child(gap)
 
 	# 4C. Bespoke Brutalist Command Rail Buttons (01 Pure Signal Orange Hero / 02 & 03 Forged Graphite + White!)
@@ -320,7 +322,7 @@ func _build_ui() -> void:
 	_tut_badge_panel.add_child(_tut_badge_lbl)
 
 	var tut_slab := _make_command_slab(
-		"04", "FIELD BOOTCAMP", "BIDDING, COLLECTORS, VP, DICE & COUNTERS  ·  +150S",
+		"04", "FIELD BOOTCAMP", "BIDDING · COLLECTORS · VP · STACK  ·  +150S",
 		ThemePalette.INDUSTRIAL_WHITE, false, _tut_badge_panel,
 		func(): start_tutorial.emit()
 	)
@@ -343,7 +345,7 @@ func _build_ui() -> void:
 	_adv_tut_badge_panel.add_child(_adv_tut_badge_lbl)
 
 	var adv_tut_slab := _make_command_slab(
-		"05", "ADVANCED OPS", "MERCENARIES, FLYING, FOBS, MAJORITY VP & HQ KILL  ·  +150S",
+		"05", "ADVANCED OPS", "MERCENARIES · AIR · FOBS · HQ KILL  ·  +150S",
 		ThemePalette.SIGNAL_CYAN, false, _adv_tut_badge_panel,
 		func(): start_advanced_tutorial.emit()
 	)
@@ -608,7 +610,7 @@ func _make_vbar() -> ColorRect:
 
 func _make_command_slab(idx_txt: String, title_txt: String, sub_txt: String, accent: Color, is_hero: bool, right_widget: Control, cb: Callable) -> Button:
 	var btn := Button.new()
-	btn.custom_minimum_size = Vector2(420, 58 if is_hero else 52)
+	btn.custom_minimum_size = Vector2(420, 54 if is_hero else 47)
 	btn.text = ""
 	if is_hero:
 		ThemePalette.apply_solid_cta_button(btn, accent)

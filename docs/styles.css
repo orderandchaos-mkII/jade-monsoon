@@ -49,21 +49,22 @@
 }
 
 :root {
-  --carbon: #06080a;
-  --panel: #0b1015;
-  --panel-glass: rgba(10, 14, 19, 0.86);
-  --line: rgba(255, 255, 255, 0.11);
-  --line-bright: rgba(255, 255, 255, 0.24);
+  --carbon: #07090b;
+  --panel: #0b0f13;
+  --panel-glass: rgba(11, 15, 19, 0.88);
+  --line: rgba(255, 255, 255, 0.12);
+  --line-bright: rgba(255, 255, 255, 0.25);
   --volt: #c8ff2e;
   --cyan: #00e5ff;
   --red: #ff3b30;
-  --amber: #f2b84b;
+  --amber: #f2a93b;
+  --gold: #f2b84b;
   --teal: #00e5c3;
   --crimson: #ff3b6b;
   --rust: #ff7a2e;
   --bone: #f3efe8;
-  --muted: #8b9ca6;
-  --faint: #55636d;
+  --muted: #94a5b0;
+  --faint: #738591;
 
   --f-poster: 'DINishCondensed', Impact, sans-serif;
   --f-exp: 'DINishExpanded', sans-serif;

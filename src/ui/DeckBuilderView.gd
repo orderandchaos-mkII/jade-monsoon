@@ -433,8 +433,8 @@ func _build_ui() -> void:
 	for spec in [
 		["unit", "UNT", ThemePalette.SIGNAL_VOLT],
 		["facility", "FAC", ThemePalette.INDUSTRIAL_WHITE],
-		["tech", "TCH", ThemePalette.TEXT_MUTED],
-		["combat", "TAC", ThemePalette.SIGNAL_ORANGE],
+		["tech", "TCH", ThemePalette.SIGNAL_CYAN],
+		["combat", "TAC", ThemePalette.SIGNAL_AMBER],
 	]:
 		var cp := PanelContainer.new()
 		cp.size_flags_horizontal = Control.SIZE_EXPAND_FILL

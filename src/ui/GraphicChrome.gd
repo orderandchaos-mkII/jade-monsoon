@@ -151,9 +151,9 @@ static func make_ap_pip_bar(cur_ap: int, max_ap: int) -> Control:
 			var ry: float = 1.0 + float(row_i) * (ch + gy)
 			var rect := Rect2(rx, ry, cw, ch)
 			if i < cur_ap:
-				# Crisp Industrial White active AP cells; last 2 reserve AP flip to Signal Orange with Jet Carbon ink!
+				# Crisp Industrial White active AP cells; last 2 reserve AP flip to Ochre Amber caution with Jet Carbon ink!
 				var is_crit := (cur_ap <= 2)
-				var fill_c := ThemePalette.SIGNAL_ORANGE if is_crit else ThemePalette.INDUSTRIAL_WHITE
+				var fill_c := ThemePalette.SIGNAL_AMBER if is_crit else ThemePalette.INDUSTRIAL_WHITE
 				var poly := PackedVector2Array([
 					Vector2(rx, ry),
 					Vector2(rx + cw - 3.5, ry),
@@ -208,11 +208,11 @@ static func make_vp_race_bar(my_vp: int, opp_vp: int, target_vp: int) -> Control
 		ctrl.draw_rect(Rect2(0.5, 0.5, w - 1.0, 4.0), ThemePalette.LINE_BRIGHT * Color(1, 1, 1, 0.65), false, 1.0)
 		if my_t > 0.0:
 			ctrl.draw_rect(Rect2(0.0, 0.0, maxf(5.0, w * my_t), 5.0), ThemePalette.SIGNAL_VOLT, true)
-		# Bottom 4px track: Opponent VP (Signal Orange)
+		# Bottom 4px track: Opponent VP (Swiss Vermilion Red — matches opponent VP numeral!)
 		ctrl.draw_rect(Rect2(0.0, 7.0, w, 4.0), Color(0.09, 0.115, 0.135, 0.98), true)
 		ctrl.draw_rect(Rect2(0.5, 7.5, w - 1.0, 3.0), ThemePalette.LINE_CRISP, false, 1.0)
 		if opp_t > 0.0:
-			ctrl.draw_rect(Rect2(0.0, 7.0, maxf(5.0, w * opp_t), 4.0), ThemePalette.SIGNAL_ORANGE, true)
+			ctrl.draw_rect(Rect2(0.0, 7.0, maxf(5.0, w * opp_t), 4.0), ThemePalette.SIGNAL_RED, true)
 		# Quarter-milestone tick marks across both tracks
 		for qi in range(1, 4):
 			var qx: float = w * (float(qi) * 0.25)

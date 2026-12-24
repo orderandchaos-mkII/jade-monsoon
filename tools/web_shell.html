@@ -5,12 +5,33 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
 <title>$GODOT_PROJECT_NAME — Playable WebAssembly Terminal</title>
 <style>
+  @font-face {
+    font-family: 'DINishCondensed';
+    src: url('../fonts/DINishCondensed-Black.otf') format('opentype');
+    font-weight: 900; font-style: normal; font-display: swap;
+  }
+  @font-face {
+    font-family: 'SpaceGrotesk';
+    src: url('../fonts/SpaceGrotesk-Medium.ttf') format('truetype');
+    font-weight: 500; font-style: normal; font-display: swap;
+  }
+  @font-face {
+    font-family: 'GeistMono';
+    src: url('../fonts/GeistMono-Medium.ttf') format('truetype');
+    font-weight: 500; font-style: normal; font-display: swap;
+  }
+  @font-face {
+    font-family: 'GeistMono';
+    src: url('../fonts/GeistMono-Bold.ttf') format('truetype');
+    font-weight: 700; font-style: normal; font-display: swap;
+  }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body {
     width: 100%; height: 100%; overflow: hidden;
     background: #07090b; color: #f3efe8;
-    font-family: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
+    font-family: 'GeistMono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
     touch-action: none;
+    -webkit-font-smoothing: antialiased;
   }
   #canvas {
     display: block; width: 100%; height: 100%;
@@ -19,42 +40,61 @@
   #status {
     position: fixed; inset: 0;
     display: flex; flex-direction: column; align-items: center; justify-content: center;
-    background: radial-gradient(circle at 50% 42%, #0e161d 0%, #07090b 72%);
+    background:
+      linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+      radial-gradient(circle at 50% 42%, #0e161d 0%, #07090b 72%);
+    background-size: 48px 48px, 48px 48px, 100% 100%;
     z-index: 20; transition: opacity 0.35s ease;
   }
   #status.hidden { opacity: 0; pointer-events: none; }
   .boot-box {
-    width: min(520px, 88vw);
-    border: 1px solid rgba(200, 255, 46, 0.35);
+    position: relative;
+    width: min(540px, 90vw);
+    border: 1px solid #2b3a45;
+    border-top: 3px solid #c8ff2e;
     border-left: 4px solid #c8ff2e;
-    background: rgba(7, 10, 14, 0.92);
-    padding: 24px 28px;
+    background: rgba(7, 9, 11, 0.95);
+    padding: 26px 28px 24px;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);
+  }
+  .boot-row {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; margin-bottom: 12px;
   }
   .boot-tag {
     display: inline-block;
     background: #c8ff2e; color: #07090b;
-    font-size: 11px; font-weight: 800; letter-spacing: 0.12em;
-    padding: 3px 8px; margin-bottom: 12px;
+    font-size: 10px; font-weight: 700; letter-spacing: 0.12em;
+    padding: 3px 8px;
+  }
+  .boot-ver {
+    font-size: 10px; color: #6e808c; letter-spacing: 0.12em;
   }
   .boot-title {
-    font-size: 28px; font-weight: 900; letter-spacing: 0.04em;
-    text-transform: uppercase; color: #f3efe8; margin-bottom: 6px;
+    font-family: 'DINishCondensed', Impact, sans-serif;
+    font-size: 44px; font-weight: 900; letter-spacing: 0.02em; line-height: 0.92;
+    text-transform: uppercase; color: #f3efe8; margin-bottom: 8px;
   }
+  .boot-title span { color: #c8ff2e; }
   .boot-sub {
-    font-size: 12px; color: #8b9ca6; letter-spacing: 0.06em; margin-bottom: 18px;
+    font-family: 'SpaceGrotesk', -apple-system, sans-serif;
+    font-size: 12.5px; color: #94a5b0; letter-spacing: 0.03em; margin-bottom: 18px;
   }
   .bar-track {
-    width: 100%; height: 6px; background: rgba(255,255,255,0.08);
+    width: 100%; height: 6px; background: #13191f;
+    border: 1px solid #2b3a45;
     overflow: hidden; margin-bottom: 10px;
   }
   .bar-fill {
     width: 4%; height: 100%; background: linear-gradient(90deg, #00e5ff, #c8ff2e);
     transition: width 0.14s linear;
   }
-  #status-text { font-size: 11px; color: #00e5ff; letter-spacing: 0.08em; }
+  #status-text { font-size: 11px; font-weight: 700; color: #00e5ff; letter-spacing: 0.08em; }
   #status-err {
     display: none; margin-top: 14px; padding: 10px 12px;
-    border: 1px solid #ff3b30; background: rgba(255,59,48,0.12);
+    border: 1px solid #ff3b30; border-left: 3px solid #ff3b30;
+    background: rgba(255, 59, 48, 0.12);
     color: #ff9c96; font-size: 12px; line-height: 1.45;
   }
 </style>
@@ -64,9 +104,12 @@ $GODOT_HEAD_INCLUDE
 <canvas id="canvas">HTML5 canvas is not supported by your browser.</canvas>
 <div id="status">
   <div class="boot-box">
-    <div class="boot-tag">VESPERA-IV // WASM TERMINAL</div>
-    <div class="boot-title">JADE MONSOON</div>
-    <div class="boot-sub">INITIALIZING WEBGL2 SHADERS &amp; 350-CARD WARDECK ENGINE</div>
+    <div class="boot-row">
+      <div class="boot-tag">● VESPERA-IV // WASM TERMINAL</div>
+      <div class="boot-ver">WEBGL2 · NEURAL AI</div>
+    </div>
+    <div class="boot-title">JADE <span>MONSOON</span></div>
+    <div class="boot-sub">Initializing WebGL2 shaders, 350-card wardeck engine &amp; distilled neural AI.</div>
     <div class="bar-track"><div class="bar-fill" id="bar"></div></div>
     <div id="status-text">CONNECTING TO STREAM...</div>
     <div id="status-err"></div>

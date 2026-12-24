@@ -41,8 +41,9 @@ const BONE_WHITE := Color("#F3EFE8")       # Archival Paper Bone
 const INDUSTRIAL_WHITE := Color("#F3EFE8") # Alias -> Archival Paper Bone
 const GRAPHITE_SURFACE := Color("#11171D") # Slate-Carbon Surface
 const GRAPHITE_CELL := Color("#0A0E12")    # Slate-Carbon Cell
-const TEXT_MUTED := Color("#8B9CA6")
-const TEXT_FAINT := Color("#51626D")
+const TEXT_MUTED := Color("#94A5B0")
+const TEXT_FAINT := Color("#6E808C")
+const TEXT_DISABLED := Color("#7D909C")
 
 # Primary UI accent alias -> routes chrome & active indicators cleanly to SIGNAL_VOLT (#C8FF2E)
 const SIGNAL_ORANGE := Color("#C8FF2E")
@@ -271,13 +272,13 @@ func apply_button_theme(btn: Button, accent: Color = SIGNAL_VOLT) -> void:
 	btn.add_theme_stylebox_override("normal", make_button_style(accent, false, false))
 	btn.add_theme_stylebox_override("hover", make_button_style(accent, true, false))
 	btn.add_theme_stylebox_override("pressed", make_button_style(accent, false, true))
-	btn.add_theme_stylebox_override("disabled", make_panel_style(Color(0.03, 0.04, 0.05, 0.72), LINE_FAINT, 1, 0, 6))
+	btn.add_theme_stylebox_override("disabled", make_panel_style(Color(0.052, 0.068, 0.084, 0.88), LINE_CRISP, 1, 0, 6))
 	btn.add_theme_color_override("font_color", BONE_WHITE)
 	var lum := accent.r * 0.299 + accent.g * 0.587 + accent.b * 0.114
 	var hover_ink := BG_CARBON if lum > 0.42 else Color.WHITE
 	btn.add_theme_color_override("font_hover_color", hover_ink)
 	btn.add_theme_color_override("font_pressed_color", hover_ink)
-	btn.add_theme_color_override("font_disabled_color", TEXT_FAINT)
+	btn.add_theme_color_override("font_disabled_color", TEXT_DISABLED)
 
 
 func apply_solid_cta_button(btn: Button, accent: Color = SIGNAL_VOLT) -> void:
@@ -300,13 +301,13 @@ func apply_solid_cta_button(btn: Button, accent: Color = SIGNAL_VOLT) -> void:
 	btn.add_theme_stylebox_override("normal", norm)
 	btn.add_theme_stylebox_override("hover", hov)
 	btn.add_theme_stylebox_override("pressed", norm)
-	btn.add_theme_stylebox_override("disabled", make_panel_style(BG_ASPHALT, LINE_FAINT, 1, 0, 7))
+	btn.add_theme_stylebox_override("disabled", make_panel_style(Color(0.055, 0.072, 0.088, 0.90), LINE_CRISP, 1, 0, 7))
 	var lum := accent.r * 0.299 + accent.g * 0.587 + accent.b * 0.114
 	var norm_ink := BG_CARBON if lum > 0.42 else Color.WHITE
 	btn.add_theme_color_override("font_color", norm_ink)
 	btn.add_theme_color_override("font_hover_color", BG_CARBON)
 	btn.add_theme_color_override("font_pressed_color", norm_ink)
-	btn.add_theme_color_override("font_disabled_color", TEXT_FAINT)
+	btn.add_theme_color_override("font_disabled_color", TEXT_DISABLED)
 
 
 func make_input_style(focused: bool = false) -> StyleBoxFlat:
@@ -348,7 +349,7 @@ func build_global_theme() -> Theme:
 	t.set_stylebox("normal", "Button", make_button_style(SIGNAL_VOLT, false, false))
 	t.set_stylebox("hover", "Button", make_button_style(SIGNAL_VOLT, true, false))
 	t.set_stylebox("pressed", "Button", make_button_style(SIGNAL_VOLT, false, true))
-	t.set_stylebox("disabled", "Button", make_panel_style(BG_VOID, LINE_FAINT, 1, 0, 6))
+	t.set_stylebox("disabled", "Button", make_panel_style(Color(0.052, 0.068, 0.084, 0.88), LINE_CRISP, 1, 0, 6))
 	t.set_stylebox("normal", "LineEdit", make_input_style(false))
 	t.set_stylebox("focus", "LineEdit", make_input_style(true))
 	t.set_stylebox("normal", "OptionButton", make_input_style(false))
@@ -359,6 +360,7 @@ func build_global_theme() -> Theme:
 	t.set_color("font_color", "Label", BONE_WHITE)
 	t.set_color("font_color", "Button", BONE_WHITE)
 	t.set_color("font_hover_color", "Button", BG_CARBON)
+	t.set_color("font_disabled_color", "Button", TEXT_DISABLED)
 	t.set_color("font_color", "LineEdit", BONE_WHITE)
 	t.set_color("font_placeholder_color", "LineEdit", TEXT_FAINT)
 	t.set_color("default_color", "RichTextLabel", BONE_WHITE)

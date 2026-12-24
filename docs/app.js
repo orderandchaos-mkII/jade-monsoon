@@ -164,11 +164,11 @@
       chips: ['DROP-POD DEPLOY', 'HEAVY ARMOR', 'ARTILLERY BARRAGE', 'ORBITAL STRIKES', 'TIER III APEX'],
       hq: 'Archon Bastion / Orbital Carrier Helios',
       res: 'Alloy + Manpower Focus',
-      apex: 'Archon Strider Mk.IX (10/9/6)',
+      apex: 'Archon Strider Mk.IX (5/5/6)',
       card: {
         id: 'sol_dreadnought', pts: '10', name: 'ARCHON STRIDER MK.IX',
         sub: 'SOL.T3 // ARMOR // HOLO', ab: 'BREAKTHROUGH · HEAVY ARMOR · ARTILLERY BARRAGE',
-        atk: '10', def: '9', hp: '6'
+        atk: '5', def: '5', hp: '6'
       }
     },
     riverine: {
@@ -180,11 +180,11 @@
       chips: ['AIRLIFT', 'MOBILE SPAWN APC', 'DEFOLIATE', 'SUPPLY DROPS', 'HOT-LZ REINFORCE'],
       hq: 'Firebase Saigon-9 / Command Barge Mekong-4',
       res: 'Juice + Manpower Focus',
-      apex: 'AC-99 Monsoon Gunship (8/5/4)',
+      apex: 'AC-99 Monsoon Gunship (5/3/5)',
       card: {
         id: 'riv_spooky', pts: '10', name: 'AC-99 MONSOON GUNSHIP',
         sub: 'RIV.T3 // AIR // HOLO', ab: 'ARTILLERY BARRAGE · BREAKTHROUGH · AIRLIFT',
-        atk: '8', def: '5', hp: '4'
+        atk: '5', def: '3', hp: '5'
       }
     },
     mycelial: {
@@ -196,11 +196,11 @@
       chips: ['REGENERATION', 'SPORE RECLAIM', 'VOLATILE DETONATORS', 'ROOT-TAP SHRINE', 'DISCARD RECURSION'],
       hq: 'The Mother Cap / Abyssal Spore Heart',
       res: 'Resin + Manpower Focus',
-      apex: 'Mycelial Leviathan (9/8/6)',
+      apex: 'Mycelial Leviathan (5/4/6)',
       card: {
         id: 'myc_goliath', pts: '10', name: 'MYCELIAL LEVIATHAN',
         sub: 'MYC.T3 // ARMOR // HOLO', ab: 'BREAKTHROUGH · REGEN · SPORE RECLAIM',
-        atk: '9', def: '8', hp: '6'
+        atk: '5', def: '4', hp: '6'
       }
     },
     kuronoir: {
@@ -212,11 +212,11 @@
       chips: ['STEALTH & RECON', 'ZERO-DAY COUNTER', 'STACK HIJACK', 'PILLAGE & BOUNTY', '2→1 BLACK MARKET'],
       hq: 'Blue Note Spire / Velvet Syndicate Spire',
       res: 'Juice + Resin Focus',
-      apex: "Agent Rei 'Sax' Kuroda (5/3/3)",
+      apex: "Agent Rei 'Sax' Kuroda (2/1/3)",
       card: {
         id: 'kur_hero_rei', pts: '08', name: "AGENT REI 'SAX' KURODA",
         sub: 'KUR.T2 // SPY // HOLO', ab: 'SPY · ASSASSINATE · SABOTAGE · SNIPER',
-        atk: '5', def: '3', hp: '3'
+        atk: '2', def: '1', hp: '3'
       }
     },
     rusted: {
@@ -228,11 +228,11 @@
       chips: ['HEAVY ARMOR', 'SIEGE (+2 VS FAC)', 'SCRAP RECLAIM', 'RAIL-ARTILLERY SILO', 'ANTI-AIR FLAK'],
       hq: 'Furnace Core Zero / Scrap-Cathedral Kiln',
       res: 'Alloy + Resin Focus',
-      apex: 'Aegis-Zero Behemoth (9/9/6)',
+      apex: 'Aegis-Zero Behemoth (5/4/6)',
       card: {
         id: 'rus_colossus', pts: '10', name: 'AEGIS-ZERO BEHEMOTH',
         sub: 'RUS.T3 // ARMOR // HOLO', ab: 'HEAVY ARMOR · BREAKTHROUGH · SIEGE',
-        atk: '9', def: '9', hp: '6'
+        atk: '5', def: '4', hp: '6'
       }
     }
   };

@@ -132,7 +132,7 @@ func _build_ui() -> void:
 	# Row 4: Live Action Pointer Pill
 	_action_pill = PanelContainer.new()
 	var apsb := StyleBoxFlat.new()
-	apsb.bg_color = Color(0.11, 0.044, 0.024, 0.96)
+	apsb.bg_color = Color(0.052, 0.078, 0.028, 0.96)
 	apsb.border_color = ThemePalette.SIGNAL_ORANGE
 	apsb.set_border_width_all(1)
 	apsb.border_width_left = 3

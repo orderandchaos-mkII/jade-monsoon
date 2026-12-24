@@ -197,8 +197,8 @@ func _draw_modal_backdrop() -> void:
 
 	# Vertical Swiss Structural Divider + Crosshair Fiducial
 	c.draw_line(Vector2(bay_w, 10), Vector2(bay_w, h - 10), ThemePalette.LINE_CRISP, 1.0)
-	c.draw_line(Vector2(bay_w - 5, 34), Vector2(bay_w + 5, 34), ThemePalette.SIGNAL_ORANGE * Color(1, 1, 1, 0.78), 1.2)
-	c.draw_line(Vector2(bay_w, 29), Vector2(bay_w, 39), ThemePalette.SIGNAL_ORANGE * Color(1, 1, 1, 0.78), 1.2)
+	c.draw_line(Vector2(bay_w - 5, 34), Vector2(bay_w + 5, 34), _wm_accent * Color(1, 1, 1, 0.78), 1.2)
+	c.draw_line(Vector2(bay_w, 29), Vector2(bay_w, 39), _wm_accent * Color(1, 1, 1, 0.78), 1.2)
 
 	# Giant Ghosted DINish Condensed Black Watermark Index Numeral
 	var font_p: Font = ThemePalette.font_poster if ThemePalette.font_poster != null else ThemeDB.fallback_font
@@ -236,8 +236,8 @@ func _refresh_showcase() -> void:
 	var pts := int(_card_data.get("deck_points", 0))
 
 	_wm_num = "HQ" if ctype == "hq" else "%02d" % pts
-	_wm_accent = ThemePalette.SIGNAL_ORANGE
-	_top_bar_strip.color = ThemePalette.SIGNAL_ORANGE
+	_wm_accent = accent
+	_top_bar_strip.color = accent
 	_watermark_ctrl.queue_redraw()
 
 	_card_stage = ParallaxCardStage.new()
@@ -266,7 +266,7 @@ func _refresh_showcase() -> void:
 
 	var fac_pill := PanelContainer.new()
 	var fp_sb := StyleBoxFlat.new()
-	fp_sb.bg_color = ThemePalette.SIGNAL_ORANGE
+	fp_sb.bg_color = accent
 	fp_sb.content_margin_left = 7
 	fp_sb.content_margin_right = 7
 	fp_sb.content_margin_top = 2
@@ -304,7 +304,7 @@ func _refresh_showcase() -> void:
 	title_l.remove_theme_color_override("font_shadow_color")
 	title_box.add_child(title_l)
 
-	title_box.add_child(GraphicChrome.make_ruler_strip(ThemePalette.SIGNAL_ORANGE, 10.0, 0.18, true))
+	title_box.add_child(GraphicChrome.make_ruler_strip(accent, 10.0, 0.18, true))
 
 	# 3. CONTIGUOUS 4-CELL SWISS SPECIMEN SPECIFICATION GRID (Zero floaty gaps!)
 	var spec_frame := PanelContainer.new()
@@ -314,13 +314,13 @@ func _refresh_showcase() -> void:
 	var spec_grid := HBoxContainer.new()
 	spec_grid.add_theme_constant_override("separation", 0)
 	spec_frame.add_child(spec_grid)
-	spec_grid.add_child(_make_spec_cell("01", "WARDECK", "HQ" if ctype == "hq" else "%02d PTS" % pts, ThemePalette.SIGNAL_ORANGE, 0.95))
+	spec_grid.add_child(_make_spec_cell("01", "WARDECK", "HQ" if ctype == "hq" else "%02d PTS" % pts, accent, 0.95, accent))
 	spec_grid.add_child(_make_vrule())
-	spec_grid.add_child(_make_spec_cell("02", "DEPLOY COST", CardDB.format_cost(_card_data.get("cost", {})), ThemePalette.INDUSTRIAL_WHITE, 1.55))
+	spec_grid.add_child(_make_spec_cell("02", "DEPLOY COST", CardDB.format_cost(_card_data.get("cost", {})), ThemePalette.INDUSTRIAL_WHITE, 1.55, accent))
 	spec_grid.add_child(_make_vrule())
-	spec_grid.add_child(_make_spec_cell("03", "ACTION", "%02d AP" % int(_card_data.get("ap_cost", 0)), ThemePalette.INDUSTRIAL_WHITE, 0.85))
+	spec_grid.add_child(_make_spec_cell("03", "ACTION", "%02d AP" % int(_card_data.get("ap_cost", 0)), ThemePalette.INDUSTRIAL_WHITE, 0.85, accent))
 	spec_grid.add_child(_make_vrule())
-	spec_grid.add_child(_make_spec_cell("04", "ARCHIVE", "%d/%d · ★%d" % [owned, max_c, foils], ThemePalette.TEXT_MUTED, 1.0))
+	spec_grid.add_child(_make_spec_cell("04", "ARCHIVE", "%d/%d · ★%d" % [owned, max_c, foils], ThemePalette.TEXT_MUTED, 1.0, accent))
 
 	# 4. CONTIGUOUS 5-CELL BRUTALIST COMBAT MATRIX OR INDUSTRIAL DIRECTIVE PLATE
 	if ctype in ["unit", "hero", "facility", "hq"]:
@@ -331,11 +331,11 @@ func _refresh_showcase() -> void:
 		stat_hb.add_theme_constant_override("separation", 0)
 		stat_frame.add_child(stat_hb)
 		var specs := [
-			["A1", "ATK DICE", int(_card_data.get("attack", 0)), 5.0, ThemePalette.SIGNAL_ORANGE],
-			["A2", "DEF DICE", int(_card_data.get("defense", 0)), 5.0, ThemePalette.INDUSTRIAL_WHITE],
+			["A1", "ATK DICE", int(_card_data.get("attack", 0)), 5.0, ThemePalette.SIGNAL_RED],
+			["A2", "DEF DICE", int(_card_data.get("defense", 0)), 5.0, ThemePalette.SIGNAL_CYAN],
 			["A3", "HP", int(_card_data.get("hp", 0)), 8.0, ThemePalette.SIGNAL_VOLT],
-			["A4", "RNG", int(_card_data.get("range", 1)), 4.0, ThemePalette.TEXT_MUTED],
-			["A5", "MOV", int(_card_data.get("move", 0)), 4.0, ThemePalette.TEXT_MUTED],
+			["A4", "RNG", int(_card_data.get("range", 1)), 6.0, ThemePalette.SIGNAL_AMBER],
+			["A5", "MOV", int(_card_data.get("move", 0)), 4.0, ThemePalette.INDUSTRIAL_WHITE],
 		]
 		for si in range(specs.size()):
 			var s: Array = specs[si]
@@ -387,7 +387,7 @@ func _refresh_showcase() -> void:
 
 		var d_foot := ColorRect.new()
 		d_foot.custom_minimum_size = Vector2(0, 3)
-		d_foot.color = ThemePalette.SIGNAL_ORANGE
+		d_foot.color = accent
 		d_vb.add_child(d_foot)
 
 	# 5. CAPABILITIES / ABILITIES BADGE ROW
@@ -425,7 +425,7 @@ func _refresh_showcase() -> void:
 		var q_panel := PanelContainer.new()
 		var q_sb := StyleBoxFlat.new()
 		q_sb.bg_color = Color(0.036, 0.048, 0.058, 0.84)
-		q_sb.border_color = ThemePalette.SIGNAL_ORANGE
+		q_sb.border_color = accent
 		q_sb.border_width_left = 3
 		q_sb.content_margin_left = 14
 		q_sb.content_margin_right = 12
@@ -477,7 +477,7 @@ func _make_vrule() -> ColorRect:
 	return s
 
 
-func _make_spec_cell(idx: String, tag: String, val: String, val_col: Color, stretch: float = 1.0) -> Control:
+func _make_spec_cell(idx: String, tag: String, val: String, val_col: Color, stretch: float = 1.0, idx_col: Color = ThemePalette.SIGNAL_VOLT) -> Control:
 	var m := MarginContainer.new()
 	m.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	m.size_flags_stretch_ratio = stretch
@@ -494,7 +494,7 @@ func _make_spec_cell(idx: String, tag: String, val: String, val_col: Color, stre
 	vb.add_child(top_hb)
 	var il := Label.new()
 	il.text = idx
-	ThemePalette.style_mono_label(il, 7, ThemePalette.SIGNAL_ORANGE, true)
+	ThemePalette.style_mono_label(il, 7, idx_col, true)
 	top_hb.add_child(il)
 	var tl := Label.new()
 	tl.text = tag

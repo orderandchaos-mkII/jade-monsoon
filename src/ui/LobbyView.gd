@@ -149,38 +149,50 @@ func _build_ui() -> void:
 
 	_player_deck_opt = OptionButton.new()
 	_player_deck_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_player_deck_opt.fit_to_longest_item = false
+	_player_deck_opt.clip_text = true
+	_player_deck_opt.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_player_deck_opt.item_selected.connect(func(_i): _refresh_briefing_widgets())
-	_cfg_deck_sub = _add_cfg_cell(cfg_hb, "C/01", "YOUR WARDECK", ThemePalette.SIGNAL_ORANGE, _player_deck_opt)
+	_cfg_deck_sub = _add_cfg_cell(cfg_hb, "C/01", "YOUR WARDECK", ThemePalette.SIGNAL_VOLT, _player_deck_opt)
 	cfg_hb.add_child(_make_vsep())
 
 	_preset_opt = OptionButton.new()
 	_preset_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_preset_opt.fit_to_longest_item = false
+	_preset_opt.clip_text = true
+	_preset_opt.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	for pid in _preset_ids:
 		_preset_opt.add_item(str(MapGenerator.PRESETS[pid]["name"]))
 	_preset_opt.select(1)
 	_preset_opt.item_selected.connect(func(_i): _refresh_briefing_widgets())
-	_cfg_map_sub = _add_cfg_cell(cfg_hb, "C/02", "SECTOR MAP", ThemePalette.SIGNAL_ORANGE, _preset_opt)
+	_cfg_map_sub = _add_cfg_cell(cfg_hb, "C/02", "SECTOR MAP", ThemePalette.SIGNAL_CYAN, _preset_opt)
 	cfg_hb.add_child(_make_vsep())
 
 	_clock_opt = OptionButton.new()
 	_clock_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_clock_opt.fit_to_longest_item = false
+	_clock_opt.clip_text = true
+	_clock_opt.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_clock_opt.add_item("30 min / player")
 	_clock_opt.add_item("40 min / player")
 	_clock_opt.add_item("50 min / player")
 	_clock_opt.add_item("90 min / player")
 	_clock_opt.select(1)
 	_clock_opt.item_selected.connect(func(_i): _refresh_briefing_widgets())
-	_cfg_clk_sub = _add_cfg_cell(cfg_hb, "C/03", "CHESS CLOCK", ThemePalette.SIGNAL_ORANGE, _clock_opt)
+	_cfg_clk_sub = _add_cfg_cell(cfg_hb, "C/03", "CHESS CLOCK", ThemePalette.INDUSTRIAL_WHITE, _clock_opt)
 	cfg_hb.add_child(_make_vsep())
 
 	_budget_opt = OptionButton.new()
 	_budget_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_budget_opt.fit_to_longest_item = false
+	_budget_opt.clip_text = true
+	_budget_opt.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_budget_opt.add_item("150 pts")
 	_budget_opt.add_item("200 pts (Standard)")
 	_budget_opt.add_item("250 pts")
 	_budget_opt.select(1)
 	_budget_opt.item_selected.connect(func(_i): _refresh_briefing_widgets())
-	_cfg_bud_sub = _add_cfg_cell(cfg_hb, "C/04", "DECK BUDGET", ThemePalette.SIGNAL_ORANGE, _budget_opt)
+	_cfg_bud_sub = _add_cfg_cell(cfg_hb, "C/04", "DECK BUDGET", ThemePalette.SIGNAL_AMBER, _budget_opt)
 
 	# 3. MAIN SPLIT: LEFT M/01 SOLO SKIRMISH (460px) | RIGHT M/02 P2P DISPATCH (EXPAND)
 	var cols := HBoxContainer.new()
@@ -192,6 +204,7 @@ func _build_ui() -> void:
 	var solo_host := Control.new()
 	solo_host.custom_minimum_size = Vector2(464, 0)
 	solo_host.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	solo_host.clip_contents = true
 	cols.add_child(solo_host)
 
 	solo_host.add_child(GraphicChrome.make_chamfer_backdrop(
@@ -269,7 +282,7 @@ func _build_ui() -> void:
 	_spec_grid_lbl = _add_mini_spec(spec_hb, "HEX GRID", "13×09", ThemePalette.INDUSTRIAL_WHITE)
 	_spec_vp_lbl = _add_mini_spec(spec_hb, "VP TARGET", "14 VP", ThemePalette.SIGNAL_VOLT)
 	_spec_rnd_lbl = _add_mini_spec(spec_hb, "MAX ROUNDS", "22 RND", ThemePalette.INDUSTRIAL_WHITE)
-	_spec_grv_lbl = _add_mini_spec(spec_hb, "GROVES", "05", ThemePalette.SIGNAL_ORANGE)
+	_spec_grv_lbl = _add_mini_spec(spec_hb, "GROVES", "05", ThemePalette.SIGNAL_AMBER)
 
 	# AI Opponent Selector + Engine Selector (Heuristic vs Neural)
 	var ai_hdr_hb := HBoxContainer.new()
@@ -291,12 +304,17 @@ func _build_ui() -> void:
 
 	_ai_deck_opt = OptionButton.new()
 	_ai_deck_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_ai_deck_opt.fit_to_longest_item = false
 	_ai_deck_opt.clip_text = true
+	_ai_deck_opt.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_ai_deck_opt.item_selected.connect(func(_i): _refresh_briefing_widgets())
 	ai_sel_hb.add_child(_ai_deck_opt)
 
 	_ai_engine_opt = OptionButton.new()
-	_ai_engine_opt.custom_minimum_size = Vector2(158, 0)
+	_ai_engine_opt.custom_minimum_size = Vector2(126, 0)
+	_ai_engine_opt.fit_to_longest_item = false
+	_ai_engine_opt.clip_text = true
+	_ai_engine_opt.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_ai_engine_opt.add_item("HEURISTIC AI")
 	_ai_engine_opt.add_item("NEURAL AI")
 	_ai_engine_opt.select(1 if NetworkManager.use_neural_ai else 0)
@@ -356,7 +374,7 @@ func _build_ui() -> void:
 	var a_t := Label.new()
 	a_t.text = "OPFOR // HOSTILE"
 	a_t.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	ThemePalette.style_mono_label(a_t, 7, ThemePalette.SIGNAL_ORANGE, true)
+	ThemePalette.style_mono_label(a_t, 7, ThemePalette.SIGNAL_RED, true)
 	ai_col.add_child(a_t)
 	_ai_fac_lbl = Label.new()
 	_ai_fac_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -806,11 +824,11 @@ func _draw_sector_schematic() -> void:
 				c.draw_colored_polygon(pts.slice(0, 6), ThemePalette.SIGNAL_VOLT * Color(1, 1, 1, 0.28))
 				c.draw_polyline(pts, ThemePalette.SIGNAL_VOLT, 1.8)
 			elif pos == p1_hq:
-				c.draw_colored_polygon(pts.slice(0, 6), ThemePalette.SIGNAL_ORANGE * Color(1, 1, 1, 0.28))
-				c.draw_polyline(pts, ThemePalette.SIGNAL_ORANGE, 1.8)
+				c.draw_colored_polygon(pts.slice(0, 6), ThemePalette.SIGNAL_RED * Color(1, 1, 1, 0.28))
+				c.draw_polyline(pts, ThemePalette.SIGNAL_RED, 1.8)
 			elif grove_coords.has(pos):
-				c.draw_colored_polygon(pts.slice(0, 6), ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.16))
-				c.draw_polyline(pts, ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.78), 1.4)
+				c.draw_colored_polygon(pts.slice(0, 6), ThemePalette.SIGNAL_AMBER * Color(1, 1, 1, 0.18))
+				c.draw_polyline(pts, ThemePalette.SIGNAL_AMBER * Color(1, 1, 1, 0.82), 1.4)
 			else:
 				var fill_a := 0.055 if ((hx + hy) % 3 == 0) else 0.022
 				c.draw_colored_polygon(pts.slice(0, 6), Color(0.75, 0.78, 0.80, fill_a))
@@ -821,16 +839,16 @@ func _draw_sector_schematic() -> void:
 	var c1: Vector2 = hex_center.call(p1_hq.x, p1_hq.y)
 	var cm: Vector2 = hex_center.call(mid_x, rows / 2)
 	c.draw_line(c0, cm, ThemePalette.SIGNAL_VOLT * Color(1, 1, 1, 0.65), 1.4)
-	c.draw_line(cm, c1, ThemePalette.SIGNAL_ORANGE * Color(1, 1, 1, 0.65), 1.4)
+	c.draw_line(cm, c1, ThemePalette.SIGNAL_RED * Color(1, 1, 1, 0.65), 1.4)
 	c.draw_circle(c0, 3.0, ThemePalette.SIGNAL_VOLT)
-	c.draw_circle(c1, 3.0, ThemePalette.SIGNAL_ORANGE)
+	c.draw_circle(c1, 3.0, ThemePalette.SIGNAL_RED)
 
 	# Crisp corner crosshairs & HUD stamp overlays
 	var fm: Font = ThemePalette.font_mono_bold if ThemePalette.font_mono_bold != null else ThemeDB.fallback_font
 	c.draw_rect(Rect2(8, 7, 46, 13), ThemePalette.SIGNAL_VOLT, true)
 	c.draw_string(fm, Vector2(8, 17), "● RECON", HORIZONTAL_ALIGNMENT_CENTER, 46, 7, ThemePalette.BG_CARBON)
 	c.draw_string(fm, Vector2(60, 17), "SECTOR SCHEMATIC // %s" % pid.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, int(w - 110), 8, ThemePalette.TEXT_MUTED)
-	c.draw_string(fm, Vector2(w - 96, h - 7), "HQ1 ◀─▶ HQ2", HORIZONTAL_ALIGNMENT_RIGHT, 88, 8, ThemePalette.SIGNAL_ORANGE)
+	c.draw_string(fm, Vector2(w - 96, h - 7), "HQ1 ◀─▶ HQ2", HORIZONTAL_ALIGNMENT_RIGHT, 88, 8, ThemePalette.TEXT_MUTED)
 	c.draw_string(fm, Vector2(8, h - 7), "GROVES: %02d  ·  ENCLAVES: %02d" % [groves, int(preset["enclaves"])], HORIZONTAL_ALIGNMENT_LEFT, 240, 8, ThemePalette.INDUSTRIAL_WHITE)
 
 
@@ -1081,7 +1099,7 @@ func _update_lobby_ui() -> void:
 
 		var st_p := PanelContainer.new()
 		var spsb := StyleBoxFlat.new()
-		spsb.bg_color = ThemePalette.SIGNAL_VOLT if is_ready else (ThemePalette.SIGNAL_ORANGE if occupied else Color(0.06, 0.08, 0.10, 0.9))
+		spsb.bg_color = ThemePalette.SIGNAL_VOLT if is_ready else (ThemePalette.SIGNAL_AMBER if occupied else Color(0.06, 0.08, 0.10, 0.9))
 		spsb.content_margin_left = 6
 		spsb.content_margin_right = 6
 		spsb.content_margin_top = 1

@@ -366,7 +366,7 @@ func _build_ui() -> void:
 	_phase_pill_panel.add_child(_phase_pill_lbl)
 
 	_phase_sub_lbl = Label.new()
-	_phase_sub_lbl.text = "VESPERA-IV // MONSOON SECTOR"
+	_phase_sub_lbl.text = "VESPERA-IV // MONSOON"
 	_phase_sub_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_phase_sub_lbl.clip_text = true
 	_phase_sub_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -600,7 +600,7 @@ func _build_ui() -> void:
 	# Live Visible AI / Opponent Action Callout Banner (top-right of board!)
 	_ai_banner_panel = PanelContainer.new()
 	_ai_banner_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_ai_banner_panel.offset_left = -430
+	_ai_banner_panel.offset_left = -424
 	_ai_banner_panel.offset_right = -14
 	_ai_banner_panel.offset_top = 12
 	_ai_banner_panel.offset_bottom = 38
@@ -623,7 +623,7 @@ func _build_ui() -> void:
 	_ai_banner_lbl.clip_text = true
 	_ai_banner_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_ai_banner_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ThemePalette.style_mono_label(_ai_banner_lbl, 10, ThemePalette.AMBER_LIGHT, true)
+	ThemePalette.style_mono_label(_ai_banner_lbl, 9, ThemePalette.AMBER_LIGHT, true)
 	_ai_banner_panel.add_child(_ai_banner_lbl)
 
 	# Sleek Docked Bottom-Left Map Camera & AI Speed Instrument (FIT / + / − / AI 1X)
@@ -1287,7 +1287,7 @@ func _build_bid_modal() -> void:
 	r_pill.add_child(_bid_round_pill)
 
 	var proto_l := Label.new()
-	proto_l.text = "INITIATIVE PROTOCOL  ·  +1 DIE PER RESOURCE"
+	proto_l.text = "INITIATIVE PROTOCOL  ·  ESCALATING BID COST"
 	proto_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ThemePalette.style_mono_label(proto_l, 9, ThemePalette.TEXT_MUTED)
 	rib.add_child(proto_l)
@@ -2181,28 +2181,28 @@ func apply_view(new_view: Dictionary) -> void:
 		pp_sb.bg_color = ThemePalette.SIGNAL_AMBER
 		_phase_pill_lbl.text = "SEALED BID"
 		_phase_pill_lbl.add_theme_color_override("font_color", ThemePalette.BG_CARBON)
-		_phase_sub_lbl.text = "COMMIT RESOURCES FOR INITIATIVE DICE"
+		_phase_sub_lbl.text = "COMMIT RESOURCES FOR DICE"
 		_banner_lbl.text = "SECRET INITIATIVE BIDDING"
 		_banner_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_AMBER)
 	elif phase == "combat_order":
 		pp_sb.bg_color = ThemePalette.SIGNAL_ORANGE
 		_phase_pill_lbl.text = "COMBAT PHASE"
 		_phase_pill_lbl.add_theme_color_override("font_color", ThemePalette.BG_CARBON)
-		_phase_sub_lbl.text = "%d CONTESTED SECTORS  //  PICK ORDER" % contested_cnt
+		_phase_sub_lbl.text = "%d CONTESTED // PICK ORDER" % contested_cnt
 		_banner_lbl.text = "SELECT ENGAGEMENT ORDER"
 		_banner_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_ORANGE)
 	elif phase == "combat_priority" or phase == "combat_resolved":
 		pp_sb.bg_color = ThemePalette.SIGNAL_ORANGE
 		_phase_pill_lbl.text = "COMBAT STACK" if phase == "combat_priority" else "RESOLVED"
 		_phase_pill_lbl.add_theme_color_override("font_color", ThemePalette.BG_CARBON)
-		_phase_sub_lbl.text = "POST-TURN RESOLUTION  //  PRIORITY"
+		_phase_sub_lbl.text = "LIFO STACK // PRIORITY"
 		_banner_lbl.text = "TACTICAL ENGAGEMENT"
 		_banner_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_ORANGE)
 	elif phase == "game_over":
 		pp_sb.bg_color = ThemePalette.SIGNAL_VOLT
 		_phase_pill_lbl.text = "COMPLETE"
 		_phase_pill_lbl.add_theme_color_override("font_color", ThemePalette.BG_CARBON)
-		_phase_sub_lbl.text = "VESPERA-IV // AFTER-ACTION DEBRIEF"
+		_phase_sub_lbl.text = "VESPERA-IV // DEBRIEF"
 		_banner_lbl.text = "MATCH COMPLETE"
 		_banner_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_VOLT)
 	elif my_turn:
@@ -2210,9 +2210,9 @@ func apply_view(new_view: Dictionary) -> void:
 		_phase_pill_lbl.text = "ACTIVE"
 		_phase_pill_lbl.add_theme_color_override("font_color", ThemePalette.BG_CARBON)
 		if contested_cnt > 0:
-			_phase_sub_lbl.text = "%d CONTESTED HEX(ES) — REINFORCE OR END TURN" % contested_cnt
+			_phase_sub_lbl.text = "%d CONTESTED — REINFORCE OR END" % contested_cnt
 		else:
-			_phase_sub_lbl.text = "VESPERA-IV // MONSOON SECTOR"
+			_phase_sub_lbl.text = "VESPERA-IV // MONSOON"
 		_banner_lbl.text = "YOUR ACTION PHASE"
 		_banner_lbl.add_theme_color_override("font_color", ThemePalette.BONE_WHITE)
 	else:
@@ -3355,7 +3355,7 @@ func _refresh_inspector(tile_key: String) -> void:
 
 			# Cap Garrison scroll height smoothly so Telemetry Feed & Wardeck Dock ALWAYS remain visible!
 			var est_h: int = 24 + (68 if has_hero_card else 0) + (units_arr.size() + cargo_arr.size()) * 44 + (16 if cap_t > 0 else 0)
-			_force_scroll.custom_minimum_size = Vector2(0, mini(142, est_h))
+			_force_scroll.custom_minimum_size = Vector2(0, mini(168, est_h))
 
 			if mine and my_turn:
 				_add_army_action_buttons(aid, a)
@@ -3407,7 +3407,7 @@ func _add_army_action_buttons(army_id: String, army: Dictionary) -> void:
 		var ent_c: Dictionary = cargo_list[ci]
 		var c_idx := ci
 		_context_actions.add_child(_make_order_button(
-			"▲ UNLOAD %s" % str(ent_c.get("name", "TROOPS")).to_upper().substr(0, 16),
+			"▲ UNLOAD %s" % str(ent_c.get("name", "TROOPS")).to_upper(),
 			"0 AP · DROP",
 			ThemePalette.SIGNAL_AMBER,
 			func(): _enter_unload_mode(army_id, army, c_idx)
@@ -5828,8 +5828,10 @@ func _make_order_button(label_txt: String, cost_txt: String, accent: Color, on_p
 	var tl := Label.new()
 	tl.text = label_txt
 	tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tl.clip_text = true
+	tl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	tl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ThemePalette.style_header_label(tl, 13, ThemePalette.BONE_WHITE)
+	ThemePalette.style_header_label(tl, 12, ThemePalette.BONE_WHITE)
 	hb.add_child(tl)
 
 	var cl := Label.new()
