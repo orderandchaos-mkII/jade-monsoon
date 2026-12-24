@@ -22,7 +22,7 @@ const TERRAIN_INFO := {
 		"defense_mod": 1,
 		"stealth_mod": 2,
 		"recon_mod": 0,
-		"description": "Thick alien rainforest. +1 DEF, +2 Stealth, Move cost 2."
+		"description": "Thick alien rainforest. +1 DEF, +2 Stealth, Move cost 2. 2+ Canopy hexes block low-ground direct fire."
 	},
 	"river": {
 		"name": "Monsoon River",
@@ -46,7 +46,7 @@ const TERRAIN_INFO := {
 		"defense_mod": 1,
 		"stealth_mod": 0,
 		"recon_mod": 1,
-		"description": "Elevated basalt crest. +1 DEF, +1 Recon vision radius."
+		"description": "Elevated basalt crest. +1 DEF, +1 Recon. Blocks low-ground LOS & vision behind crest; overlooks Canopy."
 	},
 	"clearing": {
 		"name": "Scorched Clearing",
@@ -119,6 +119,51 @@ static func hexes_in_radius(center: Vector2i, radius: int, width: int, height: i
 	return out
 
 
+static func _cube_round_to_offset(qf: float, rf: float, sf: float) -> Vector2i:
+	var rq := roundf(qf)
+	var rr := roundf(rf)
+	var rs := roundf(sf)
+	var dq := absf(rq - qf)
+	var dr := absf(rr - rf)
+	var ds := absf(rs - sf)
+	if dq > dr and dq > ds:
+		rq = -rr - rs
+	elif dr > ds:
+		rr = -rq - rs
+	return axial_to_offset(Vector2i(int(rq), int(rr)))
+
+
+static func interior_hex_lines(a: Vector2i, b: Vector2i) -> Array:
+	## Returns 1 or 2 candidate arrays of strictly interior hexes along the line from a to b.
+	## Dual opposite epsilon nudges make edge-skimming rays symmetric and 180-degree invariant:
+	## a shot has clear LOS if EITHER candidate line is unobstructed.
+	var dist := distance(a, b)
+	if dist <= 1:
+		return [[]]
+	var aa := offset_to_axial(a)
+	var bb := offset_to_axial(b)
+	var a_s := -aa.x - aa.y
+	var b_s := -bb.x - bb.y
+
+	var line_pos: Array[Vector2i] = []
+	var line_neg: Array[Vector2i] = []
+	for i in range(1, dist):
+		var t := float(i) / float(dist)
+		var q := lerpf(float(aa.x), float(bb.x), t)
+		var r := lerpf(float(aa.y), float(bb.y), t)
+		var s := lerpf(float(a_s), float(b_s), t)
+		var hp := _cube_round_to_offset(q + 1e-6, r + 2e-6, s - 3e-6)
+		var hn := _cube_round_to_offset(q - 1e-6, r - 2e-6, s + 3e-6)
+		if hp != a and hp != b and not line_pos.has(hp):
+			line_pos.append(hp)
+		if hn != a and hn != b and not line_neg.has(hn):
+			line_neg.append(hn)
+
+	if line_pos == line_neg:
+		return [line_pos]
+	return [line_pos, line_neg]
+
+
 static func terrain_move_cost(terrain: String, is_airlift: bool) -> int:
 	if is_airlift:
 		return 1
@@ -181,16 +226,19 @@ static func compute_reachable(
 	width: int,
 	height: int,
 	blocked_keys: Dictionary,
-	enemy_keys: Dictionary,
-	river_free: bool = false
+	no_pass_keys: Dictionary,
+	river_free: bool = false,
+	no_stop_keys: Dictionary = {}
 ) -> Dictionary:
-	# Dijkstra flood fill returning key -> { "cost": int, "path": Array[Vector2i] }
+	# Dijkstra flood fill returning key -> { "cost": int, "path": Array[Vector2i] }.
+	# - blocked_keys: cannot enter at all.
+	# - no_pass_keys: cannot move THROUGH (for ground: all enemy hexes; for air: only enemy air/AA hexes).
+	# - no_stop_keys: can pass THROUGH (e.g. friendly hexes, or ground enemies for flying units) but cannot END on.
 	var best_cost: Dictionary = {key(start): 0}
 	var parent: Dictionary = {}
 	var frontier: Array[Vector2i] = [start]
 
 	while not frontier.is_empty():
-		# Pop lowest cost node
 		var best_idx := 0
 		var best_c: int = int(best_cost[key(frontier[0])])
 		for i in range(1, frontier.size()):
@@ -202,21 +250,23 @@ static func compute_reachable(
 		frontier.remove_at(best_idx)
 		var cur_k := key(cur)
 
-		# Cannot move *through* enemy occupied hexes (can end on them to initiate combat)
-		if cur != start and enemy_keys.has(cur_k):
+		# Cannot expand past no_pass_keys (ground blocked by all enemies; flyers blocked by enemy Air/AA)
+		if cur != start and no_pass_keys.has(cur_k):
 			continue
 
 		for nb in neighbors(cur, width, height):
 			var nk := key(nb)
 			if blocked_keys.has(nk):
 				continue
+			# Never enter a hex that is BOTH un-passable AND un-stoppable (saves pointless frontier work)
+			if no_pass_keys.has(nk) and no_stop_keys.has(nk):
+				continue
 			var tile: Dictionary = tiles.get(nk, {})
 			var t_name := str(tile.get("terrain", "clearing"))
 			var step_cost := 1 if (river_free and t_name == "river") else terrain_move_cost(t_name, is_airlift)
-			# Always allow at least 1 step into an adjacent hex if move_budget >= 1 and starting from start
+			if cur == start and move_budget >= 1 and step_cost > move_budget:
+				step_cost = move_budget
 			var next_cost := best_c + step_cost
-			if cur == start and move_budget >= 1 and next_cost > move_budget:
-				next_cost = move_budget
 			if next_cost <= move_budget:
 				if not best_cost.has(nk) or next_cost < int(best_cost[nk]):
 					best_cost[nk] = next_cost
@@ -225,7 +275,7 @@ static func compute_reachable(
 
 	var result: Dictionary = {}
 	for k in best_cost.keys():
-		if k == key(start):
+		if k == key(start) or no_stop_keys.has(k):
 			continue
 		var path: Array[Vector2i] = []
 		var walk := parse_key(k)

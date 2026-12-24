@@ -18,9 +18,18 @@ var selected_key: String = ""
 var hovered_key: String = ""
 var move_highlights: Dictionary = {}
 var attack_highlights: Dictionary = {}
+var range_highlights: Dictionary = {}
 var deploy_highlights: Dictionary = {}
+var embark_highlights: Dictionary = {}
+var unload_highlights: Dictionary = {}
 var covert_highlights: Dictionary = {}
 var supplied_hexes: Dictionary = {}
+
+# Tutorial high-contrast beacon & trajectory arrow
+var tutorial_active_hex: String = ""
+var tutorial_arrow_from: String = ""
+var tutorial_arrow_to: String = ""
+var tutorial_beacon_text: String = ""
 
 var hex_radius: float = 44.0
 var zoom: float = 1.0
@@ -144,8 +153,19 @@ func adjust_zoom(factor: float) -> void:
 func clear_highlights() -> void:
 	move_highlights.clear()
 	attack_highlights.clear()
+	range_highlights.clear()
 	deploy_highlights.clear()
+	embark_highlights.clear()
+	unload_highlights.clear()
 	covert_highlights.clear()
+	queue_redraw()
+
+
+func set_tutorial_guide(active_hex: String, arrow_from: String, arrow_to: String, beacon_text: String) -> void:
+	tutorial_active_hex = active_hex
+	tutorial_arrow_from = arrow_from
+	tutorial_arrow_to = arrow_to
+	tutorial_beacon_text = beacon_text
 	queue_redraw()
 
 
@@ -291,6 +311,23 @@ func _draw() -> void:
 			if nb.x < 0 or nb.x >= map_w or nb.y < 0 or nb.y >= map_h or not supplied_hexes.has(nk):
 				draw_line(poly[ei], poly[(ei + 1) % 6], supply_col, 2.0, true)
 
+	# PASS 2B: Clean Outer Weapon-Range Perimeter Contour for Selected Ranged Units / Ballistic Silos (zero interior clutter!)
+	if not range_highlights.is_empty():
+		var rng_col := Color(0.0, 0.90, 1.0, 0.56)
+		var edge_to_dir_r := [0, 5, 4, 3, 2, 1]
+		for rk in range_highlights.keys():
+			if not tiles.has(rk):
+				continue
+			var rpos := HexMath.parse_key(rk)
+			var rc := HexMath.hex_to_pixel(rpos, hex_radius) * zoom + pan_offset
+			var rpoly := HexMath.hex_polygon(rc, r - 2.4)
+			var rdirs: Array = HexMath.ODD_ROW_DIRS if (rpos.y & 1) == 1 else HexMath.EVEN_ROW_DIRS
+			for ei in range(6):
+				var rnb: Vector2i = rpos + rdirs[edge_to_dir_r[ei]]
+				var rnk := HexMath.key(rnb)
+				if rnb.x < 0 or rnb.x >= map_w or rnb.y < 0 or rnb.y >= map_h or not range_highlights.has(rnk):
+					draw_line(rpoly[ei], rpoly[(ei + 1) % 6], rng_col, 2.0, true)
+
 	# PASS 3: Tactical Move / Deploy / Attack / Covert Highlights (sleek subtle washes so terrain & tokens stay crystal-clear!)
 	for k in tiles.keys():
 		var t: Dictionary = tiles[k]
@@ -298,18 +335,44 @@ func _draw() -> void:
 		var c := HexMath.hex_to_pixel(pos, hex_radius) * zoom + pan_offset
 		var poly := HexMath.hex_polygon(c, r - 1.4)
 		if deploy_highlights.has(k):
-			draw_colored_polygon(poly, Color(0.0, 0.90, 0.76, 0.16))
-			_draw_closed_hex(poly, ThemePalette.SIGNAL_CYAN * Color(1, 1, 1, 0.72), 1.4)
+			draw_colored_polygon(poly, ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.14))
+			_draw_closed_hex(poly, ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.78), 1.4)
 		if move_highlights.has(k):
-			draw_colored_polygon(poly, Color(0.24, 0.92, 0.56, 0.13))
-			_draw_closed_hex(poly, ThemePalette.PHOSPHOR * Color(1, 1, 1, 0.58), 1.2)
-			draw_circle(c, 2.6 * zoom, ThemePalette.PHOSPHOR * Color(1, 1, 1, 0.55))
+			draw_colored_polygon(poly, ThemePalette.SIGNAL_VOLT * Color(1, 1, 1, 0.12))
+			_draw_closed_hex(poly, ThemePalette.SIGNAL_VOLT * Color(1, 1, 1, 0.62), 1.2)
+			draw_circle(c, 2.6 * zoom, ThemePalette.SIGNAL_VOLT * Color(1, 1, 1, 0.58))
 		if attack_highlights.has(k):
-			draw_colored_polygon(poly, Color(1.0, 0.23, 0.30, 0.24))
-			_draw_closed_hex(poly, ThemePalette.SIGNAL_RED * Color(1, 1, 1, 0.90), 2.2)
+			draw_colored_polygon(poly, ThemePalette.SIGNAL_RED * Color(1, 1, 1, 0.22))
+			_draw_closed_hex(poly, ThemePalette.SIGNAL_RED * Color(1, 1, 1, 0.92), 2.2)
+			var a_info = attack_highlights[k]
+			if a_info is Dictionary and int(a_info.get("distance", 1)) >= 2:
+				var is_safe := bool(a_info.get("outranged", false))
+				var apw := (48.0 if is_safe else 34.0) * zoom
+				var aph := 12.0 * zoom
+				var ar := Rect2(Vector2(c.x - apw * 0.5, c.y - r * 0.84), Vector2(apw, aph))
+				draw_rect(ar, ThemePalette.SIGNAL_CYAN if is_safe else ThemePalette.SIGNAL_RED, true)
+				var albl := ("SAFE R%d" % int(a_info["distance"])) if is_safe else ("RNG %d" % int(a_info["distance"]))
+				draw_string(font_mono, ar.position + Vector2(0, aph - 2.2 * zoom), albl, HORIZONTAL_ALIGNMENT_CENTER, int(apw), int(maxf(7, 8 * zoom)), ThemePalette.BG_CARBON if is_safe else ThemePalette.BONE_WHITE)
+		if embark_highlights.has(k):
+			draw_colored_polygon(poly, ThemePalette.SIGNAL_AMBER * Color(1, 1, 1, 0.24))
+			_draw_closed_hex(poly, ThemePalette.SIGNAL_AMBER, 2.2)
+			var epw := 40.0 * zoom
+			var eph := 12.0 * zoom
+			var er := Rect2(Vector2(c.x - epw * 0.5, c.y - r * 0.82), Vector2(epw, eph))
+			draw_rect(er, ThemePalette.SIGNAL_AMBER, true)
+			draw_string(font_mono, er.position + Vector2(0, eph - 2.2 * zoom), "▼ LOAD", HORIZONTAL_ALIGNMENT_CENTER, int(epw), int(maxf(7, 8 * zoom)), ThemePalette.BG_CARBON)
+		if unload_highlights.has(k):
+			var up := 0.5 + 0.5 * sin(_pulse_time * 5.0)
+			draw_colored_polygon(poly, ThemePalette.SIGNAL_CYAN * Color(1, 1, 1, 0.16 + 0.10 * up))
+			_draw_closed_hex(poly, ThemePalette.SIGNAL_CYAN, 2.4)
+			var upw := 40.0 * zoom
+			var uph := 12.0 * zoom
+			var ur := Rect2(Vector2(c.x - upw * 0.5, c.y - uph * 0.5), Vector2(upw, uph))
+			draw_rect(ur, ThemePalette.SIGNAL_CYAN, true)
+			draw_string(font_mono, ur.position + Vector2(0, uph - 2.2 * zoom), "▲ DROP", HORIZONTAL_ALIGNMENT_CENTER, int(upw), int(maxf(7, 8 * zoom)), ThemePalette.BG_CARBON)
 		if covert_highlights.has(k):
-			draw_colored_polygon(poly, Color(0.95, 0.25, 0.58, 0.24))
-			_draw_closed_hex(poly, Color("#FF4D94") * Color(1, 1, 1, 0.88), 2.2)
+			draw_colored_polygon(poly, ThemePalette.SIGNAL_AMBER * Color(1, 1, 1, 0.22))
+			_draw_closed_hex(poly, ThemePalette.SIGNAL_AMBER * Color(1, 1, 1, 0.88), 2.2)
 
 	# PASS 4: Landmarks, Groves, Enclaves, Facilities, Armies & Non-Overlapping Resource Chips
 	for k in tiles.keys():
@@ -342,7 +405,11 @@ func _draw() -> void:
 		# 4e. Resource Node Chip (Strictly inside hex chord, zero overhang or token collision!)
 		var res: Dictionary = t.get("resource", {})
 		if fog != "unexplored" and not res.is_empty():
-			_draw_resource_chip(c, r, res, is_occupied, font_mono)
+			_draw_resource_chip(c, r, res, fac, viewer, is_occupied, font_mono)
+
+		# 4f. Tactical Smoke Screen Cloud (blocks Range 2+ standoff fire into/out of hex for 1 opponent turn)
+		if fog != "unexplored" and MatchEngine.is_tile_smoked(t):
+			_draw_smoke_screen(c, r, font_mono)
 
 	# PASS 4.5: Persistent Pulsing Contested Battles & Directional Assault Vector Arrows!
 	_draw_contested_battles(tiles, r, viewer, font_mono)
@@ -369,6 +436,44 @@ func _draw() -> void:
 			draw_line(v0, v0.lerp(v_prev, 0.28), ThemePalette.SIGNAL_VOLT, 3.0)
 			draw_line(v0, v0.lerp(v_next, 0.28), ThemePalette.SIGNAL_VOLT, 3.0)
 
+	# PASS 6: High-Contrast Pure SL24 Tutorial Move Beacon & Trajectory Arrow
+	_draw_tutorial_guides(tiles, r, font_mono)
+
+
+func _draw_tutorial_guides(tiles: Dictionary, r: float, font_mono: Font) -> void:
+	if tutorial_active_hex == "" and tutorial_arrow_from == "":
+		return
+	var p := 0.5 + 0.5 * sin(_pulse_time * 5.2)
+	var orange := ThemePalette.SIGNAL_ORANGE
+
+	if tutorial_arrow_from != "" and tutorial_arrow_to != "" and tiles.has(tutorial_arrow_from) and tiles.has(tutorial_arrow_to):
+		var fc := _hex_center(tutorial_arrow_from)
+		var tc := _hex_center(tutorial_arrow_to)
+		_draw_vector_arrow(fc, tc, orange, 3.6, true)
+
+	if tutorial_active_hex != "" and tiles.has(tutorial_active_hex):
+		var c := _hex_center(tutorial_active_hex)
+		var outer_r := r + 2.0 + p * 5.5
+		var inner_poly := HexMath.hex_polygon(c, r - 1.2)
+		var outer_poly := HexMath.hex_polygon(c, outer_r)
+		draw_colored_polygon(inner_poly, Color(orange.r, orange.g, orange.b, 0.16 + 0.14 * p))
+		_draw_closed_hex(outer_poly, Color(orange.r, orange.g, orange.b, 0.45 + 0.45 * p), 2.4)
+		_draw_closed_hex(inner_poly, orange, 3.0)
+		# Crisp Industrial White vertex ticks for unmistakable target lock
+		for i in range(6):
+			var v0: Vector2 = inner_poly[i]
+			var vp: Vector2 = inner_poly[(i + 5) % 6]
+			var vn: Vector2 = inner_poly[(i + 1) % 6]
+			draw_line(v0, v0.lerp(vp, 0.28), ThemePalette.INDUSTRIAL_WHITE, 2.4, true)
+			draw_line(v0, v0.lerp(vn, 0.28), ThemePalette.INDUSTRIAL_WHITE, 2.4, true)
+		if tutorial_beacon_text != "":
+			var pw := maxf(84.0, float(tutorial_beacon_text.length()) * 6.8 + 18.0)
+			var ph := 18.0
+			var pill := Rect2(Vector2(c.x - pw * 0.5, c.y - r - 22.0 - p * 3.5), Vector2(pw, ph))
+			draw_rect(pill, orange, true)
+			draw_rect(pill, ThemePalette.BG_CARBON, false, 1.2)
+			draw_string(font_mono, Vector2(pill.position.x, pill.position.y + 13.0), "▼ " + tutorial_beacon_text, HORIZONTAL_ALIGNMENT_CENTER, int(pw), 9, ThemePalette.BG_CARBON)
+
 
 func _draw_closed_hex(poly: PackedVector2Array, col: Color, width: float) -> void:
 	draw_polyline(poly, col, width, true)
@@ -377,8 +482,9 @@ func _draw_closed_hex(poly: PackedVector2Array, col: Color, width: float) -> voi
 
 func _draw_grove_beacon(c: Vector2, r: float, t: Dictionary, fog: String, viewer: int, is_occupied: bool, font_mono: Font) -> void:
 	var pulse := 0.55 + 0.45 * sin(_pulse_time * 2.6)
-	var g_owner := int(t.get("owner", -1))
-	var g_col := ThemePalette.SIGNAL_CYAN if g_owner < 0 else (ThemePalette.SIGNAL_VOLT if g_owner == viewer else ThemePalette.SIGNAL_RED)
+	var g_owner := int(t.get("grove_scoring_owner", t.get("owner", -1)))
+	var g_contested := bool(t.get("grove_contested", false))
+	var g_col := ThemePalette.SIGNAL_AMBER if g_contested else (ThemePalette.SIGNAL_CYAN if g_owner < 0 else (ThemePalette.SIGNAL_VOLT if g_owner == viewer else ThemePalette.SIGNAL_RED))
 
 	# Segmented tactical corner chevrons along hex perimeter
 	var poly := HexMath.hex_polygon(c, r - 3.0)
@@ -399,29 +505,41 @@ func _draw_grove_beacon(c: Vector2, r: float, t: Dictionary, fog: String, viewer
 		draw_rect(pill, g_col * Color(1, 1, 1, 0.72), false, 1.0)
 		draw_string(font_mono, pill.position + Vector2(0, ph - 3.2 * zoom), "GROVE", HORIZONTAL_ALIGNMENT_CENTER, int(pw), int(maxf(8, 9 * zoom)), g_col)
 	elif not is_occupied:
-		# Explored empty Grove: compact +1VP tag cleanly inside upper interior chord
+		# Explored empty Grove: compact +1VP tag cleanly inside upper interior chord (cyan = unheld!)
 		var pw := 30.0 * zoom
 		var ph := 12.0 * zoom
 		var pill := Rect2(Vector2(c.x - pw * 0.5, c.y - r * 0.56), Vector2(pw, ph))
 		draw_rect(pill, Color(0.03, 0.05, 0.07, 0.90), true)
 		draw_rect(pill, g_col, false, 1.0)
 		draw_string(font_mono, pill.position + Vector2(0, ph - 2.6 * zoom), "+1VP", HORIZONTAL_ALIGNMENT_CENTER, int(pw), int(maxf(8, 8.5 * zoom)), g_col)
+	elif g_owner >= 0 or g_contested:
+		# Occupied Grove actively scoring VP (or contested): crisp badge tucked at upper chord so active VP control is unmistakable!
+		var btxt := "0VP" if g_contested else "+1VP"
+		var pw2 := 30.0 * zoom
+		var ph2 := 11.5 * zoom
+		var pill2 := Rect2(Vector2(c.x - pw2 * 0.5, c.y - r * 0.84), Vector2(pw2, ph2))
+		draw_rect(pill2, g_col, true)
+		draw_rect(pill2, ThemePalette.BG_CARBON, false, 1.0)
+		draw_string(font_mono, pill2.position + Vector2(0, ph2 - 2.4 * zoom), btxt, HORIZONTAL_ALIGNMENT_CENTER, int(pw2), int(maxf(8, 8.2 * zoom)), ThemePalette.BG_CARBON)
 
 
-func _draw_resource_chip(c: Vector2, r: float, res: Dictionary, is_occupied: bool, font_mono: Font) -> void:
+func _draw_resource_chip(c: Vector2, r: float, res: Dictionary, fac: Dictionary, viewer: int, is_occupied: bool, font_mono: Font) -> void:
 	var rtype := str(res.get("type", ""))
 	var ryield := int(res.get("yield", 1))
 	var rcol: Color = ThemePalette.RESOURCE_COLORS.get(rtype, ThemePalette.AMBER)
 	var short_code := str(ThemePalette.RESOURCE_SHORT.get(rtype, "?"))
+	var active_col: bool = (not fac.is_empty()) and str(fac.get("facility_kind", "")) == "collector" and int(fac.get("disabled_rounds", 0)) <= 0
+	var harvest_amt: int = ryield + (1 if (active_col and fac.get("abilities", []).has("harvest_bonus")) else 0)
 
 	if is_occupied:
 		# Compact corner badge tucked cleanly on top-left shoulder of token (mirrors top-right count badge, strictly inside hex!)
-		var br := 8.2 * zoom
+		var br := 8.8 * zoom
 		var bp := c + Vector2(-r * 0.38, -r * 0.34)
-		draw_circle(bp, br, Color(0.03, 0.045, 0.06, 0.95))
-		draw_arc(bp, br, 0.0, TAU, 16, rcol, 1.4, true)
-		var mini_tag := "%s%d" % [short_code.substr(0, 1), ryield]
-		draw_string(font_mono, bp + Vector2(-br, br * 0.38), mini_tag, HORIZONTAL_ALIGNMENT_CENTER, int(br * 2.0), int(maxf(8, 8.5 * zoom)), rcol.lightened(0.2))
+		var ring_col: Color = (ThemePalette.SIGNAL_VOLT if int(fac.get("owner", -1)) == viewer else ThemePalette.SIGNAL_RED) if active_col else rcol
+		draw_circle(bp, br, Color(0.03, 0.045, 0.06, 0.96))
+		draw_arc(bp, br, 0.0, TAU, 16, ring_col, 2.0 if active_col else 1.4, true)
+		var mini_tag := ("+%d" % harvest_amt) if active_col else ("%s%d" % [short_code.substr(0, 1), ryield])
+		draw_string(font_mono, bp + Vector2(-br, br * 0.38), mini_tag, HORIZONTAL_ALIGNMENT_CENTER, int(br * 2.0), int(maxf(8, 8.5 * zoom)), ring_col.lightened(0.15) if active_col else rcol.lightened(0.2))
 		return
 
 	var rtag := "%s%d" % [short_code, ryield]
@@ -509,7 +627,7 @@ func _draw_facility_token(c: Vector2, r: float, fac: Dictionary, viewer: int, fo
 	if int(fac.get("disabled_rounds", 0)) > 0:
 		var sp := Rect2(Vector2(c.x - 16 * zoom, tc.y - fr * 0.65), Vector2(32 * zoom, 12 * zoom))
 		draw_rect(sp, ThemePalette.SIGNAL_RED, true)
-		draw_string(font_mono, sp.position + Vector2(0, 9.5 * zoom), "SAB", HORIZONTAL_ALIGNMENT_CENTER, int(sp.size.x), int(maxf(8, 8.5 * zoom)), Color.WHITE)
+		draw_string(font_mono, sp.position + Vector2(0, 9.5 * zoom), "SAB", HORIZONTAL_ALIGNMENT_CENTER, int(sp.size.x), int(maxf(8, 8.5 * zoom)), ThemePalette.BG_CARBON)
 
 
 func _draw_army_token(c: Vector2, r: float, army: Dictionary, viewer: int, font_hdr: Font) -> void:
@@ -569,6 +687,23 @@ func _draw_army_token(c: Vector2, r: float, army: Dictionary, viewer: int, font_
 			# Mini star accent right next to count when Hero leads squad
 			_draw_vector_star(badge_p + Vector2(-br * 0.88, -br * 0.55), 4.8 * zoom, 2.2 * zoom, ThemePalette.AMBER_LIGHT)
 
+	# Top-center tactical airspace / AA micro-tag (cleanly perched above hex peak, zero collision with resource chips or force count!)
+	var is_air_u := MatchEngine.is_flying_army(army)
+	var is_aa_u := MatchEngine._army_has_ability_static(army, "anti_air")
+	var t_cap := MatchEngine.get_transport_capacity(army)
+	var cargo_arr_b: Array = army.get("cargo", [])
+	var cargo_cnt: int = cargo_arr_b.size()
+	var font_m_tok: Font = ThemePalette.font_mono_bold if ThemePalette.font_mono_bold != null else font_hdr
+	if (is_air_u or is_aa_u) and str(army.get("committed_to", "")) == "":
+		var mtag := "AA" if is_aa_u else "AIR"
+		var mcol := ThemePalette.SIGNAL_RED if is_aa_u else ThemePalette.SIGNAL_CYAN
+		var mpw := 24.0 * zoom
+		var mph := 10.5 * zoom
+		var mpos := Vector2(c.x - mpw * 0.5, tc.y - tr * 0.98)
+		draw_rect(Rect2(mpos, Vector2(mpw, mph)), Color(0.03, 0.04, 0.05, 0.96), true)
+		draw_rect(Rect2(mpos, Vector2(mpw, mph)), mcol, false, 1.1)
+		draw_string(font_m_tok, mpos + Vector2(0, mph - 1.8 * zoom), mtag, HORIZONTAL_ALIGNMENT_CENTER, int(mpw), int(maxf(7, 7.5 * zoom)), mcol)
+
 	# Crisp HP bar tucked neatly along bottom interior chord
 	var sum_hp := 0
 	var max_hp := 0
@@ -585,6 +720,16 @@ func _draw_army_token(c: Vector2, r: float, army: Dictionary, viewer: int, font_
 	draw_rect(Rect2(bar_pos - Vector2(1, 1), Vector2(bar_w + 2, bar_h + 2)), Color(0.02, 0.03, 0.04, 0.96), true)
 	draw_rect(Rect2(bar_pos, Vector2(bar_w, bar_h)), Color(0.12, 0.15, 0.18, 0.95), true)
 	draw_rect(Rect2(bar_pos, Vector2(bar_w * ratio, bar_h)), rim, true)
+
+	# Transport APC/Chopper Cargo Capacity Pill!
+	if t_cap > 0:
+		var cpw := 38.0 * zoom
+		var cph := 11.5 * zoom
+		var cpos_b := Vector2(c.x - cpw * 0.5, bar_pos.y + bar_h + 2.0 * zoom)
+		var loaded := cargo_cnt > 0
+		draw_rect(Rect2(cpos_b, Vector2(cpw, cph)), ThemePalette.SIGNAL_AMBER if loaded else Color(0.04, 0.05, 0.06, 0.94), true)
+		draw_rect(Rect2(cpos_b, Vector2(cpw, cph)), ThemePalette.SIGNAL_AMBER, false, 1.1)
+		draw_string(font_m_tok, cpos_b + Vector2(0, cph - 2.0 * zoom), "APC %d/%d" % [cargo_cnt, t_cap], HORIZONTAL_ALIGNMENT_CENTER, int(cpw), int(maxf(7, 7.5 * zoom)), ThemePalette.BG_CARBON if loaded else ThemePalette.SIGNAL_AMBER)
 
 
 func _draw_vector_star(center: Vector2, outer_r: float, inner_r: float, col: Color) -> void:
@@ -678,7 +823,7 @@ func _draw_contested_battles(tiles: Dictionary, r: float, viewer: int, font_mono
 		var ph := 13.0 * zoom
 		var pill := Rect2(Vector2(tc.x - pw * 0.5, tc.y - r * 0.80), Vector2(pw, ph))
 		draw_rect(pill, red, true)
-		draw_string(font_mono, pill.position + Vector2(0, ph - 2.6 * zoom), "CONTESTED", HORIZONTAL_ALIGNMENT_CENTER, int(pw), int(maxf(7, 7.2 * zoom)), Color.WHITE)
+		draw_string(font_mono, pill.position + Vector2(0, ph - 2.6 * zoom), "CONTESTED", HORIZONTAL_ALIGNMENT_CENTER, int(pw), int(maxf(7, 7.2 * zoom)), ThemePalette.BG_CARBON)
 
 
 func _draw_active_event_fx(tiles: Dictionary, r: float, viewer: int) -> void:
@@ -718,6 +863,31 @@ func _draw_active_event_fx(tiles: Dictionary, r: float, viewer: int) -> void:
 
 		elif et in ["covert", "defoliate"] and fk != "" and tiles.has(fk):
 			var fc := _hex_center(fk)
-			var col := Color("#FF3B6B") if et == "covert" else ThemePalette.SIGNAL_AMBER
+			var col := ThemePalette.SIGNAL_CYAN if et == "covert" else ThemePalette.SIGNAL_AMBER
 			draw_line(fc, tc, col * Color(1, 1, 1, fade), 2.6, true)
 			draw_arc(tc, r * (0.35 + 0.65 * p), 0.0, TAU, 20, col * Color(1, 1, 1, fade), 2.2, true)
+
+		elif et == "smoke":
+			var fc_s := _hex_center(fk) if (fk != "" and tiles.has(fk) and fk != tk) else tc
+			if fc_s != tc:
+				_draw_vector_arrow(fc_s, tc, Color(0.84, 0.88, 0.90, fade * 0.85), 2.0, false)
+			var rad_s := r * (0.45 + 0.50 * p)
+			draw_circle(tc, rad_s, Color(0.78, 0.83, 0.86, 0.34 * fade))
+			draw_arc(tc, rad_s, 0.0, TAU, 24, Color(0.92, 0.95, 0.97, 0.72 * fade), 2.0, true)
+
+
+func _draw_smoke_screen(c: Vector2, r: float, font_mono: Font) -> void:
+	var poly := HexMath.hex_polygon(c, r - 2.0)
+	var drift := sin(_pulse_time * 1.9 + c.x * 0.03) * 3.0 * zoom
+	draw_colored_polygon(poly, Color(0.68, 0.73, 0.77, 0.24))
+	_draw_closed_hex(poly, Color(0.84, 0.89, 0.92, 0.74), 1.6)
+	# Layered soft tactical smoke billows (semi-transparent so unit medallions underneath remain clear)
+	draw_circle(c + Vector2(-r * 0.28 + drift, -r * 0.10), r * 0.34, Color(0.80, 0.85, 0.88, 0.22))
+	draw_circle(c + Vector2(r * 0.24 - drift * 0.8, -r * 0.16), r * 0.30, Color(0.86, 0.90, 0.92, 0.20))
+	draw_circle(c + Vector2(drift * 0.5, r * 0.16), r * 0.32, Color(0.74, 0.80, 0.84, 0.22))
+	var pw := 44.0 * zoom
+	var ph := 11.5 * zoom
+	var pr := Rect2(Vector2(c.x - pw * 0.5, c.y + r * 0.52), Vector2(pw, ph))
+	draw_rect(pr, Color(0.11, 0.14, 0.17, 0.92), true)
+	draw_rect(pr, Color(0.82, 0.87, 0.90, 0.85), false, 1.0)
+	draw_string(font_mono, pr.position + Vector2(0, ph - 2.2 * zoom), "SMOKE", HORIZONTAL_ALIGNMENT_CENTER, int(pw), int(maxf(7, 7.2 * zoom)), Color(0.92, 0.96, 0.98))

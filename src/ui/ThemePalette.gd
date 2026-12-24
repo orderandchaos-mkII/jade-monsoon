@@ -9,6 +9,13 @@ extends Node
 ##   - Geist Mono (Medium, Bold):
 ##       Swiss precision micro-telemetry, serial codes, hex coordinates & AP counters
 
+# High-Contrast Industrial Print Signal Palette (Original Jade Monsoon Palette):
+#   - Deep Cold Slate-Carbon Neutrals (#07090B / #0D1115 / #13191F)
+#   - Electric Acid Chartreuse Volt (#C8FF2E) — Primary tactical signal & CTAs
+#   - Precision Telemetry Cyan (#00E5FF) — Recon, supply, airlift & defense shields
+#   - Ochre Resin Gold (#F2A93B) — Hero Fate, APC Cargo & Rare Amber-Resin
+#   - Swiss Vermilion (#FF3B30) — Enemy forces, combat damage, criticals & interrupts
+#   - Archival Paper Bone (#F3EFE8) — Crisp typography & structural data
 const BG_CARBON := Color("#07090B")
 const BG_ASPHALT := Color("#0D1115")
 const BG_ELEVATED := Color("#13191F")
@@ -25,14 +32,21 @@ const LINE_BRIGHT := Color("#5B7382")
 const BORDER_DIM := Color("#23303A")
 const BORDER_BRIGHT := Color("#4E6978")
 
-# High-Contrast Industrial Print Signal Palette
-const SIGNAL_VOLT := Color("#C8FF2E")      # Electric Acid Chartreuse
+const SIGNAL_VOLT := Color("#C8FF2E")      # Electric Acid Chartreuse (Primary Tactical Signal)
+const VOLT_SOFT := Color("#A8D826")
 const SIGNAL_CYAN := Color("#00E5FF")      # Precision Telemetry Cyan
-const SIGNAL_RED := Color("#FF3B30")       # Swiss Vermilion
-const SIGNAL_AMBER := Color("#F2A93B")     # Ochre Resin Gold
+const SIGNAL_RED := Color("#FF3B30")       # Swiss Vermilion (Danger / Enemy / Combat Damage)
+const SIGNAL_AMBER := Color("#F2A93B")     # Ochre Resin Gold (Hero Fate / APC Cargo / Rare)
 const BONE_WHITE := Color("#F3EFE8")       # Archival Paper Bone
+const INDUSTRIAL_WHITE := Color("#F3EFE8") # Alias -> Archival Paper Bone
+const GRAPHITE_SURFACE := Color("#11171D") # Slate-Carbon Surface
+const GRAPHITE_CELL := Color("#0A0E12")    # Slate-Carbon Cell
 const TEXT_MUTED := Color("#8B9CA6")
 const TEXT_FAINT := Color("#51626D")
+
+# Primary UI accent alias -> routes chrome & active indicators cleanly to SIGNAL_VOLT (#C8FF2E)
+const SIGNAL_ORANGE := Color("#C8FF2E")
+const SIGNAL_ORANGE_DIM := Color("#486114")
 
 # Compatibility aliases across engine & views
 const AMBER := SIGNAL_AMBER
@@ -226,7 +240,7 @@ func make_panel_style(bg: Color = BG_PANEL, border: Color = LINE_CRISP, border_w
 
 
 func make_button_style(accent: Color = SIGNAL_VOLT, hovered: bool = false, pressed: bool = false) -> StyleBoxFlat:
-	# stark inverse color-blocking on hover/press!
+	# Stark inverse color-blocking on hover/press + machined bottom lip!
 	var sb := StyleBoxFlat.new()
 	sb.set_corner_radius_all(0)
 	sb.content_margin_left = 12
@@ -238,14 +252,15 @@ func make_button_style(accent: Color = SIGNAL_VOLT, hovered: bool = false, press
 		sb.border_color = accent
 		sb.set_border_width_all(1)
 	elif hovered:
-		sb.bg_color = accent * Color(1, 1, 1, 0.94)
+		sb.bg_color = accent * Color(1, 1, 1, 0.96)
 		sb.border_color = accent
 		sb.set_border_width_all(1)
 	else:
-		sb.bg_color = Color(0.052, 0.068, 0.084, 0.92)
-		sb.border_color = accent * Color(1, 1, 1, 0.45)
+		sb.bg_color = Color(0.068, 0.074, 0.080, 0.95)
+		sb.border_color = accent * Color(1, 1, 1, 0.44)
 		sb.set_border_width_all(1)
 		sb.border_width_left = 3
+		sb.border_width_bottom = 2
 	return sb
 
 
@@ -266,29 +281,46 @@ func apply_button_theme(btn: Button, accent: Color = SIGNAL_VOLT) -> void:
 
 
 func apply_solid_cta_button(btn: Button, accent: Color = SIGNAL_VOLT) -> void:
-	# Monumental solid color-block CTA with razor DINish Condensed Bold (+1px clean word legibility!)
+	# Monumental solid color-block CTA with razor DINish Condensed Bold!
 	if font_display == null:
 		_init_fonts()
 	btn.add_theme_font_override("font", font_display)
 	var norm := StyleBoxFlat.new()
 	norm.bg_color = accent
-	norm.border_color = accent
+	norm.border_color = accent.darkened(0.24)
 	norm.set_border_width_all(1)
+	norm.border_width_bottom = 3
 	norm.content_margin_left = 16
 	norm.content_margin_right = 16
 	norm.content_margin_top = 7
 	norm.content_margin_bottom = 7
 	var hov := norm.duplicate()
-	hov.bg_color = BONE_WHITE
-	hov.border_color = BONE_WHITE
+	hov.bg_color = BONE_WHITE if accent != BONE_WHITE else SIGNAL_VOLT
+	hov.border_color = hov.bg_color
 	btn.add_theme_stylebox_override("normal", norm)
 	btn.add_theme_stylebox_override("hover", hov)
 	btn.add_theme_stylebox_override("pressed", norm)
 	btn.add_theme_stylebox_override("disabled", make_panel_style(BG_ASPHALT, LINE_FAINT, 1, 0, 7))
-	btn.add_theme_color_override("font_color", BG_CARBON)
+	var lum := accent.r * 0.299 + accent.g * 0.587 + accent.b * 0.114
+	var norm_ink := BG_CARBON if lum > 0.42 else Color.WHITE
+	btn.add_theme_color_override("font_color", norm_ink)
 	btn.add_theme_color_override("font_hover_color", BG_CARBON)
-	btn.add_theme_color_override("font_pressed_color", BG_CARBON)
+	btn.add_theme_color_override("font_pressed_color", norm_ink)
 	btn.add_theme_color_override("font_disabled_color", TEXT_FAINT)
+
+
+func make_input_style(focused: bool = false) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.035, 0.048, 0.062, 0.98)
+	sb.border_color = SIGNAL_VOLT if focused else LINE_CRISP
+	sb.set_border_width_all(1)
+	sb.border_width_bottom = 2
+	sb.set_corner_radius_all(0)
+	sb.content_margin_left = 9
+	sb.content_margin_right = 9
+	sb.content_margin_top = 6
+	sb.content_margin_bottom = 6
+	return sb
 
 
 func build_global_theme() -> Theme:
@@ -317,11 +349,11 @@ func build_global_theme() -> Theme:
 	t.set_stylebox("hover", "Button", make_button_style(SIGNAL_VOLT, true, false))
 	t.set_stylebox("pressed", "Button", make_button_style(SIGNAL_VOLT, false, true))
 	t.set_stylebox("disabled", "Button", make_panel_style(BG_VOID, LINE_FAINT, 1, 0, 6))
-	t.set_stylebox("normal", "LineEdit", make_panel_style(Color(0.03, 0.04, 0.05, 0.96), LINE_CRISP, 1, 0, 6))
-	t.set_stylebox("focus", "LineEdit", make_panel_style(Color(0.03, 0.04, 0.05, 0.98), SIGNAL_VOLT, 1, 0, 6))
-	t.set_stylebox("normal", "OptionButton", make_panel_style(Color(0.05, 0.068, 0.084, 0.95), LINE_CRISP, 1, 0, 6))
-	t.set_stylebox("hover", "OptionButton", make_panel_style(BG_ELEVATED, SIGNAL_VOLT, 1, 0, 6))
-	t.set_stylebox("pressed", "OptionButton", make_panel_style(BG_ELEVATED, SIGNAL_VOLT, 1, 0, 6))
+	t.set_stylebox("normal", "LineEdit", make_input_style(false))
+	t.set_stylebox("focus", "LineEdit", make_input_style(true))
+	t.set_stylebox("normal", "OptionButton", make_input_style(false))
+	t.set_stylebox("hover", "OptionButton", make_input_style(true))
+	t.set_stylebox("pressed", "OptionButton", make_input_style(true))
 	t.set_stylebox("panel", "PopupMenu", make_panel_style(BG_CARBON, SIGNAL_VOLT, 1, 0, 6))
 
 	t.set_color("font_color", "Label", BONE_WHITE)

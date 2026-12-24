@@ -1,0 +1,254 @@
+{
+  "id": "boot_camp_01",
+  "pill_prefix": "BOOTCAMP",
+  "title": "FIELD BOOTCAMP // VESPERA-IV",
+  "enemy_name": "DRILL OPFOR — MYCELIAL",
+  "map": {
+    "preset": "tutorial",
+    "seed": 2026,
+    "width": 7,
+    "height": 5,
+    "vp_target": 6,
+    "max_rounds": 8,
+    "hq_spawns": ["1,2", "5,2"],
+    "default_terrain": "canopy",
+    "tiles": {
+      "0,2": { "terrain": "clearing", "resource": { "type": "juice", "yield": 2 } },
+      "1,1": { "terrain": "clearing", "resource": { "type": "manpower", "yield": 2 } },
+      "1,2": { "terrain": "clearing" },
+      "1,3": { "terrain": "clearing", "resource": { "type": "alloy", "yield": 2 } },
+      "2,1": { "terrain": "clearing", "resource": { "type": "resin", "yield": 2 } },
+      "2,2": { "terrain": "clearing" },
+      "2,3": { "terrain": "ridge" },
+      "3,0": { "terrain": "river" },
+      "3,1": { "terrain": "river" },
+      "3,2": { "terrain": "ruins", "is_grove": true, "resource": { "type": "resin", "yield": 3 } },
+      "3,3": { "terrain": "river" },
+      "3,4": { "terrain": "river" },
+      "4,1": { "terrain": "clearing", "resource": { "type": "resin", "yield": 2 } },
+      "4,2": { "terrain": "clearing" },
+      "4,3": { "terrain": "ridge" },
+      "5,1": { "terrain": "clearing", "resource": { "type": "manpower", "yield": 2 } },
+      "5,2": { "terrain": "clearing" },
+      "5,3": { "terrain": "clearing", "resource": { "type": "alloy", "yield": 2 } },
+      "6,2": { "terrain": "clearing", "resource": { "type": "juice", "yield": 2 } }
+    }
+  },
+  "player_deck": {
+    "id": "tutorial_player_deck",
+    "name": "7th Air-Cav Training Detachment",
+    "primary_faction": "riverine",
+    "factions": ["riverine"],
+    "hq_id": "riv_hq",
+    "hq_foil": true,
+    "cards": [
+      { "id": "riv_pbr_skiff", "count": 2, "foil_count": 0 },
+      { "id": "riv_lrrp", "count": 2, "foil_count": 0 },
+      { "id": "riv_grunts", "count": 2, "foil_count": 0 },
+      { "id": "riv_event_chaff", "count": 1, "foil_count": 0 },
+      { "id": "riv_tactic_broken_arrow", "count": 1, "foil_count": 0 },
+      { "id": "riv_hero_colonel", "count": 1, "foil_count": 1 },
+      { "id": "riv_gunboat", "count": 1, "foil_count": 0 },
+      { "id": "riv_event_airdrop", "count": 1, "foil_count": 0 },
+      { "id": "riv_collector", "count": 1, "foil_count": 0 }
+    ]
+  },
+  "enemy_deck": {
+    "id": "tutorial_enemy_deck",
+    "name": "Drill Opfor — Mycelial",
+    "primary_faction": "mycelial",
+    "factions": ["mycelial"],
+    "hq_id": "myc_hq",
+    "hq_foil": false,
+    "cards": [
+      { "id": "myc_moth", "count": 3, "foil_count": 0 },
+      { "id": "myc_drones", "count": 2, "foil_count": 0 },
+      { "id": "myc_stalker", "count": 1, "foil_count": 0 },
+      { "id": "myc_moth", "count": 1, "foil_count": 0 },
+      { "id": "myc_tactic_bloom", "count": 1, "foil_count": 0 },
+      { "id": "myc_drones", "count": 1, "foil_count": 0 }
+    ]
+  },
+  "scripted_rolls": {
+    "init_p0": [
+      [6, 5, 4, 5, 2],
+      [6, 5, 4, 2]
+    ],
+    "init_p1": [
+      [4, 2, 1, 2],
+      [4, 2, 1, 3]
+    ],
+    "combat_att": [
+      [6, 3, 1, 2, 1]
+    ],
+    "combat_def": [
+      [4, 3, 3, 1]
+    ],
+    "fate_reroll": [
+      [6, 5, 4]
+    ]
+  },
+  "enemy_script": {
+    "bids": {
+      "1": {},
+      "2": {},
+      "3": {}
+    },
+    "action_turns": {
+      "1": [
+        { "op": "DEPLOY", "card_id": "myc_drones", "target_key": "5,2" },
+        { "op": "MOVE", "from_key": "5,2", "target_key": "3,2" },
+        { "op": "END_TURN" }
+      ],
+      "2": [
+        { "op": "END_TURN" }
+      ],
+      "3": [
+        { "op": "END_TURN" }
+      ]
+    },
+    "combat_responses": [
+      { "when_stage": "post_roll", "when_stack_empty": true, "op": "PASS" },
+      { "when_stage": "post_roll", "when_top_kind": "fate", "op": "CARD", "card_id": "myc_tactic_bloom" },
+      { "op": "PASS" }
+    ]
+  },
+  "steps": [
+    {
+      "id": "r1_bid",
+      "tag": "01 // INITIATIVE BID",
+      "headline": "BID 1 MANPOWER TO WIN FIRST TURN",
+      "body": "Each round starts with a secret escalating dice auction (1·1·2·2·3 res per extra die). Click [+] on MANPOWER once (+1 die), then click [LOCK SECRET BID] to take Initiative (10 AP & first move).",
+      "allowed": { "type": "BID_INITIATIVE", "bid_manpower": 1, "bid_total": 1 },
+      "reject_hint": "Click [+] on MANPOWER once (01), then click [LOCK SECRET BID]."
+    },
+    {
+      "id": "r1_deploy_collector",
+      "tag": "02 // RESOURCE INCOME — COLLECTORS",
+      "headline": "BUILD PUMP STATION ON ALLOY NODE [1,3]",
+      "body": "Your HQ pays base income every round (shown as +2 on top chips). Units don't harvest nodes — deploy [FIELD PUMP STATION] onto supplied Alloy hex [1,3] to boost AL income to +5/round!",
+      "allowed": { "type": "DEPLOY_CARD", "card_id": "riv_collector", "target_key": "1,3" },
+      "reject_hint": "Click [FIELD PUMP STATION] in your hand, then click Alloy hex [1,3]."
+    },
+    {
+      "id": "r1_supply_drop",
+      "tag": "03 // 0-AP SUPPLY DROP BURST",
+      "headline": "CALL SLING-LOAD SUPPLY DROP (0 AP)",
+      "body": "AL income just jumped to +5/R! Now use a 0-AP Supply Drop for instant resources: click [SLING-LOAD SUPPLY DROP] twice (or click HQ) to trade 1 AL for +2 MP & +1 JU right now. (Hold for Pre-Combat to also get +1 ATK DIE!)",
+      "allowed": { "type": "PLAY_SUPPLY_DROP", "card_id": "riv_event_airdrop" },
+      "reject_hint": "Click [SLING-LOAD SUPPLY DROP] in your hand, then click it again (or click HQ [1,2]) to fire it for 0 AP."
+    },
+    {
+      "id": "r1_draw_card",
+      "tag": "04 // EXTRA CARD DRAW",
+      "headline": "CLICK [DRAW · 1AP] FOR AN EXTRA CARD",
+      "body": "You draw 2 free cards every Upkeep, and can spend 1 AP for up to 1 extra card per turn. Click [DRAW · 1AP] (or the Wardeck pile) at bottom-right now.",
+      "allowed": { "type": "DRAW_CARD" },
+      "reject_hint": "Click the highlighted [DRAW · 1AP] button in the bottom-right Wardeck Dock."
+    },
+    {
+      "id": "r1_deploy_unit",
+      "tag": "05 // DEPLOY ARMOR",
+      "headline": "DEPLOY DELTA MONITOR BARGE TO HQ [1,2]",
+      "body": "Thanks to your Supply Drop, you have resources for a full assault force! Click [DELTA MONITOR BARGE] in your hand, then click HQ [1,2] to deploy it (2 AP).",
+      "allowed": { "type": "DEPLOY_CARD", "card_id": "riv_gunboat", "target_key": "1,2" },
+      "reject_hint": "Click [DELTA MONITOR BARGE] in your hand, then click HQ [1,2]."
+    },
+    {
+      "id": "r1_deploy_hero",
+      "tag": "06 // ASSIGN HERO",
+      "headline": "DEPLOY COL. 'SMOKE' HALVORSEN TO HQ [1,2]",
+      "body": "Click [COL. 'SMOKE' HALVORSEN] in your hand, then click HQ [1,2]. Heroes attach onto your unit and grant ★ FATE points to reroll missed battle dice.",
+      "allowed": { "type": "DEPLOY_CARD", "card_id": "riv_hero_colonel", "target_key": "1,2" },
+      "reject_hint": "Click [COL. 'SMOKE' HALVORSEN] in your hand, then click HQ [1,2]."
+    },
+    {
+      "id": "r1_move_forward",
+      "tag": "07 // ADVANCE TOWARD VP GROVE",
+      "headline": "MARCH YOUR ARMY FROM [1,2] TO [2,2]",
+      "body": "Click your army on HQ [1,2], then click [2,2] (1 AP). In full matches, 5 ★ Resin Groves score by MAJORITY — only the commander holding MORE Groves at Upkeep scores the surplus!",
+      "allowed": { "type": "MOVE_ARMY", "from_key": "1,2", "target_key": "2,2" },
+      "reject_hint": "Click your army on [1,2], then click the highlighted hex [2,2]."
+    },
+    {
+      "id": "r1_end_phase",
+      "tag": "08 // UPKEEP & VP CONTROL",
+      "headline": "END PHASE — WATCH INCOME & GROVE VP!",
+      "body": "Click [END PHASE ▶]. Watch the enemy seize Resin Grove [3,2] and score +1 VP (00–01) at Upkeep, while your HQ + Collector pay +2 MP, +5 AL, +2 JU, +1 RS!",
+      "allowed": { "type": "END_ACTION_PHASE" },
+      "reject_hint": "Click the highlighted [END PHASE ▶] button at top-right."
+    },
+    {
+      "id": "r2_bid",
+      "tag": "09 // CHECK UPKEEP PAYOUT",
+      "headline": "BID 0 — COLLECTOR PAID +5 ALLOY!",
+      "body": "Look top-left: Enemy scored 01 VP for holding Grove [3,2], while your Alloy jumped to 05 (+5/R) from your Pump Station! Leave bids at 00 and click [LOCK SECRET BID].",
+      "allowed": { "type": "BID_INITIATIVE", "bid_total": 0 },
+      "reject_hint": "Leave all bid resources at 00 (click RESET if needed) and click [LOCK SECRET BID]."
+    },
+    {
+      "id": "r2_assault",
+      "tag": "10 // CONTEST THE VP GROVE",
+      "headline": "ATTACK ENEMY ON RESIN GROVE [3,2]",
+      "body": "Click your army on [2,2], then click the enemy holding Resin Grove [3,2] to stage a Contested Battle! Taking [3,2] stops their VP income and flips +1 VP/R to you.",
+      "allowed": { "type": "MOVE_ARMY", "from_key": "2,2", "target_key": "3,2" },
+      "reject_hint": "Click your army on [2,2], then click the enemy hex [3,2] to stage the assault."
+    },
+    {
+      "id": "r2_end_phase",
+      "tag": "11 // OPEN BATTLE ARENA",
+      "headline": "END PHASE TO BEGIN COMBAT",
+      "body": "Your assault arrow is locked onto [3,2]! Click [END PHASE ▶] to finish the round and enter the Tactical Battle Arena.",
+      "allowed": { "type": "END_ACTION_PHASE" },
+      "reject_hint": "Click [END PHASE ▶] at top-right to start the battle at [3,2]."
+    },
+    {
+      "id": "c_pre_roll",
+      "tag": "12 // BATTLE ARENA — SYMBOL DICE",
+      "headline": "COMPARE DICE POOLS & ROLL!",
+      "body": "Card stats equal literal dice: Barge (3) + Halvorsen (2) = 5 ATK dice vs Striders (2) + Ruins Cover (2) = 4 DEF dice. Click [ROLL DICE ▶]!",
+      "allowed": { "type": "COMBAT_RESPONSE", "choice": "pass" },
+      "reject_hint": "Click [ROLL DICE ▶] at bottom-right of the Battle Arena (click any card to inspect)."
+    },
+    {
+      "id": "c_spend_fate",
+      "tag": "13 // HERO FATE REROLL",
+      "headline": "SPEND HERO FATE TO REROLL 3 BLANKS",
+      "body": "Your ✦ CRIT pierced their Shield (1 DMG), but their 2 ⚡ Counters hit you for -2 DMG! Click [★ SPEND HERO FATE] above to reroll your 3 blank (—) dice.",
+      "allowed": { "type": "COMBAT_RESPONSE", "choice": "fate" },
+      "reject_hint": "Click [★ SPEND HERO FATE] at bottom-left of the Battle Arena to reroll your 3 missed dice."
+    },
+    {
+      "id": "c_counter_ecm",
+      "tag": "14 // COUNTER ON THE STACK!",
+      "headline": "CANCEL ENEMY'S HALLUCINOGENIC MIST",
+      "body": "Enemy played [HALLUCINOGENIC MIST] onto the Stack to block 2 hits! Your Collector funded the Alloy for [⚡ WILD WEASEL ECM JAM] — click it above to cancel their Mist!",
+      "allowed": { "type": "COMBAT_RESPONSE", "choice": "card", "card_id": "riv_event_chaff" },
+      "reject_hint": "Click [⚡ WILD WEASEL ECM JAM] to counter the enemy's Hallucinogenic Mist on the Stack!"
+    },
+    {
+      "id": "c_resolve_counter",
+      "tag": "15 // RESOLVE COUNTER (LIFO)",
+      "headline": "RESOLVE YOUR COUNTER-ECM FIRST",
+      "body": "The Stack resolves Top-to-Bottom (LIFO). Click [RESOLVE STACK ▶] — Wild Weasel cancels Hallucinogenic Mist before Hero Fate rerolls!",
+      "allowed": { "type": "COMBAT_RESPONSE", "choice": "pass" },
+      "reject_hint": "Click [RESOLVE STACK ▶] at bottom-right to cancel the enemy's Mist."
+    },
+    {
+      "id": "c_resolve_fate",
+      "tag": "16 // APPLY HERO FATE & CAPTURE GROVE",
+      "headline": "TRIGGER HERO FATE & SEIZE [3,2]",
+      "body": "Hallucinogenic Mist is cancelled! Click [RESOLVE STACK ▶] to fire Hero Fate's reroll, wipe Symbiote Striders, and advance onto Resin Grove [3,2]!",
+      "allowed": { "type": "COMBAT_RESPONSE", "choice": "pass" },
+      "reject_hint": "Click [RESOLVE STACK ▶] at bottom-right to execute Hero Fate and capture [3,2]."
+    },
+    {
+      "id": "c_finish_battle",
+      "tag": "17 // VICTORY — VP & ECONOMY MASTERED",
+      "headline": "RESIN GROVE [3,2] CAPTURED (+1 VP/R)!",
+      "body": "Hero Fate dealt 4 lethal DMG — your army holds [3,2] (+1 Majority VP/R). Try [05 ADVANCED OPS] next for Mercenaries, Flying Raids, FOBs & HQ Destruction! Click [CONTINUE MATCH ▶].",
+      "allowed": { "type": "CONTINUE_COMBAT" },
+      "reject_hint": "Click [CONTINUE MATCH ▶] at bottom-right to finish Field Bootcamp and claim +150 Scrip + 1 Free Drop!"
+    }
+  ]
+}

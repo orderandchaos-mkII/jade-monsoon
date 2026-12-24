@@ -17,12 +17,12 @@
         "juice": 0,
         "resin": 0
       },
-      "attack": 4,
-      "defense": 7,
+      "attack": 2,
+      "defense": 4,
       "hp": 6,
       "range": 2,
       "move": 0,
-      "recon": 3,
+      "recon": 4,
       "stealth": 0,
       "command_rating": 4,
       "fate": 1,
@@ -49,12 +49,12 @@
         "juice": 0,
         "resin": 0
       },
-      "attack": 4,
-      "defense": 4,
+      "attack": 2,
+      "defense": 2,
       "hp": 3,
-      "range": 1,
+      "range": 2,
       "move": 2,
-      "recon": 2,
+      "recon": 3,
       "stealth": 0,
       "abilities": [
         "combined_arms"
@@ -78,10 +78,10 @@
         "juice": 1,
         "resin": 0
       },
-      "attack": 3,
-      "defense": 3,
-      "hp": 2,
-      "range": 1,
+      "attack": 2,
+      "defense": 2,
+      "hp": 3,
+      "range": 2,
       "move": 3,
       "recon": 4,
       "stealth": 1,
@@ -103,12 +103,12 @@
       "ap_cost": 2,
       "cost": {
         "manpower": 2,
-        "alloy": 3,
-        "juice": 1,
-        "resin": 0
+        "alloy": 1,
+        "juice": 0,
+        "resin": 2
       },
-      "attack": 7,
-      "defense": 6,
+      "attack": 4,
+      "defense": 3,
       "hp": 4,
       "range": 1,
       "move": 2,
@@ -133,14 +133,14 @@
       "ap_cost": 1,
       "cost": {
         "manpower": 2,
-        "alloy": 2,
-        "juice": 1,
-        "resin": 0
+        "alloy": 1,
+        "juice": 0,
+        "resin": 1
       },
-      "attack": 6,
-      "defense": 5,
-      "hp": 3,
-      "range": 1,
+      "attack": 3,
+      "defense": 3,
+      "hp": 4,
+      "range": 2,
       "move": 2,
       "recon": 3,
       "stealth": 0,
@@ -163,14 +163,14 @@
       "ap_cost": 2,
       "cost": {
         "manpower": 1,
-        "alloy": 3,
+        "alloy": 1,
         "juice": 1,
-        "resin": 0
+        "resin": 2
       },
-      "attack": 7,
-      "defense": 3,
+      "attack": 4,
+      "defense": 2,
       "hp": 3,
-      "range": 3,
+      "range": 5,
       "move": 2,
       "recon": 2,
       "stealth": 0,
@@ -192,12 +192,12 @@
       "ap_cost": 2,
       "cost": {
         "manpower": 2,
-        "alloy": 4,
+        "alloy": 2,
         "juice": 2,
-        "resin": 1
+        "resin": 3
       },
-      "attack": 10,
-      "defense": 9,
+      "attack": 5,
+      "defense": 5,
       "hp": 6,
       "range": 2,
       "move": 2,
@@ -227,10 +227,10 @@
         "juice": 0,
         "resin": 2
       },
-      "attack": 5,
-      "defense": 5,
+      "attack": 3,
+      "defense": 2,
       "hp": 4,
-      "range": 1,
+      "range": 2,
       "move": 3,
       "recon": 3,
       "stealth": 0,
@@ -259,8 +259,8 @@
         "juice": 1,
         "resin": 3
       },
-      "attack": 4,
-      "defense": 5,
+      "attack": 2,
+      "defense": 2,
       "hp": 4,
       "range": 2,
       "move": 2,
@@ -287,13 +287,13 @@
       "unique": false,
       "ap_cost": 1,
       "cost": {
-        "manpower": 1,
-        "alloy": 2,
+        "manpower": 2,
+        "alloy": 1,
         "juice": 0,
         "resin": 0
       },
       "attack": 1,
-      "defense": 3,
+      "defense": 2,
       "hp": 3,
       "range": 1,
       "move": 0,
@@ -318,13 +318,13 @@
       "unique": false,
       "ap_cost": 2,
       "cost": {
-        "manpower": 1,
-        "alloy": 3,
+        "manpower": 2,
+        "alloy": 2,
         "juice": 1,
         "resin": 0
       },
-      "attack": 3,
-      "defense": 5,
+      "attack": 2,
+      "defense": 3,
       "hp": 5,
       "range": 2,
       "move": 0,
@@ -348,12 +348,12 @@
       "ap_cost": 2,
       "cost": {
         "manpower": 1,
-        "alloy": 2,
+        "alloy": 1,
         "juice": 1,
-        "resin": 1
+        "resin": 2
       },
       "attack": 1,
-      "defense": 3,
+      "defense": 2,
       "hp": 3,
       "range": 1,
       "move": 0,
@@ -384,7 +384,7 @@
       },
       "bonuses": {
         "attack": 0,
-        "defense": 3,
+        "defense": 2,
         "hp": 1,
         "abilities": [
           "heavy_armor"
@@ -411,7 +411,7 @@
       },
       "effect": {
         "type": "add_attack_dice",
-        "value": 3
+        "value": 2
       },
       "flavor": "A red laser dot trembles on wet leaves; three seconds later, noon arrives at midnight."
     },
@@ -432,9 +432,9 @@
         "juice": 0,
         "resin": 0
       },
-      "attack": 4,
-      "defense": 6,
-      "hp": 6,
+      "attack": 2,
+      "defense": 4,
+      "hp": 7,
       "range": 2,
       "move": 0,
       "recon": 3,
@@ -443,7 +443,8 @@
       "fate": 1,
       "supply_range": 4,
       "abilities": [
-        "airlift"
+        "airlift",
+        "river_mastery"
       ],
       "flavor": "Mud, diesel exhaust, steel Marston matting, and rotors spinning in the fog."
     },
@@ -464,12 +465,12 @@
         "juice": 0,
         "resin": 0
       },
-      "attack": 3,
-      "defense": 3,
+      "attack": 2,
+      "defense": 2,
       "hp": 3,
-      "range": 1,
+      "range": 2,
       "move": 2,
-      "recon": 2,
+      "recon": 3,
       "stealth": 1,
       "abilities": [
         "combined_arms"
@@ -493,10 +494,10 @@
         "juice": 1,
         "resin": 0
       },
-      "attack": 3,
-      "defense": 2,
+      "attack": 2,
+      "defense": 1,
       "hp": 2,
-      "range": 1,
+      "range": 3,
       "move": 3,
       "recon": 5,
       "stealth": 3,
@@ -518,11 +519,11 @@
       "ap_cost": 1,
       "cost": {
         "manpower": 1,
-        "alloy": 2,
+        "alloy": 1,
         "juice": 2,
         "resin": 0
       },
-      "attack": 4,
+      "attack": 3,
       "defense": 2,
       "hp": 3,
       "range": 2,
@@ -533,7 +534,8 @@
       "abilities": [
         "airlift"
       ],
-      "flavor": "Drops ammo crates and extracts wounded straight through mortar smoke."
+      "flavor": "Drops ammo crates and extracts wounded straight through mortar smoke.",
+      "transport_capacity": 1
     },
     {
       "id": "riv_gunboat",
@@ -552,9 +554,9 @@
         "juice": 1,
         "resin": 0
       },
-      "attack": 6,
-      "defense": 5,
-      "hp": 4,
+      "attack": 3,
+      "defense": 3,
+      "hp": 5,
       "range": 2,
       "move": 2,
       "recon": 2,
@@ -581,8 +583,8 @@
         "juice": 2,
         "resin": 2
       },
-      "attack": 6,
-      "defense": 3,
+      "attack": 3,
+      "defense": 2,
       "hp": 3,
       "range": 3,
       "move": 3,
@@ -610,11 +612,11 @@
         "manpower": 2,
         "alloy": 3,
         "juice": 3,
-        "resin": 2
+        "resin": 1
       },
-      "attack": 8,
-      "defense": 5,
-      "hp": 4,
+      "attack": 5,
+      "defense": 3,
+      "hp": 5,
       "range": 3,
       "move": 4,
       "recon": 4,
@@ -644,8 +646,8 @@
         "juice": 1,
         "resin": 2
       },
-      "attack": 5,
-      "defense": 4,
+      "attack": 2,
+      "defense": 2,
       "hp": 4,
       "range": 2,
       "move": 3,
@@ -677,10 +679,10 @@
         "juice": 1,
         "resin": 1
       },
-      "attack": 3,
-      "defense": 4,
+      "attack": 1,
+      "defense": 2,
       "hp": 3,
-      "range": 1,
+      "range": 3,
       "move": 2,
       "recon": 4,
       "stealth": 2,
@@ -705,20 +707,22 @@
       "unique": false,
       "ap_cost": 1,
       "cost": {
-        "manpower": 1,
-        "alloy": 2,
+        "manpower": 2,
+        "alloy": 1,
         "juice": 0,
         "resin": 0
       },
-      "attack": 2,
-      "defense": 3,
+      "attack": 1,
+      "defense": 2,
       "hp": 3,
       "range": 1,
       "move": 0,
       "recon": 2,
       "stealth": 0,
       "supply_range": 2,
-      "abilities": [],
+      "abilities": [
+        "harvest_bonus"
+      ],
       "flavor": "Sandbags, corrugated tin, and diesel siphons roaring all night."
     },
     {
@@ -739,8 +743,8 @@
         "juice": 1,
         "resin": 0
       },
-      "attack": 3,
-      "defense": 5,
+      "attack": 2,
+      "defense": 3,
       "hp": 4,
       "range": 2,
       "move": 0,
@@ -771,7 +775,7 @@
         "resin": 0
       },
       "attack": 1,
-      "defense": 3,
+      "defense": 2,
       "hp": 3,
       "range": 1,
       "move": 0,
@@ -801,7 +805,7 @@
         "resin": 1
       },
       "bonuses": {
-        "attack": 2,
+        "attack": 1,
         "defense": 0,
         "hp": 0,
         "abilities": [
@@ -850,8 +854,8 @@
         "juice": 0,
         "resin": 0
       },
-      "attack": 4,
-      "defense": 6,
+      "attack": 2,
+      "defense": 3,
       "hp": 7,
       "range": 2,
       "move": 0,
@@ -884,12 +888,12 @@
         "juice": 0,
         "resin": 1
       },
-      "attack": 4,
-      "defense": 3,
+      "attack": 2,
+      "defense": 2,
       "hp": 3,
-      "range": 1,
+      "range": 2,
       "move": 2,
-      "recon": 2,
+      "recon": 3,
       "stealth": 2,
       "abilities": [
         "regen"
@@ -913,10 +917,10 @@
         "juice": 1,
         "resin": 1
       },
-      "attack": 3,
-      "defense": 3,
-      "hp": 2,
-      "range": 1,
+      "attack": 2,
+      "defense": 2,
+      "hp": 3,
+      "range": 2,
       "move": 3,
       "recon": 5,
       "stealth": 3,
@@ -942,8 +946,8 @@
         "juice": 1,
         "resin": 2
       },
-      "attack": 6,
-      "defense": 4,
+      "attack": 3,
+      "defense": 2,
       "hp": 4,
       "range": 1,
       "move": 3,
@@ -972,10 +976,10 @@
         "juice": 1,
         "resin": 2
       },
-      "attack": 7,
-      "defense": 3,
+      "attack": 4,
+      "defense": 2,
       "hp": 3,
-      "range": 3,
+      "range": 5,
       "move": 2,
       "recon": 2,
       "stealth": 1,
@@ -999,11 +1003,11 @@
       "cost": {
         "manpower": 3,
         "alloy": 0,
-        "juice": 1,
-        "resin": 3
+        "juice": 2,
+        "resin": 4
       },
-      "attack": 9,
-      "defense": 8,
+      "attack": 5,
+      "defense": 4,
       "hp": 6,
       "range": 1,
       "move": 2,
@@ -1033,10 +1037,10 @@
         "juice": 1,
         "resin": 2
       },
-      "attack": 6,
-      "defense": 4,
+      "attack": 3,
+      "defense": 2,
       "hp": 3,
-      "range": 2,
+      "range": 3,
       "move": 3,
       "recon": 3,
       "stealth": 2,
@@ -1063,8 +1067,8 @@
         "juice": 0,
         "resin": 3
       },
-      "attack": 4,
-      "defense": 5,
+      "attack": 2,
+      "defense": 2,
       "hp": 4,
       "range": 2,
       "move": 2,
@@ -1093,18 +1097,18 @@
       "cost": {
         "manpower": 3,
         "alloy": 0,
-        "juice": 0,
-        "resin": 3
+        "juice": 1,
+        "resin": 4
       },
-      "attack": 6,
-      "defense": 6,
+      "attack": 3,
+      "defense": 3,
       "hp": 5,
       "range": 1,
       "move": 3,
       "recon": 3,
       "stealth": 3,
       "command_rating": 4,
-      "fate": 4,
+      "fate": 3,
       "abilities": [
         "breakthrough",
         "regen"
@@ -1129,8 +1133,8 @@
         "juice": 0,
         "resin": 1
       },
-      "attack": 2,
-      "defense": 3,
+      "attack": 1,
+      "defense": 2,
       "hp": 3,
       "range": 1,
       "move": 0,
@@ -1161,8 +1165,8 @@
         "juice": 1,
         "resin": 2
       },
-      "attack": 3,
-      "defense": 5,
+      "attack": 2,
+      "defense": 3,
       "hp": 5,
       "range": 2,
       "move": 0,
@@ -1194,7 +1198,7 @@
         "resin": 2
       },
       "attack": 1,
-      "defense": 3,
+      "defense": 2,
       "hp": 4,
       "range": 1,
       "move": 0,
@@ -1226,7 +1230,7 @@
       },
       "bonuses": {
         "attack": 0,
-        "defense": 2,
+        "defense": 1,
         "hp": 2,
         "abilities": [
           "regen"
@@ -1274,8 +1278,8 @@
         "juice": 0,
         "resin": 0
       },
-      "attack": 4,
-      "defense": 6,
+      "attack": 2,
+      "defense": 3,
       "hp": 6,
       "range": 2,
       "move": 0,
@@ -1306,13 +1310,13 @@
         "juice": 1,
         "resin": 0
       },
-      "attack": 4,
-      "defense": 3,
+      "attack": 2,
+      "defense": 2,
       "hp": 3,
-      "range": 1,
+      "range": 2,
       "move": 2,
-      "recon": 3,
-      "stealth": 2,
+      "recon": 2,
+      "stealth": 1,
       "abilities": [
         "stealth_strike"
       ],
@@ -1335,13 +1339,13 @@
         "juice": 2,
         "resin": 0
       },
-      "attack": 2,
-      "defense": 2,
+      "attack": 1,
+      "defense": 1,
       "hp": 2,
       "range": 1,
       "move": 3,
-      "recon": 5,
-      "stealth": 4,
+      "recon": 4,
+      "stealth": 3,
       "abilities": [
         "spy",
         "sabotage"
@@ -1365,13 +1369,13 @@
         "juice": 1,
         "resin": 1
       },
-      "attack": 6,
-      "defense": 3,
+      "attack": 3,
+      "defense": 1,
       "hp": 2,
-      "range": 2,
-      "move": 3,
-      "recon": 4,
-      "stealth": 5,
+      "range": 3,
+      "move": 2,
+      "recon": 3,
+      "stealth": 3,
       "abilities": [
         "sniper",
         "stealth_strike",
@@ -1393,16 +1397,16 @@
       "cost": {
         "manpower": 1,
         "alloy": 2,
-        "juice": 2,
+        "juice": 3,
         "resin": 0
       },
-      "attack": 5,
-      "defense": 4,
+      "attack": 3,
+      "defense": 2,
       "hp": 3,
       "range": 2,
       "move": 3,
-      "recon": 4,
-      "stealth": 4,
+      "recon": 3,
+      "stealth": 2,
       "abilities": [
         "airlift",
         "stealth_strike"
@@ -1426,15 +1430,16 @@
         "juice": 2,
         "resin": 1
       },
-      "attack": 5,
-      "defense": 5,
+      "attack": 3,
+      "defense": 3,
       "hp": 4,
       "range": 2,
       "move": 2,
       "recon": 4,
       "stealth": 2,
       "abilities": [
-        "radar_array"
+        "radar_array",
+        "anti_air"
       ],
       "flavor": "Floods hostile displays with ghost blips and late-night blues."
     },
@@ -1455,13 +1460,13 @@
         "juice": 2,
         "resin": 3
       },
-      "attack": 9,
-      "defense": 6,
-      "hp": 5,
-      "range": 3,
-      "move": 3,
+      "attack": 5,
+      "defense": 3,
+      "hp": 4,
+      "range": 4,
+      "move": 2,
       "recon": 4,
-      "stealth": 4,
+      "stealth": 2,
       "abilities": [
         "sniper",
         "stealth_strike"
@@ -1485,13 +1490,13 @@
         "juice": 2,
         "resin": 2
       },
-      "attack": 5,
-      "defense": 3,
+      "attack": 2,
+      "defense": 1,
       "hp": 3,
-      "range": 2,
+      "range": 3,
       "move": 3,
       "recon": 5,
-      "stealth": 5,
+      "stealth": 4,
       "command_rating": 3,
       "fate": 4,
       "abilities": [
@@ -1519,8 +1524,8 @@
         "juice": 2,
         "resin": 3
       },
-      "attack": 3,
-      "defense": 5,
+      "attack": 1,
+      "defense": 2,
       "hp": 4,
       "range": 2,
       "move": 2,
@@ -1554,14 +1559,16 @@
         "resin": 0
       },
       "attack": 1,
-      "defense": 3,
+      "defense": 2,
       "hp": 3,
       "range": 1,
       "move": 0,
       "recon": 3,
-      "stealth": 2,
+      "stealth": 1,
       "supply_range": 2,
-      "abilities": [],
+      "abilities": [
+        "harvest_bonus"
+      ],
       "flavor": "Unmarked crates slip past customs under lantern-lit mangrove arches."
     },
     {
@@ -1583,7 +1590,7 @@
         "resin": 1
       },
       "attack": 1,
-      "defense": 3,
+      "defense": 2,
       "hp": 3,
       "range": 1,
       "move": 0,
@@ -1613,13 +1620,13 @@
         "juice": 2,
         "resin": 1
       },
-      "attack": 3,
-      "defense": 4,
+      "attack": 2,
+      "defense": 2,
       "hp": 4,
       "range": 2,
       "move": 0,
       "recon": 4,
-      "stealth": 3,
+      "stealth": 2,
       "supply_range": 3,
       "abilities": [
         "bribe_master"
@@ -1644,7 +1651,7 @@
         "resin": 1
       },
       "bonuses": {
-        "attack": 2,
+        "attack": 1,
         "defense": 1,
         "hp": 1,
         "stealth": 3,
@@ -1673,8 +1680,8 @@
       },
       "effect": {
         "type": "cancel_and_fate",
-        "cancel": 2,
-        "fate": 2
+        "cancel": 1,
+        "fate": 1
       },
       "flavor": "In the back room of the Blue Note, luck is just another line item."
     },
@@ -1695,20 +1702,19 @@
         "juice": 0,
         "resin": 0
       },
-      "attack": 5,
-      "defense": 7,
-      "hp": 7,
+      "attack": 2,
+      "defense": 4,
+      "hp": 6,
       "range": 2,
       "move": 0,
-      "recon": 4,
+      "recon": 3,
       "stealth": 0,
       "command_rating": 3,
       "fate": 1,
       "supply_range": 4,
       "abilities": [
         "auto_foundry",
-        "hand_plus_1",
-        "radar_array"
+        "hand_plus_1"
       ],
       "flavor": "Vines crawl across cracked amber CRTs still broadcasting 200-year-old telemetry."
     },
@@ -1729,8 +1735,8 @@
         "juice": 1,
         "resin": 0
       },
-      "attack": 3,
-      "defense": 5,
+      "attack": 2,
+      "defense": 2,
       "hp": 3,
       "range": 1,
       "move": 2,
@@ -1758,12 +1764,12 @@
         "juice": 2,
         "resin": 0
       },
-      "attack": 2,
-      "defense": 3,
+      "attack": 1,
+      "defense": 1,
       "hp": 2,
       "range": 1,
       "move": 3,
-      "recon": 6,
+      "recon": 5,
       "stealth": 1,
       "abilities": [
         "radar_array",
@@ -1788,9 +1794,9 @@
         "juice": 2,
         "resin": 0
       },
-      "attack": 6,
-      "defense": 6,
-      "hp": 5,
+      "attack": 3,
+      "defense": 2,
+      "hp": 4,
       "range": 1,
       "move": 2,
       "recon": 2,
@@ -1819,16 +1825,15 @@
         "juice": 2,
         "resin": 0
       },
-      "attack": 8,
-      "defense": 4,
+      "attack": 4,
+      "defense": 2,
       "hp": 3,
-      "range": 3,
+      "range": 5,
       "move": 2,
       "recon": 2,
       "stealth": 0,
       "abilities": [
-        "artillery_barrage",
-        "heavy_armor"
+        "artillery_barrage"
       ],
       "flavor": "Capacitors whine like a distant brass horn before punching holes in the mist."
     },
@@ -1849,8 +1854,8 @@
         "juice": 1,
         "resin": 0
       },
-      "attack": 6,
-      "defense": 6,
+      "attack": 3,
+      "defense": 3,
       "hp": 4,
       "range": 2,
       "move": 2,
@@ -1879,8 +1884,8 @@
         "juice": 3,
         "resin": 2
       },
-      "attack": 10,
-      "defense": 9,
+      "attack": 5,
+      "defense": 4,
       "hp": 6,
       "range": 2,
       "move": 2,
@@ -1910,8 +1915,8 @@
         "juice": 2,
         "resin": 1
       },
-      "attack": 5,
-      "defense": 6,
+      "attack": 2,
+      "defense": 3,
       "hp": 4,
       "range": 2,
       "move": 3,
@@ -1942,8 +1947,8 @@
         "juice": 2,
         "resin": 2
       },
-      "attack": 5,
-      "defense": 6,
+      "attack": 2,
+      "defense": 3,
       "hp": 4,
       "range": 2,
       "move": 2,
@@ -1975,9 +1980,9 @@
         "juice": 1,
         "resin": 0
       },
-      "attack": 2,
-      "defense": 4,
-      "hp": 4,
+      "attack": 1,
+      "defense": 2,
+      "hp": 3,
       "range": 1,
       "move": 0,
       "recon": 3,
@@ -2006,8 +2011,8 @@
         "juice": 2,
         "resin": 0
       },
-      "attack": 3,
-      "defense": 6,
+      "attack": 2,
+      "defense": 3,
       "hp": 5,
       "range": 2,
       "move": 0,
@@ -2038,7 +2043,7 @@
         "resin": 0
       },
       "attack": 1,
-      "defense": 4,
+      "defense": 2,
       "hp": 4,
       "range": 1,
       "move": 0,
@@ -2069,8 +2074,8 @@
       },
       "bonuses": {
         "attack": 0,
-        "defense": 2,
-        "hp": 2,
+        "defense": 1,
+        "hp": 1,
         "abilities": [
           "heavy_armor"
         ]
@@ -2096,7 +2101,7 @@
       },
       "effect": {
         "type": "add_defense_and_cancel",
-        "dice": 2,
+        "dice": 1,
         "cancel": 1
       },
       "flavor": "Vent the coolant lines and lock every turret at maximum voltage."
@@ -2127,8 +2132,8 @@
           "faction": "solari",
           "card_type": "unit",
           "subtype": "infantry",
-          "attack": 4,
-          "defense": 4,
+          "attack": 2,
+          "defense": 2,
           "hp": 3,
           "max_hp": 3,
           "range": 1,
@@ -2215,7 +2220,7 @@
       },
       "effect": {
         "type": "air_strike",
-        "value": 3
+        "value": 2
       },
       "flavor": "For half a second, the monsoon rain boils into gold."
     },
@@ -2239,7 +2244,7 @@
       },
       "effect": {
         "type": "cancel_and_fate",
-        "cancel": 3,
+        "cancel": 2,
         "fate": 1
       },
       "flavor": "Holtzman hex-plates hum under a deluge of shrapnel."
@@ -2311,7 +2316,7 @@
       "ap_cost": 0,
       "cost": {
         "manpower": 2,
-        "alloy": 1,
+        "alloy": 0,
         "juice": 1,
         "resin": 0
       },
@@ -2323,10 +2328,10 @@
           "faction": "riverine",
           "card_type": "unit",
           "subtype": "infantry",
-          "attack": 4,
-          "defense": 3,
-          "hp": 2,
-          "max_hp": 2,
+          "attack": 2,
+          "defense": 2,
+          "hp": 3,
+          "max_hp": 3,
           "range": 1,
           "move": 2,
           "recon": 2,
@@ -2381,7 +2386,7 @@
       },
       "effect": {
         "type": "defoliate_barrage",
-        "value": 3
+        "value": 2
       },
       "flavor": "Strip the ridge bare and let the gunships do the talking."
     },
@@ -2411,10 +2416,10 @@
           "faction": "mycelial",
           "card_type": "unit",
           "subtype": "recon",
-          "attack": 4,
-          "defense": 4,
-          "hp": 2,
-          "max_hp": 2,
+          "attack": 2,
+          "defense": 2,
+          "hp": 3,
+          "max_hp": 3,
           "range": 1,
           "move": 3,
           "recon": 3,
@@ -2498,7 +2503,7 @@
       },
       "effect": {
         "type": "add_defense_and_cancel",
-        "dice": 3,
+        "dice": 2,
         "cancel": 1
       },
       "flavor": "Even tracked armor sinks when the jungle decides to swallow it."
@@ -2531,8 +2536,8 @@
           "faction": "mycelial",
           "card_type": "unit",
           "subtype": "infantry",
-          "attack": 3,
-          "defense": 3,
+          "attack": 2,
+          "defense": 2,
           "hp": 2,
           "max_hp": 2,
           "range": 1,
@@ -2568,7 +2573,7 @@
         "type": "supply_drop",
         "resources": {
           "juice": 2,
-          "resin": 2
+          "resin": 1
         },
         "draw": 1
       },
@@ -2600,14 +2605,14 @@
           "faction": "kuronoir",
           "card_type": "unit",
           "subtype": "recon",
-          "attack": 5,
-          "defense": 2,
+          "attack": 3,
+          "defense": 1,
           "hp": 2,
           "max_hp": 2,
           "range": 2,
           "move": 3,
           "recon": 3,
-          "stealth": 4,
+          "stealth": 3,
           "abilities": [
             "sniper",
             "stealth_strike"
@@ -2660,7 +2665,7 @@
       },
       "effect": {
         "type": "cancel_hits",
-        "value": 3
+        "value": 1
       },
       "flavor": "Empty a full drum into rain-lit static while we slip the flank."
     },
@@ -2684,7 +2689,7 @@
       },
       "effect": {
         "type": "sniper_strike",
-        "impact": 2,
+        "impact": 1,
         "dice": 2
       },
       "flavor": "Double payout on officers. Confirm visual before pull."
@@ -2743,8 +2748,8 @@
           "faction": "rusted",
           "card_type": "unit",
           "subtype": "armor",
-          "attack": 4,
-          "defense": 5,
+          "attack": 2,
+          "defense": 2,
           "hp": 3,
           "max_hp": 3,
           "range": 1,
@@ -2801,7 +2806,7 @@
       },
       "effect": {
         "type": "add_attack_dice",
-        "value": 3
+        "value": 2
       },
       "flavor": "Weld the pressure valve shut and pray the barrels hold."
     },
@@ -2825,7 +2830,7 @@
       },
       "effect": {
         "type": "cancel_and_heal",
-        "cancel": 3,
+        "cancel": 2,
         "heal": 1
       },
       "flavor": "Patch the breach plate mid-salvo with a plasma arc."
@@ -2847,8 +2852,8 @@
         "juice": 0,
         "resin": 0
       },
-      "attack": 3,
-      "defense": 6,
+      "attack": 2,
+      "defense": 4,
       "hp": 6,
       "range": 2,
       "move": 0,
@@ -2880,8 +2885,8 @@
         "juice": 0,
         "resin": 0
       },
-      "attack": 4,
-      "defense": 6,
+      "attack": 2,
+      "defense": 3,
       "hp": 6,
       "range": 2,
       "move": 0,
@@ -2913,8 +2918,8 @@
         "juice": 0,
         "resin": 0
       },
-      "attack": 3,
-      "defense": 6,
+      "attack": 2,
+      "defense": 3,
       "hp": 7,
       "range": 2,
       "move": 0,
@@ -2947,9 +2952,9 @@
         "juice": 0,
         "resin": 0
       },
-      "attack": 3,
-      "defense": 6,
-      "hp": 6,
+      "attack": 2,
+      "defense": 3,
+      "hp": 5,
       "range": 2,
       "move": 0,
       "recon": 4,
@@ -2980,8 +2985,8 @@
         "juice": 0,
         "resin": 0
       },
-      "attack": 4,
-      "defense": 7,
+      "attack": 2,
+      "defense": 4,
       "hp": 7,
       "range": 2,
       "move": 0,
@@ -3010,13 +3015,13 @@
       "unique": false,
       "ap_cost": 1,
       "cost": {
-        "manpower": 1,
-        "alloy": 2,
+        "manpower": 2,
+        "alloy": 1,
         "juice": 0,
         "resin": 0
       },
-      "attack": 2,
-      "defense": 3,
+      "attack": 1,
+      "defense": 2,
       "hp": 3,
       "range": 1,
       "move": 0,
@@ -3044,8 +3049,8 @@
         "juice": 0,
         "resin": 0
       },
-      "attack": 2,
-      "defense": 3,
+      "attack": 1,
+      "defense": 2,
       "hp": 3,
       "range": 1,
       "move": 0,
@@ -3074,7 +3079,7 @@
         "resin": 1
       },
       "attack": 1,
-      "defense": 3,
+      "defense": 2,
       "hp": 3,
       "range": 1,
       "move": 0,
@@ -3104,13 +3109,13 @@
         "juice": 1,
         "resin": 0
       },
-      "attack": 2,
-      "defense": 2,
+      "attack": 1,
+      "defense": 1,
       "hp": 3,
       "range": 1,
       "move": 0,
       "recon": 3,
-      "stealth": 2,
+      "stealth": 1,
       "supply_range": 2,
       "abilities": [],
       "flavor": "Back-river noodle stall with an armory hidden beneath the floorboards."
@@ -3133,8 +3138,8 @@
         "juice": 0,
         "resin": 0
       },
-      "attack": 2,
-      "defense": 4,
+      "attack": 1,
+      "defense": 2,
       "hp": 3,
       "range": 1,
       "move": 0,
@@ -3156,13 +3161,13 @@
       "unique": false,
       "ap_cost": 1,
       "cost": {
-        "manpower": 1,
-        "alloy": 2,
+        "manpower": 2,
+        "alloy": 1,
         "juice": 1,
         "resin": 0
       },
-      "attack": 4,
-      "defense": 4,
+      "attack": 3,
+      "defense": 2,
       "hp": 3,
       "range": 2,
       "move": 2,
@@ -3186,12 +3191,12 @@
       "ap_cost": 2,
       "cost": {
         "manpower": 2,
-        "alloy": 3,
+        "alloy": 1,
         "juice": 1,
-        "resin": 0
+        "resin": 1
       },
-      "attack": 5,
-      "defense": 6,
+      "attack": 3,
+      "defense": 3,
       "hp": 4,
       "range": 1,
       "move": 2,
@@ -3201,7 +3206,8 @@
         "mobile_spawn",
         "siege"
       ],
-      "flavor": "Cracks concrete bunkers with its plasma prow, then drops fresh Fusiliers inside."
+      "flavor": "Cracks concrete bunkers with its plasma prow, then drops fresh Fusiliers inside.",
+      "transport_capacity": 2
     },
     {
       "id": "sol_lancer_cav",
@@ -3220,10 +3226,10 @@
         "juice": 1,
         "resin": 0
       },
-      "attack": 4,
-      "defense": 3,
+      "attack": 2,
+      "defense": 2,
       "hp": 3,
-      "range": 1,
+      "range": 2,
       "move": 3,
       "recon": 3,
       "stealth": 0,
@@ -3246,12 +3252,12 @@
       "ap_cost": 2,
       "cost": {
         "manpower": 1,
-        "alloy": 3,
+        "alloy": 1,
         "juice": 1,
-        "resin": 1
+        "resin": 2
       },
-      "attack": 6,
-      "defense": 6,
+      "attack": 3,
+      "defense": 3,
       "hp": 4,
       "range": 2,
       "move": 2,
@@ -3280,8 +3286,8 @@
         "juice": 0,
         "resin": 0
       },
-      "attack": 4,
-      "defense": 4,
+      "attack": 2,
+      "defense": 2,
       "hp": 3,
       "range": 2,
       "move": 2,
@@ -3309,8 +3315,8 @@
         "juice": 1,
         "resin": 0
       },
-      "attack": 5,
-      "defense": 5,
+      "attack": 3,
+      "defense": 3,
       "hp": 4,
       "range": 1,
       "move": 2,
@@ -3320,7 +3326,8 @@
         "mobile_spawn",
         "combined_arms"
       ],
-      "flavor": "Swims the flooded channel and disgorges fresh rifle squads straight into the reeds."
+      "flavor": "Swims the flooded channel and disgorges fresh rifle squads straight into the reeds.",
+      "transport_capacity": 2
     },
     {
       "id": "riv_tunnel_rats",
@@ -3339,8 +3346,8 @@
         "juice": 1,
         "resin": 0
       },
-      "attack": 4,
-      "defense": 3,
+      "attack": 2,
+      "defense": 2,
       "hp": 3,
       "range": 1,
       "move": 2,
@@ -3364,15 +3371,15 @@
       "unique": false,
       "ap_cost": 2,
       "cost": {
-        "manpower": 2,
+        "manpower": 1,
         "alloy": 2,
         "juice": 1,
         "resin": 0
       },
-      "attack": 6,
-      "defense": 3,
+      "attack": 3,
+      "defense": 2,
       "hp": 3,
-      "range": 3,
+      "range": 4,
       "move": 2,
       "recon": 2,
       "stealth": 0,
@@ -3399,8 +3406,8 @@
         "juice": 1,
         "resin": 1
       },
-      "attack": 4,
-      "defense": 3,
+      "attack": 2,
+      "defense": 2,
       "hp": 3,
       "range": 1,
       "move": 2,
@@ -3429,9 +3436,9 @@
         "juice": 1,
         "resin": 2
       },
-      "attack": 5,
-      "defense": 6,
-      "hp": 5,
+      "attack": 3,
+      "defense": 3,
+      "hp": 4,
       "range": 1,
       "move": 2,
       "recon": 2,
@@ -3440,7 +3447,8 @@
         "mobile_spawn",
         "regen"
       ],
-      "flavor": "Spawns fresh symbiote packs from glowing dorsal pods mid-march."
+      "flavor": "Spawns fresh symbiote packs from glowing dorsal pods mid-march.",
+      "transport_capacity": 2
     },
     {
       "id": "myc_spine_hydra",
@@ -3459,10 +3467,10 @@
         "juice": 1,
         "resin": 2
       },
-      "attack": 4,
-      "defense": 4,
+      "attack": 2,
+      "defense": 2,
       "hp": 3,
-      "range": 2,
+      "range": 3,
       "move": 2,
       "recon": 3,
       "stealth": 1,
@@ -3489,9 +3497,9 @@
         "juice": 1,
         "resin": 2
       },
-      "attack": 7,
-      "defense": 5,
-      "hp": 5,
+      "attack": 4,
+      "defense": 3,
+      "hp": 4,
       "range": 1,
       "move": 2,
       "recon": 2,
@@ -3519,16 +3527,15 @@
         "juice": 2,
         "resin": 0
       },
-      "attack": 4,
-      "defense": 3,
+      "attack": 2,
+      "defense": 2,
       "hp": 2,
       "range": 2,
-      "move": 3,
+      "move": 2,
       "recon": 3,
-      "stealth": 2,
+      "stealth": 1,
       "abilities": [
-        "anti_air",
-        "stealth_strike"
+        "anti_air"
       ],
       "flavor": "Shoulder-fired seekers launched from a darkened sidecar in the pouring rain."
     },
@@ -3549,18 +3556,19 @@
         "juice": 1,
         "resin": 1
       },
-      "attack": 4,
-      "defense": 5,
+      "attack": 2,
+      "defense": 2,
       "hp": 4,
       "range": 1,
       "move": 3,
       "recon": 3,
-      "stealth": 2,
+      "stealth": 1,
       "abilities": [
         "mobile_spawn",
         "bribe_master"
       ],
-      "flavor": "Unmarked cargo hauler deploying fresh street cells behind enemy checkpoints."
+      "flavor": "Unmarked cargo hauler deploying fresh street cells behind enemy checkpoints.",
+      "transport_capacity": 1
     },
     {
       "id": "kur_debt_collectors",
@@ -3579,13 +3587,13 @@
         "juice": 1,
         "resin": 1
       },
-      "attack": 4,
-      "defense": 4,
+      "attack": 2,
+      "defense": 2,
       "hp": 3,
-      "range": 1,
+      "range": 2,
       "move": 2,
-      "recon": 3,
-      "stealth": 2,
+      "recon": 2,
+      "stealth": 1,
       "abilities": [
         "pillage",
         "flanker"
@@ -3609,13 +3617,13 @@
         "juice": 2,
         "resin": 0
       },
-      "attack": 6,
-      "defense": 4,
+      "attack": 3,
+      "defense": 2,
       "hp": 3,
       "range": 1,
       "move": 2,
       "recon": 3,
-      "stealth": 3,
+      "stealth": 2,
       "abilities": [
         "siege",
         "sabotage"
@@ -3639,16 +3647,15 @@
         "juice": 2,
         "resin": 0
       },
-      "attack": 4,
-      "defense": 5,
+      "attack": 2,
+      "defense": 2,
       "hp": 3,
       "range": 2,
       "move": 2,
       "recon": 3,
       "stealth": 0,
       "abilities": [
-        "anti_air",
-        "heavy_armor"
+        "anti_air"
       ],
       "flavor": "Three moss-bearded legs locked onto radar tracks two kilometers up."
     },
@@ -3669,9 +3676,9 @@
         "juice": 2,
         "resin": 0
       },
-      "attack": 5,
-      "defense": 6,
-      "hp": 5,
+      "attack": 3,
+      "defense": 3,
+      "hp": 4,
       "range": 1,
       "move": 2,
       "recon": 2,
@@ -3680,7 +3687,8 @@
         "mobile_spawn",
         "heavy_armor"
       ],
-      "flavor": "Stamps out chassis frames on the move like an armored termite queen."
+      "flavor": "Stamps out chassis frames on the move like an armored termite queen.",
+      "transport_capacity": 2
     },
     {
       "id": "rus_demolisher",
@@ -3699,8 +3707,8 @@
         "juice": 2,
         "resin": 1
       },
-      "attack": 7,
-      "defense": 5,
+      "attack": 4,
+      "defense": 2,
       "hp": 4,
       "range": 1,
       "move": 2,
@@ -3729,8 +3737,8 @@
         "juice": 2,
         "resin": 0
       },
-      "attack": 5,
-      "defense": 5,
+      "attack": 3,
+      "defense": 3,
       "hp": 4,
       "range": 3,
       "move": 2,
@@ -3755,12 +3763,12 @@
       "ap_cost": 2,
       "cost": {
         "manpower": 2,
-        "alloy": 2,
+        "alloy": 1,
         "juice": 1,
-        "resin": 1
+        "resin": 2
       },
-      "attack": 6,
-      "defense": 5,
+      "attack": 3,
+      "defense": 2,
       "hp": 4,
       "range": 1,
       "move": 2,
@@ -3791,8 +3799,8 @@
         "juice": 1,
         "resin": 1
       },
-      "attack": 5,
-      "defense": 5,
+      "attack": 2,
+      "defense": 2,
       "hp": 4,
       "range": 2,
       "move": 3,
@@ -3823,8 +3831,8 @@
         "juice": 1,
         "resin": 3
       },
-      "attack": 5,
-      "defense": 5,
+      "attack": 2,
+      "defense": 2,
       "hp": 5,
       "range": 1,
       "move": 2,
@@ -3836,7 +3844,8 @@
         "mobile_spawn",
         "volatile"
       ],
-      "flavor": "Where she steps, the jungle itself rises to fight beside her."
+      "flavor": "Where she steps, the jungle itself rises to fight beside her.",
+      "transport_capacity": 1
     },
     {
       "id": "kur_hero_mira",
@@ -3855,13 +3864,13 @@
         "juice": 2,
         "resin": 1
       },
-      "attack": 5,
-      "defense": 4,
+      "attack": 2,
+      "defense": 2,
       "hp": 3,
       "range": 2,
       "move": 3,
       "recon": 4,
-      "stealth": 4,
+      "stealth": 3,
       "command_rating": 3,
       "fate": 4,
       "abilities": [
@@ -3888,8 +3897,8 @@
         "juice": 2,
         "resin": 1
       },
-      "attack": 5,
-      "defense": 6,
+      "attack": 2,
+      "defense": 3,
       "hp": 5,
       "range": 1,
       "move": 2,
@@ -3901,7 +3910,8 @@
         "siege",
         "mobile_spawn"
       ],
-      "flavor": "Rebuilds shattered chassis right under live artillery fire."
+      "flavor": "Rebuilds shattered chassis right under live artillery fire.",
+      "transport_capacity": 1
     },
     {
       "id": "sol_tech_ram",
@@ -3921,7 +3931,7 @@
         "resin": 0
       },
       "bonuses": {
-        "attack": 2,
+        "attack": 1,
         "defense": 0,
         "hp": 1,
         "abilities": [
@@ -3953,7 +3963,8 @@
         "hp": 1,
         "abilities": [
           "mobile_spawn"
-        ]
+        ],
+        "transport_capacity": 1
       },
       "flavor": "Locks orbital pods straight onto the bearer's helmet frequency."
     },
@@ -4059,12 +4070,13 @@
       },
       "bonuses": {
         "attack": 0,
-        "defense": 2,
+        "defense": 1,
         "hp": 1,
         "abilities": [
           "mobile_spawn",
           "regen"
-        ]
+        ],
+        "transport_capacity": 1
       },
       "flavor": "Turns a veteran vanguard into a walking spawn-hive."
     },
@@ -4086,7 +4098,7 @@
         "resin": 2
       },
       "bonuses": {
-        "attack": 2,
+        "attack": 1,
         "defense": 0,
         "hp": 0,
         "stealth": 2,
@@ -4143,7 +4155,7 @@
         "resin": 0
       },
       "bonuses": {
-        "attack": 2,
+        "attack": 1,
         "defense": 1,
         "hp": 0,
         "abilities": [
@@ -4171,7 +4183,7 @@
       },
       "bonuses": {
         "attack": 1,
-        "defense": 2,
+        "defense": 1,
         "hp": 1,
         "abilities": [
           "anti_air"
@@ -4546,12 +4558,12 @@
       "ap_cost": 2,
       "cost": {
         "manpower": 1,
-        "alloy": 2,
+        "alloy": 1,
         "juice": 1,
-        "resin": 1
+        "resin": 2
       },
-      "attack": 2,
-      "defense": 4,
+      "attack": 1,
+      "defense": 2,
       "hp": 4,
       "range": 2,
       "move": 0,
@@ -4579,10 +4591,10 @@
         "juice": 1,
         "resin": 0
       },
-      "attack": 3,
-      "defense": 4,
+      "attack": 2,
+      "defense": 2,
       "hp": 4,
-      "range": 3,
+      "range": 6,
       "move": 0,
       "recon": 2,
       "stealth": 0,
@@ -4610,8 +4622,8 @@
         "juice": 1,
         "resin": 2
       },
-      "attack": 2,
-      "defense": 4,
+      "attack": 1,
+      "defense": 2,
       "hp": 4,
       "range": 1,
       "move": 0,
@@ -4642,12 +4654,12 @@
         "resin": 1
       },
       "attack": 1,
-      "defense": 3,
+      "defense": 2,
       "hp": 3,
       "range": 1,
       "move": 0,
       "recon": 3,
-      "stealth": 2,
+      "stealth": 1,
       "supply_range": 1,
       "abilities": [],
       "flavor": "Swap any surplus stockpile into fresh currency at 0 AP\u2014no questions asked."
@@ -4670,12 +4682,12 @@
         "juice": 2,
         "resin": 0
       },
-      "attack": 3,
-      "defense": 5,
+      "attack": 2,
+      "defense": 3,
       "hp": 5,
-      "range": 3,
+      "range": 6,
       "move": 0,
-      "recon": 3,
+      "recon": 2,
       "stealth": 0,
       "supply_range": 1,
       "abilities": [
@@ -4704,9 +4716,9 @@
         "juice": 1,
         "resin": 1
       },
-      "attack": 6,
-      "defense": 4,
-      "hp": 3,
+      "attack": 3,
+      "defense": 2,
+      "hp": 4,
       "range": 2,
       "move": 3,
       "recon": 4,
@@ -4739,8 +4751,8 @@
         "juice": 0,
         "resin": 2
       },
-      "attack": 6,
-      "defense": 6,
+      "attack": 3,
+      "defense": 3,
       "hp": 5,
       "range": 1,
       "move": 2,
@@ -4774,10 +4786,10 @@
         "juice": 2,
         "resin": 2
       },
-      "attack": 5,
-      "defense": 4,
-      "hp": 3,
-      "range": 2,
+      "attack": 3,
+      "defense": 2,
+      "hp": 4,
+      "range": 3,
       "move": 3,
       "recon": 4,
       "stealth": 3,
@@ -4809,8 +4821,8 @@
         "juice": 2,
         "resin": 1
       },
-      "attack": 7,
-      "defense": 7,
+      "attack": 4,
+      "defense": 4,
       "hp": 5,
       "range": 2,
       "move": 2,
@@ -4844,8 +4856,8 @@
         "juice": 1,
         "resin": 2
       },
-      "attack": 5,
-      "defense": 4,
+      "attack": 3,
+      "defense": 2,
       "hp": 4,
       "range": 1,
       "move": 3,
@@ -4879,9 +4891,9 @@
         "juice": 2,
         "resin": 1
       },
-      "attack": 5,
-      "defense": 4,
-      "hp": 3,
+      "attack": 3,
+      "defense": 2,
+      "hp": 4,
       "range": 2,
       "move": 3,
       "recon": 4,
@@ -4914,8 +4926,8 @@
         "juice": 2,
         "resin": 0
       },
-      "attack": 6,
-      "defense": 6,
+      "attack": 3,
+      "defense": 3,
       "hp": 5,
       "range": 2,
       "move": 2,
@@ -4949,8 +4961,8 @@
         "juice": 2,
         "resin": 2
       },
-      "attack": 6,
-      "defense": 3,
+      "attack": 3,
+      "defense": 2,
       "hp": 3,
       "range": 1,
       "move": 3,
@@ -4984,8 +4996,8 @@
         "juice": 1,
         "resin": 2
       },
-      "attack": 6,
-      "defense": 6,
+      "attack": 4,
+      "defense": 3,
       "hp": 5,
       "range": 1,
       "move": 2,
@@ -4996,7 +5008,8 @@
         "regen",
         "heavy_armor"
       ],
-      "flavor": "Roots power its rusted forge while living chitin seals every shell hole."
+      "flavor": "Roots power its rusted forge while living chitin seals every shell hole.",
+      "transport_capacity": 2
     },
     {
       "id": "gold_kur_rus",
@@ -5019,8 +5032,8 @@
         "juice": 3,
         "resin": 1
       },
-      "attack": 5,
-      "defense": 5,
+      "attack": 3,
+      "defense": 3,
       "hp": 4,
       "range": 2,
       "move": 3,
@@ -5052,7 +5065,7 @@
         "resin": 0
       },
       "attack": 1,
-      "defense": 3,
+      "defense": 2,
       "hp": 3,
       "range": 1,
       "move": 0,
@@ -5081,7 +5094,7 @@
         "resin": 0
       },
       "attack": 1,
-      "defense": 3,
+      "defense": 2,
       "hp": 3,
       "range": 1,
       "move": 0,
@@ -5108,10 +5121,10 @@
         "juice": 0,
         "resin": 0
       },
-      "attack": 3,
-      "defense": 3,
+      "attack": 2,
+      "defense": 2,
       "hp": 3,
-      "range": 1,
+      "range": 2,
       "move": 2,
       "recon": 2,
       "stealth": 0,
@@ -5137,8 +5150,8 @@
         "juice": 1,
         "resin": 0
       },
-      "attack": 3,
-      "defense": 4,
+      "attack": 2,
+      "defense": 2,
       "hp": 3,
       "range": 2,
       "move": 2,
@@ -5163,11 +5176,11 @@
       "cost": {
         "manpower": 2,
         "alloy": 1,
-        "juice": 1,
+        "juice": 0,
         "resin": 0
       },
-      "attack": 4,
-      "defense": 3,
+      "attack": 3,
+      "defense": 2,
       "hp": 3,
       "range": 1,
       "move": 2,
@@ -5195,8 +5208,8 @@
         "juice": 1,
         "resin": 0
       },
-      "attack": 5,
-      "defense": 5,
+      "attack": 3,
+      "defense": 3,
       "hp": 5,
       "range": 1,
       "move": 2,
@@ -5205,7 +5218,8 @@
       "abilities": [
         "mobile_spawn"
       ],
-      "flavor": "Scratched paint, rusted hinges, still hauls fresh boots straight to the ridge."
+      "flavor": "Scratched paint, rusted hinges, still hauls fresh boots straight to the ridge.",
+      "transport_capacity": 1
     },
     {
       "id": "merc_gunship",
@@ -5224,8 +5238,8 @@
         "juice": 2,
         "resin": 0
       },
-      "attack": 5,
-      "defense": 3,
+      "attack": 3,
+      "defense": 2,
       "hp": 3,
       "range": 2,
       "move": 3,
@@ -5250,12 +5264,12 @@
       "ap_cost": 2,
       "cost": {
         "manpower": 2,
-        "alloy": 2,
+        "alloy": 1,
         "juice": 1,
         "resin": 1
       },
-      "attack": 5,
-      "defense": 5,
+      "attack": 3,
+      "defense": 2,
       "hp": 4,
       "range": 2,
       "move": 3,
@@ -5341,8 +5355,8 @@
         "juice": 0,
         "resin": 0
       },
-      "attack": 4,
-      "defense": 7,
+      "attack": 2,
+      "defense": 4,
       "hp": 7,
       "range": 3,
       "move": 0,
@@ -5375,8 +5389,8 @@
         "juice": 1,
         "resin": 1
       },
-      "attack": 4,
-      "defense": 5,
+      "attack": 2,
+      "defense": 2,
       "hp": 4,
       "range": 2,
       "move": 2,
@@ -5403,12 +5417,12 @@
       "ap_cost": 2,
       "cost": {
         "manpower": 2,
-        "alloy": 3,
+        "alloy": 2,
         "juice": 2,
-        "resin": 2
+        "resin": 3
       },
-      "attack": 6,
-      "defense": 6,
+      "attack": 3,
+      "defense": 3,
       "hp": 5,
       "range": 2,
       "move": 3,
@@ -5440,8 +5454,8 @@
         "juice": 0,
         "resin": 0
       },
-      "attack": 3,
-      "defense": 3,
+      "attack": 2,
+      "defense": 2,
       "hp": 3,
       "range": 1,
       "move": 2,
@@ -5469,8 +5483,8 @@
         "juice": 1,
         "resin": 0
       },
-      "attack": 2,
-      "defense": 2,
+      "attack": 1,
+      "defense": 1,
       "hp": 2,
       "range": 1,
       "move": 3,
@@ -5494,12 +5508,12 @@
       "ap_cost": 1,
       "cost": {
         "manpower": 2,
-        "alloy": 2,
+        "alloy": 1,
         "juice": 0,
-        "resin": 0
+        "resin": 1
       },
-      "attack": 3,
-      "defense": 5,
+      "attack": 2,
+      "defense": 3,
       "hp": 3,
       "range": 1,
       "move": 2,
@@ -5527,11 +5541,11 @@
         "juice": 1,
         "resin": 0
       },
-      "attack": 4,
+      "attack": 3,
       "defense": 2,
-      "hp": 2,
-      "range": 3,
-      "move": 1,
+      "hp": 3,
+      "range": 4,
+      "move": 2,
       "recon": 2,
       "stealth": 0,
       "abilities": [
@@ -5552,12 +5566,12 @@
       "ap_cost": 1,
       "cost": {
         "manpower": 1,
-        "alloy": 2,
+        "alloy": 1,
         "juice": 2,
         "resin": 1
       },
-      "attack": 5,
-      "defense": 4,
+      "attack": 3,
+      "defense": 2,
       "hp": 4,
       "range": 2,
       "move": 3,
@@ -5567,7 +5581,8 @@
         "airlift",
         "drop_pod"
       ],
-      "flavor": "Screams down from low orbit with brass bay doors already cycling open."
+      "flavor": "Screams down from low orbit with brass bay doors already cycling open.",
+      "transport_capacity": 1
     },
     {
       "id": "sol_vanguard_tank",
@@ -5582,12 +5597,12 @@
       "ap_cost": 1,
       "cost": {
         "manpower": 1,
-        "alloy": 3,
-        "juice": 2,
-        "resin": 0
+        "alloy": 1,
+        "juice": 1,
+        "resin": 2
       },
-      "attack": 6,
-      "defense": 6,
+      "attack": 3,
+      "defense": 3,
       "hp": 4,
       "range": 2,
       "move": 2,
@@ -5616,10 +5631,10 @@
         "juice": 1,
         "resin": 1
       },
-      "attack": 4,
-      "defense": 4,
+      "attack": 2,
+      "defense": 2,
       "hp": 3,
-      "range": 2,
+      "range": 4,
       "move": 2,
       "recon": 3,
       "stealth": 2,
@@ -5646,8 +5661,8 @@
         "juice": 2,
         "resin": 0
       },
-      "attack": 5,
-      "defense": 4,
+      "attack": 3,
+      "defense": 2,
       "hp": 3,
       "range": 2,
       "move": 3,
@@ -5672,12 +5687,12 @@
       "ap_cost": 1,
       "cost": {
         "manpower": 2,
-        "alloy": 3,
+        "alloy": 1,
         "juice": 1,
-        "resin": 1
+        "resin": 2
       },
-      "attack": 6,
-      "defense": 6,
+      "attack": 3,
+      "defense": 3,
       "hp": 5,
       "range": 2,
       "move": 2,
@@ -5702,12 +5717,12 @@
       "ap_cost": 1,
       "cost": {
         "manpower": 1,
-        "alloy": 3,
+        "alloy": 1,
         "juice": 2,
-        "resin": 1
+        "resin": 2
       },
-      "attack": 4,
-      "defense": 5,
+      "attack": 2,
+      "defense": 3,
       "hp": 4,
       "range": 1,
       "move": 3,
@@ -5718,7 +5733,8 @@
         "mobile_spawn"
       ],
       "flavor": "Keeps forward battalions fed with fresh brass troopers straight off the flight deck.",
-      "supply_range": 2
+      "supply_range": 2,
+      "transport_capacity": 2
     },
     {
       "id": "sol_titan_seraph",
@@ -5733,12 +5749,12 @@
       "ap_cost": 2,
       "cost": {
         "manpower": 2,
-        "alloy": 4,
-        "juice": 2,
-        "resin": 2
+        "alloy": 2,
+        "juice": 1,
+        "resin": 3
       },
-      "attack": 9,
-      "defense": 8,
+      "attack": 5,
+      "defense": 4,
       "hp": 6,
       "range": 2,
       "move": 2,
@@ -5764,12 +5780,12 @@
       "ap_cost": 2,
       "cost": {
         "manpower": 2,
-        "alloy": 3,
-        "juice": 3,
+        "alloy": 2,
+        "juice": 2,
         "resin": 2
       },
-      "attack": 8,
-      "defense": 7,
+      "attack": 4,
+      "defense": 4,
       "hp": 5,
       "range": 3,
       "move": 3,
@@ -5800,17 +5816,15 @@
         "juice": 2,
         "resin": 0
       },
-      "attack": 3,
-      "defense": 5,
+      "attack": 2,
+      "defense": 3,
       "hp": 4,
-      "range": 3,
+      "range": 6,
       "move": 0,
-      "recon": 3,
+      "recon": 2,
       "stealth": 0,
       "supply_range": 2,
-      "abilities": [
-        "radar_array"
-      ],
+      "abilities": [],
       "flavor": "Guides precision kinetic strikes onto any hostile force within three sectors."
     },
     {
@@ -5832,7 +5846,7 @@
         "resin": 1
       },
       "attack": 1,
-      "defense": 4,
+      "defense": 2,
       "hp": 3,
       "range": 1,
       "move": 0,
@@ -5887,7 +5901,7 @@
         "resin": 0
       },
       "bonuses": {
-        "defense": 2,
+        "defense": 1,
         "hp": 1,
         "abilities": [
           "heavy_armor"
@@ -5940,7 +5954,7 @@
       },
       "effect": {
         "type": "add_defense_dice",
-        "value": 3
+        "value": 2
       },
       "flavor": "Lock shields, plant heels in the mud, and hold the line for the throne."
     },
@@ -5963,7 +5977,7 @@
       },
       "effect": {
         "type": "sniper_strike",
-        "impact": 2,
+        "impact": 1,
         "dice": 2
       },
       "flavor": "One clean golden beam through the storm clouds takes out their officer first."
@@ -5988,7 +6002,7 @@
       "effect": {
         "type": "cancel_and_fate",
         "cancel": 2,
-        "fate": 2
+        "fate": 1
       },
       "flavor": "Imperial commanders refuse to fall until the standard is planted."
     },
@@ -6041,8 +6055,8 @@
           "card_type": "unit",
           "subtype": "infantry",
           "tier": 1,
-          "attack": 4,
-          "defense": 5,
+          "attack": 2,
+          "defense": 3,
           "hp": 3,
           "max_hp": 3,
           "range": 1,
@@ -6149,8 +6163,8 @@
         "juice": 0,
         "resin": 0
       },
-      "attack": 4,
-      "defense": 6,
+      "attack": 2,
+      "defense": 3,
       "hp": 7,
       "range": 2,
       "move": 0,
@@ -6183,10 +6197,10 @@
         "juice": 1,
         "resin": 2
       },
-      "attack": 4,
-      "defense": 4,
+      "attack": 2,
+      "defense": 2,
       "hp": 3,
-      "range": 2,
+      "range": 3,
       "move": 3,
       "recon": 4,
       "stealth": 3,
@@ -6213,11 +6227,11 @@
       "cost": {
         "manpower": 2,
         "alloy": 2,
-        "juice": 3,
+        "juice": 2,
         "resin": 2
       },
-      "attack": 6,
-      "defense": 5,
+      "attack": 3,
+      "defense": 3,
       "hp": 5,
       "range": 2,
       "move": 4,
@@ -6249,10 +6263,10 @@
         "juice": 1,
         "resin": 0
       },
-      "attack": 3,
-      "defense": 2,
+      "attack": 2,
+      "defense": 1,
       "hp": 2,
-      "range": 1,
+      "range": 2,
       "move": 3,
       "recon": 4,
       "stealth": 2,
@@ -6278,8 +6292,8 @@
         "juice": 1,
         "resin": 0
       },
-      "attack": 4,
-      "defense": 3,
+      "attack": 2,
+      "defense": 2,
       "hp": 3,
       "range": 2,
       "move": 3,
@@ -6307,8 +6321,8 @@
         "juice": 1,
         "resin": 0
       },
-      "attack": 4,
-      "defense": 3,
+      "attack": 2,
+      "defense": 2,
       "hp": 2,
       "range": 1,
       "move": 2,
@@ -6336,8 +6350,8 @@
         "juice": 1,
         "resin": 0
       },
-      "attack": 4,
-      "defense": 4,
+      "attack": 2,
+      "defense": 2,
       "hp": 3,
       "range": 2,
       "move": 2,
@@ -6365,8 +6379,8 @@
         "juice": 2,
         "resin": 0
       },
-      "attack": 4,
-      "defense": 4,
+      "attack": 2,
+      "defense": 2,
       "hp": 4,
       "range": 1,
       "move": 3,
@@ -6377,7 +6391,8 @@
         "mobile_spawn"
       ],
       "flavor": "Drops fresh platoons and underslung ammo pallets straight onto contested hills.",
-      "supply_range": 2
+      "supply_range": 2,
+      "transport_capacity": 2
     },
     {
       "id": "riv_cobras",
@@ -6393,12 +6408,12 @@
       "cost": {
         "manpower": 1,
         "alloy": 2,
-        "juice": 3,
+        "juice": 2,
         "resin": 0
       },
-      "attack": 6,
-      "defense": 4,
-      "hp": 3,
+      "attack": 3,
+      "defense": 2,
+      "hp": 4,
       "range": 2,
       "move": 4,
       "recon": 3,
@@ -6426,8 +6441,8 @@
         "juice": 2,
         "resin": 0
       },
-      "attack": 6,
-      "defense": 5,
+      "attack": 4,
+      "defense": 3,
       "hp": 4,
       "range": 2,
       "move": 2,
@@ -6435,7 +6450,8 @@
       "stealth": 0,
       "abilities": [
         "siege",
-        "defoliate"
+        "defoliate",
+        "heavy_armor"
       ],
       "flavor": "Armored river monitor packing a turret-mounted napalm projector."
     },
@@ -6456,8 +6472,8 @@
         "juice": 1,
         "resin": 1
       },
-      "attack": 5,
-      "defense": 3,
+      "attack": 3,
+      "defense": 2,
       "hp": 3,
       "range": 1,
       "move": 2,
@@ -6484,10 +6500,10 @@
         "manpower": 1,
         "alloy": 1,
         "juice": 2,
-        "resin": 1
+        "resin": 0
       },
-      "attack": 4,
-      "defense": 3,
+      "attack": 2,
+      "defense": 2,
       "hp": 3,
       "range": 2,
       "move": 4,
@@ -6516,10 +6532,10 @@
         "juice": 2,
         "resin": 1
       },
-      "attack": 7,
-      "defense": 4,
+      "attack": 4,
+      "defense": 2,
       "hp": 3,
-      "range": 3,
+      "range": 5,
       "move": 1,
       "recon": 2,
       "stealth": 0,
@@ -6546,8 +6562,8 @@
         "juice": 3,
         "resin": 1
       },
-      "attack": 9,
-      "defense": 8,
+      "attack": 5,
+      "defense": 4,
       "hp": 6,
       "range": 2,
       "move": 2,
@@ -6577,9 +6593,9 @@
         "juice": 4,
         "resin": 1
       },
-      "attack": 9,
-      "defense": 6,
-      "hp": 5,
+      "attack": 5,
+      "defense": 3,
+      "hp": 6,
       "range": 3,
       "move": 4,
       "recon": 3,
@@ -6609,8 +6625,8 @@
         "juice": 2,
         "resin": 0
       },
-      "attack": 2,
-      "defense": 4,
+      "attack": 1,
+      "defense": 2,
       "hp": 4,
       "range": 2,
       "move": 0,
@@ -6641,7 +6657,7 @@
         "resin": 1
       },
       "attack": 1,
-      "defense": 4,
+      "defense": 2,
       "hp": 3,
       "range": 1,
       "move": 0,
@@ -6671,7 +6687,7 @@
         "resin": 0
       },
       "bonuses": {
-        "attack": 2,
+        "attack": 1,
         "abilities": [
           "defoliate"
         ]
@@ -6748,7 +6764,7 @@
       },
       "effect": {
         "type": "add_attack_dice",
-        "value": 3
+        "value": 2
       },
       "flavor": "Every rifle, door-gun, and mortar opens up on full automatic at once."
     },
@@ -6794,7 +6810,7 @@
       },
       "effect": {
         "type": "sniper_strike",
-        "impact": 2,
+        "impact": 1,
         "dice": 2
       },
       "flavor": "Twin Cobra gunships punch straight through the rain wall to silence enemy fire."
@@ -6847,8 +6863,8 @@
           "card_type": "unit",
           "subtype": "infantry",
           "tier": 1,
-          "attack": 3,
-          "defense": 3,
+          "attack": 2,
+          "defense": 2,
           "hp": 2,
           "max_hp": 2,
           "range": 1,
@@ -6910,7 +6926,7 @@
       },
       "effect": {
         "type": "air_strike",
-        "value": 3
+        "value": 2
       },
       "flavor": "Turns half a kilometer of contested jungle into roaring orange daylight."
     },
@@ -6954,9 +6970,9 @@
         "juice": 0,
         "resin": 0
       },
-      "attack": 3,
-      "defense": 6,
-      "hp": 8,
+      "attack": 2,
+      "defense": 3,
+      "hp": 7,
       "range": 2,
       "move": 0,
       "recon": 4,
@@ -6989,8 +7005,8 @@
         "juice": 1,
         "resin": 3
       },
-      "attack": 3,
-      "defense": 5,
+      "attack": 1,
+      "defense": 2,
       "hp": 4,
       "range": 2,
       "move": 2,
@@ -7022,8 +7038,8 @@
         "juice": 2,
         "resin": 4
       },
-      "attack": 6,
-      "defense": 7,
+      "attack": 3,
+      "defense": 3,
       "hp": 6,
       "range": 2,
       "move": 3,
@@ -7055,8 +7071,8 @@
         "juice": 0,
         "resin": 1
       },
-      "attack": 3,
-      "defense": 2,
+      "attack": 2,
+      "defense": 1,
       "hp": 2,
       "range": 1,
       "move": 3,
@@ -7084,8 +7100,8 @@
         "juice": 1,
         "resin": 2
       },
-      "attack": 2,
-      "defense": 2,
+      "attack": 1,
+      "defense": 1,
       "hp": 2,
       "range": 1,
       "move": 3,
@@ -7114,10 +7130,10 @@
         "juice": 0,
         "resin": 2
       },
-      "attack": 3,
-      "defense": 2,
+      "attack": 2,
+      "defense": 1,
       "hp": 2,
-      "range": 3,
+      "range": 4,
       "move": 1,
       "recon": 2,
       "stealth": 0,
@@ -7143,8 +7159,8 @@
         "juice": 1,
         "resin": 1
       },
-      "attack": 3,
-      "defense": 3,
+      "attack": 2,
+      "defense": 2,
       "hp": 3,
       "range": 1,
       "move": 2,
@@ -7173,8 +7189,8 @@
         "juice": 1,
         "resin": 2
       },
-      "attack": 5,
-      "defense": 4,
+      "attack": 3,
+      "defense": 2,
       "hp": 3,
       "range": 1,
       "move": 3,
@@ -7199,12 +7215,12 @@
       "ap_cost": 1,
       "cost": {
         "manpower": 2,
-        "alloy": 1,
-        "juice": 0,
+        "alloy": 0,
+        "juice": 1,
         "resin": 3
       },
-      "attack": 6,
-      "defense": 6,
+      "attack": 3,
+      "defense": 3,
       "hp": 5,
       "range": 1,
       "move": 2,
@@ -7233,8 +7249,8 @@
         "juice": 2,
         "resin": 3
       },
-      "attack": 5,
-      "defense": 4,
+      "attack": 3,
+      "defense": 2,
       "hp": 4,
       "range": 2,
       "move": 3,
@@ -7264,8 +7280,8 @@
         "juice": 1,
         "resin": 2
       },
-      "attack": 5,
-      "defense": 4,
+      "attack": 3,
+      "defense": 2,
       "hp": 4,
       "range": 1,
       "move": 2,
@@ -7289,15 +7305,15 @@
       "unique": false,
       "ap_cost": 1,
       "cost": {
-        "manpower": 1,
-        "alloy": 1,
+        "manpower": 2,
+        "alloy": 0,
         "juice": 1,
         "resin": 2
       },
-      "attack": 5,
-      "defense": 5,
+      "attack": 3,
+      "defense": 3,
       "hp": 4,
-      "range": 2,
+      "range": 3,
       "move": 2,
       "recon": 2,
       "stealth": 0,
@@ -7324,10 +7340,10 @@
         "juice": 2,
         "resin": 3
       },
-      "attack": 6,
-      "defense": 4,
+      "attack": 3,
+      "defense": 2,
       "hp": 4,
-      "range": 3,
+      "range": 5,
       "move": 1,
       "recon": 2,
       "stealth": 0,
@@ -7350,12 +7366,12 @@
       "ap_cost": 2,
       "cost": {
         "manpower": 3,
-        "alloy": 1,
-        "juice": 1,
+        "alloy": 0,
+        "juice": 2,
         "resin": 4
       },
-      "attack": 9,
-      "defense": 9,
+      "attack": 5,
+      "defense": 5,
       "hp": 7,
       "range": 1,
       "move": 2,
@@ -7385,8 +7401,8 @@
         "juice": 2,
         "resin": 5
       },
-      "attack": 8,
-      "defense": 8,
+      "attack": 4,
+      "defense": 4,
       "hp": 6,
       "range": 2,
       "move": 2,
@@ -7398,7 +7414,8 @@
         "spore_reclaim"
       ],
       "flavor": "Carries an entire living brood-hive inside its glowing ribbed carapace.",
-      "supply_range": 2
+      "supply_range": 2,
+      "transport_capacity": 3
     },
     {
       "id": "myc_intel",
@@ -7419,7 +7436,7 @@
         "resin": 2
       },
       "attack": 1,
-      "defense": 4,
+      "defense": 2,
       "hp": 4,
       "range": 1,
       "move": 0,
@@ -7450,10 +7467,10 @@
         "juice": 1,
         "resin": 3
       },
-      "attack": 3,
-      "defense": 5,
+      "attack": 2,
+      "defense": 3,
       "hp": 4,
-      "range": 3,
+      "range": 6,
       "move": 0,
       "recon": 2,
       "stealth": 0,
@@ -7507,7 +7524,7 @@
         "resin": 1
       },
       "bonuses": {
-        "attack": 2,
+        "attack": 1,
         "abilities": [
           "breakthrough"
         ]
@@ -7532,7 +7549,7 @@
         "resin": 2
       },
       "bonuses": {
-        "defense": 2,
+        "defense": 1,
         "abilities": [
           "suppress",
           "anti_air"
@@ -7583,7 +7600,7 @@
       },
       "effect": {
         "type": "add_attack_dice",
-        "value": 3
+        "value": 2
       },
       "flavor": "A single sub-audible chord drives every tendril into synchronized fury."
     },
@@ -7606,8 +7623,8 @@
       },
       "effect": {
         "type": "add_defense_and_cancel",
-        "dice": 3,
-        "cancel": 2
+        "dice": 2,
+        "cancel": 1
       },
       "flavor": "Blinding turquoise fog makes enemy gunners fire at swaying ferns."
     },
@@ -7659,8 +7676,8 @@
           "card_type": "unit",
           "subtype": "infantry",
           "tier": 1,
-          "attack": 3,
-          "defense": 3,
+          "attack": 2,
+          "defense": 2,
           "hp": 3,
           "max_hp": 3,
           "range": 1,
@@ -7766,8 +7783,8 @@
         "juice": 0,
         "resin": 0
       },
-      "attack": 3,
-      "defense": 6,
+      "attack": 2,
+      "defense": 3,
       "hp": 6,
       "range": 2,
       "move": 0,
@@ -7778,7 +7795,6 @@
       "supply_range": 4,
       "abilities": [
         "bribe_master",
-        "shadow_ledger",
         "radar_array"
       ],
       "flavor": "Neon-lit riverfront vault where intelligence, amber, and wetwork trade at midnight."
@@ -7800,8 +7816,8 @@
         "juice": 2,
         "resin": 2
       },
-      "attack": 4,
-      "defense": 4,
+      "attack": 2,
+      "defense": 2,
       "hp": 3,
       "range": 2,
       "move": 3,
@@ -7833,10 +7849,10 @@
         "juice": 3,
         "resin": 3
       },
-      "attack": 6,
-      "defense": 5,
+      "attack": 3,
+      "defense": 2,
       "hp": 4,
-      "range": 2,
+      "range": 3,
       "move": 3,
       "recon": 4,
       "stealth": 4,
@@ -7858,20 +7874,20 @@
       "subtype": "recon",
       "tier": 1,
       "rarity": "common",
-      "deck_points": 3,
+      "deck_points": 4,
       "unique": false,
       "ap_cost": 1,
       "cost": {
-        "manpower": 1,
+        "manpower": 2,
         "alloy": 0,
         "juice": 1,
         "resin": 0
       },
-      "attack": 3,
-      "defense": 2,
+      "attack": 2,
+      "defense": 1,
       "hp": 2,
-      "range": 1,
-      "move": 3,
+      "range": 2,
+      "move": 2,
       "recon": 3,
       "stealth": 2,
       "abilities": [
@@ -7896,8 +7912,8 @@
         "juice": 1,
         "resin": 1
       },
-      "attack": 2,
-      "defense": 2,
+      "attack": 1,
+      "defense": 1,
       "hp": 2,
       "range": 1,
       "move": 3,
@@ -7926,10 +7942,10 @@
         "juice": 1,
         "resin": 0
       },
-      "attack": 4,
-      "defense": 3,
+      "attack": 2,
+      "defense": 2,
       "hp": 2,
-      "range": 1,
+      "range": 2,
       "move": 2,
       "recon": 2,
       "stealth": 1,
@@ -7955,10 +7971,10 @@
         "juice": 1,
         "resin": 1
       },
-      "attack": 4,
-      "defense": 2,
+      "attack": 2,
+      "defense": 1,
       "hp": 2,
-      "range": 2,
+      "range": 3,
       "move": 2,
       "recon": 3,
       "stealth": 2,
@@ -7984,8 +8000,8 @@
         "juice": 2,
         "resin": 0
       },
-      "attack": 5,
-      "defense": 4,
+      "attack": 3,
+      "defense": 2,
       "hp": 3,
       "range": 2,
       "move": 3,
@@ -8014,8 +8030,8 @@
         "juice": 2,
         "resin": 2
       },
-      "attack": 5,
-      "defense": 4,
+      "attack": 3,
+      "defense": 2,
       "hp": 3,
       "range": 1,
       "move": 3,
@@ -8044,8 +8060,8 @@
         "juice": 3,
         "resin": 1
       },
-      "attack": 5,
-      "defense": 4,
+      "attack": 3,
+      "defense": 2,
       "hp": 3,
       "range": 2,
       "move": 4,
@@ -8074,10 +8090,10 @@
         "juice": 1,
         "resin": 1
       },
-      "attack": 5,
-      "defense": 4,
+      "attack": 3,
+      "defense": 2,
       "hp": 4,
-      "range": 1,
+      "range": 2,
       "move": 2,
       "recon": 2,
       "stealth": 1,
@@ -8104,8 +8120,8 @@
         "juice": 2,
         "resin": 1
       },
-      "attack": 4,
-      "defense": 5,
+      "attack": 2,
+      "defense": 3,
       "hp": 4,
       "range": 2,
       "move": 2,
@@ -8134,8 +8150,8 @@
         "juice": 2,
         "resin": 1
       },
-      "attack": 6,
-      "defense": 5,
+      "attack": 3,
+      "defense": 3,
       "hp": 4,
       "range": 1,
       "move": 2,
@@ -8164,13 +8180,13 @@
         "juice": 3,
         "resin": 2
       },
-      "attack": 9,
-      "defense": 7,
-      "hp": 5,
-      "range": 2,
+      "attack": 5,
+      "defense": 3,
+      "hp": 4,
+      "range": 4,
       "move": 3,
       "recon": 4,
-      "stealth": 3,
+      "stealth": 2,
       "abilities": [
         "stealth_strike",
         "sniper",
@@ -8195,8 +8211,8 @@
         "juice": 3,
         "resin": 3
       },
-      "attack": 8,
-      "defense": 7,
+      "attack": 4,
+      "defense": 4,
       "hp": 5,
       "range": 2,
       "move": 4,
@@ -8208,7 +8224,8 @@
         "artillery_barrage"
       ],
       "flavor": "Armored stealth command gunship running black-market drops from above the clouds.",
-      "supply_range": 2
+      "supply_range": 2,
+      "transport_capacity": 3
     },
     {
       "id": "kur_lab",
@@ -8229,7 +8246,7 @@
         "resin": 2
       },
       "attack": 1,
-      "defense": 4,
+      "defense": 2,
       "hp": 3,
       "range": 1,
       "move": 0,
@@ -8259,17 +8276,15 @@
         "juice": 2,
         "resin": 1
       },
-      "attack": 3,
-      "defense": 4,
+      "attack": 2,
+      "defense": 2,
       "hp": 4,
-      "range": 3,
+      "range": 6,
       "move": 0,
-      "recon": 3,
+      "recon": 2,
       "stealth": 0,
       "supply_range": 2,
-      "abilities": [
-        "radar_array"
-      ],
+      "abilities": [],
       "flavor": "Concealed behind neon billboards until the hydraulic roof panels slide apart."
     },
     {
@@ -8316,7 +8331,7 @@
         "resin": 1
       },
       "bonuses": {
-        "defense": 2,
+        "defense": 1,
         "stealth": 1,
         "abilities": [
           "stealth_strike"
@@ -8392,7 +8407,7 @@
       },
       "effect": {
         "type": "sniper_strike",
-        "impact": 2,
+        "impact": 1,
         "dice": 2
       },
       "flavor": "Two shooters on the high catwalks wait for the floodlight to flicker."
@@ -8468,8 +8483,8 @@
           "card_type": "unit",
           "subtype": "infantry",
           "tier": 1,
-          "attack": 4,
-          "defense": 2,
+          "attack": 2,
+          "defense": 1,
           "hp": 2,
           "max_hp": 2,
           "range": 1,
@@ -8575,9 +8590,9 @@
         "juice": 0,
         "resin": 0
       },
-      "attack": 4,
-      "defense": 7,
-      "hp": 8,
+      "attack": 2,
+      "defense": 4,
+      "hp": 7,
       "range": 2,
       "move": 0,
       "recon": 3,
@@ -8587,7 +8602,6 @@
       "supply_range": 4,
       "abilities": [
         "auto_foundry",
-        "scrap_reclaim",
         "heavy_armor",
         "hand_plus_1"
       ],
@@ -8610,8 +8624,8 @@
         "juice": 2,
         "resin": 1
       },
-      "attack": 4,
-      "defense": 5,
+      "attack": 2,
+      "defense": 2,
       "hp": 4,
       "range": 2,
       "move": 2,
@@ -8642,9 +8656,9 @@
         "juice": 2,
         "resin": 2
       },
-      "attack": 6,
-      "defense": 8,
-      "hp": 6,
+      "attack": 3,
+      "defense": 3,
+      "hp": 5,
       "range": 2,
       "move": 2,
       "recon": 2,
@@ -8675,8 +8689,8 @@
         "juice": 0,
         "resin": 0
       },
-      "attack": 3,
-      "defense": 2,
+      "attack": 2,
+      "defense": 1,
       "hp": 2,
       "range": 1,
       "move": 3,
@@ -8704,8 +8718,8 @@
         "juice": 1,
         "resin": 0
       },
-      "attack": 2,
-      "defense": 3,
+      "attack": 1,
+      "defense": 2,
       "hp": 3,
       "range": 1,
       "move": 2,
@@ -8733,8 +8747,8 @@
         "juice": 0,
         "resin": 0
       },
-      "attack": 3,
-      "defense": 4,
+      "attack": 2,
+      "defense": 2,
       "hp": 3,
       "range": 1,
       "move": 2,
@@ -8762,10 +8776,10 @@
         "juice": 2,
         "resin": 0
       },
-      "attack": 4,
-      "defense": 3,
+      "attack": 2,
+      "defense": 2,
       "hp": 2,
-      "range": 3,
+      "range": 4,
       "move": 1,
       "recon": 2,
       "stealth": 0,
@@ -8791,8 +8805,8 @@
         "juice": 2,
         "resin": 0
       },
-      "attack": 6,
-      "defense": 6,
+      "attack": 3,
+      "defense": 3,
       "hp": 4,
       "range": 2,
       "move": 2,
@@ -8821,8 +8835,8 @@
         "juice": 1,
         "resin": 1
       },
-      "attack": 6,
-      "defense": 5,
+      "attack": 3,
+      "defense": 3,
       "hp": 4,
       "range": 1,
       "move": 2,
@@ -8851,8 +8865,8 @@
         "juice": 3,
         "resin": 0
       },
-      "attack": 4,
-      "defense": 5,
+      "attack": 2,
+      "defense": 3,
       "hp": 4,
       "range": 1,
       "move": 3,
@@ -8862,7 +8876,8 @@
         "airlift",
         "pillage"
       ],
-      "flavor": "Drops magnetic grapples through the storm to haul enemy wrecks straight home."
+      "flavor": "Drops magnetic grapples through the storm to haul enemy wrecks straight home.",
+      "transport_capacity": 1
     },
     {
       "id": "rus_slag_tank",
@@ -8881,8 +8896,8 @@
         "juice": 1,
         "resin": 0
       },
-      "attack": 5,
-      "defense": 6,
+      "attack": 3,
+      "defense": 3,
       "hp": 4,
       "range": 1,
       "move": 2,
@@ -8911,8 +8926,8 @@
         "juice": 2,
         "resin": 0
       },
-      "attack": 5,
-      "defense": 5,
+      "attack": 3,
+      "defense": 3,
       "hp": 4,
       "range": 2,
       "move": 2,
@@ -8941,9 +8956,9 @@
         "juice": 2,
         "resin": 1
       },
-      "attack": 5,
-      "defense": 6,
-      "hp": 5,
+      "attack": 3,
+      "defense": 3,
+      "hp": 4,
       "range": 1,
       "move": 2,
       "recon": 2,
@@ -8953,7 +8968,8 @@
         "heavy_armor"
       ],
       "flavor": "Prints fresh automaton frames right behind the front line using battlefield scrap.",
-      "supply_range": 2
+      "supply_range": 2,
+      "transport_capacity": 2
     },
     {
       "id": "rus_dread_kiln",
@@ -8972,9 +8988,9 @@
         "juice": 3,
         "resin": 1
       },
-      "attack": 9,
-      "defense": 9,
-      "hp": 7,
+      "attack": 5,
+      "defense": 5,
+      "hp": 6,
       "range": 2,
       "move": 2,
       "recon": 2,
@@ -9003,17 +9019,16 @@
         "juice": 3,
         "resin": 2
       },
-      "attack": 9,
-      "defense": 8,
+      "attack": 5,
+      "defense": 4,
       "hp": 6,
-      "range": 3,
+      "range": 6,
       "move": 1,
-      "recon": 4,
+      "recon": 2,
       "stealth": 0,
       "abilities": [
         "artillery_barrage",
-        "suppress",
-        "radar_array"
+        "suppress"
       ],
       "flavor": "Ancient colonial rail-citadel whose thunder shakes rain off trees five miles away."
     },
@@ -9036,7 +9051,7 @@
         "resin": 0
       },
       "attack": 1,
-      "defense": 5,
+      "defense": 3,
       "hp": 4,
       "range": 1,
       "move": 0,
@@ -9067,7 +9082,7 @@
         "resin": 1
       },
       "attack": 1,
-      "defense": 5,
+      "defense": 3,
       "hp": 4,
       "range": 1,
       "move": 0,
@@ -9097,7 +9112,7 @@
         "resin": 0
       },
       "bonuses": {
-        "defense": 2,
+        "defense": 1,
         "hp": 1,
         "abilities": [
           "heavy_armor"
@@ -9123,7 +9138,7 @@
         "resin": 0
       },
       "bonuses": {
-        "attack": 2,
+        "attack": 1,
         "abilities": [
           "volatile",
           "suppress"
@@ -9149,7 +9164,7 @@
         "resin": 0
       },
       "bonuses": {
-        "attack": 2,
+        "attack": 1,
         "abilities": [
           "siege",
           "breakthrough"
@@ -9176,7 +9191,7 @@
       },
       "effect": {
         "type": "add_defense_dice",
-        "value": 3
+        "value": 2
       },
       "flavor": "Hydraulic legs anchor two feet into mud bedrock and brace for impact."
     },
@@ -9199,7 +9214,7 @@
       },
       "effect": {
         "type": "add_attack_dice",
-        "value": 3
+        "value": 2
       },
       "flavor": "Vent coolant, spike voltage, and pour molten tracers downrange."
     },
@@ -9275,8 +9290,8 @@
           "card_type": "unit",
           "subtype": "armor",
           "tier": 1,
-          "attack": 3,
-          "defense": 4,
+          "attack": 2,
+          "defense": 2,
           "hp": 3,
           "max_hp": 3,
           "range": 1,
@@ -9339,7 +9354,7 @@
       },
       "effect": {
         "type": "air_strike",
-        "value": 3
+        "value": 2
       },
       "flavor": "Superheated slag shells arc over the ridge and rain white-hot iron."
     },
@@ -9383,8 +9398,8 @@
         "juice": 2,
         "resin": 1
       },
-      "attack": 5,
-      "defense": 5,
+      "attack": 2,
+      "defense": 2,
       "hp": 4,
       "range": 2,
       "move": 3,
@@ -9420,10 +9435,10 @@
         "juice": 2,
         "resin": 2
       },
-      "attack": 5,
-      "defense": 5,
+      "attack": 2,
+      "defense": 2,
       "hp": 4,
-      "range": 2,
+      "range": 3,
       "move": 3,
       "recon": 4,
       "stealth": 3,
@@ -9457,8 +9472,8 @@
         "juice": 1,
         "resin": 3
       },
-      "attack": 5,
-      "defense": 5,
+      "attack": 2,
+      "defense": 2,
       "hp": 5,
       "range": 2,
       "move": 3,
@@ -9494,8 +9509,8 @@
         "juice": 1,
         "resin": 2
       },
-      "attack": 4,
-      "defense": 6,
+      "attack": 2,
+      "defense": 3,
       "hp": 5,
       "range": 2,
       "move": 2,
@@ -9531,8 +9546,8 @@
         "juice": 2,
         "resin": 2
       },
-      "attack": 4,
-      "defense": 5,
+      "attack": 2,
+      "defense": 2,
       "hp": 4,
       "range": 2,
       "move": 3,
@@ -9576,8 +9591,8 @@
           "card_type": "unit",
           "subtype": "armor",
           "tier": 1,
-          "attack": 5,
-          "defense": 5,
+          "attack": 3,
+          "defense": 3,
           "hp": 3,
           "max_hp": 3,
           "range": 1,
@@ -9614,7 +9629,7 @@
       },
       "effect": {
         "type": "air_strike",
-        "value": 4
+        "value": 3
       },
       "flavor": "Pairs Imperial orbital guidance with a four-ton colonial tungsten slag core.",
       "uncounterable": true,
@@ -9643,7 +9658,7 @@
       },
       "effect": {
         "type": "cancel_and_heal",
-        "cancel": 3,
+        "cancel": 2,
         "heal": 2
       },
       "flavor": "Silenced black-ops Huey pulls the whole squad clear under crimson flare smoke.",
@@ -9672,7 +9687,7 @@
       },
       "effect": {
         "type": "defoliate_barrage",
-        "value": 4
+        "value": 3
       },
       "flavor": "Welded colonial flak cannons and river napalm strip the ridge clean.",
       "coalition_factions": [
@@ -9724,8 +9739,8 @@
         "juice": 2,
         "resin": 1
       },
-      "attack": 4,
-      "defense": 3,
+      "attack": 2,
+      "defense": 1,
       "hp": 3,
       "range": 2,
       "move": 3,
@@ -9753,12 +9768,12 @@
       "ap_cost": 1,
       "cost": {
         "manpower": 2,
-        "alloy": 2,
+        "alloy": 1,
         "juice": 1,
         "resin": 1
       },
-      "attack": 4,
-      "defense": 5,
+      "attack": 3,
+      "defense": 2,
       "hp": 4,
       "range": 2,
       "move": 2,
@@ -9789,10 +9804,10 @@
         "juice": 1,
         "resin": 0
       },
-      "attack": 2,
-      "defense": 2,
+      "attack": 1,
+      "defense": 1,
       "hp": 2,
-      "range": 1,
+      "range": 2,
       "move": 3,
       "recon": 4,
       "stealth": 2,
@@ -9816,10 +9831,10 @@
         "juice": 0,
         "resin": 0
       },
-      "attack": 3,
-      "defense": 3,
-      "hp": 2,
-      "range": 1,
+      "attack": 2,
+      "defense": 2,
+      "hp": 3,
+      "range": 2,
       "move": 2,
       "recon": 2,
       "stealth": 0,
@@ -9845,10 +9860,10 @@
         "juice": 1,
         "resin": 0
       },
-      "attack": 3,
-      "defense": 2,
+      "attack": 2,
+      "defense": 1,
       "hp": 2,
-      "range": 1,
+      "range": 2,
       "move": 4,
       "recon": 3,
       "stealth": 0,
@@ -9875,11 +9890,11 @@
         "juice": 1,
         "resin": 0
       },
-      "attack": 4,
+      "attack": 3,
       "defense": 2,
-      "hp": 2,
-      "range": 3,
-      "move": 1,
+      "hp": 3,
+      "range": 4,
+      "move": 2,
       "recon": 2,
       "stealth": 0,
       "abilities": [
@@ -9904,8 +9919,8 @@
         "juice": 1,
         "resin": 0
       },
-      "attack": 3,
-      "defense": 3,
+      "attack": 2,
+      "defense": 2,
       "hp": 2,
       "range": 2,
       "move": 2,
@@ -9929,13 +9944,13 @@
       "ap_cost": 1,
       "cost": {
         "manpower": 1,
-        "alloy": 3,
+        "alloy": 2,
         "juice": 2,
         "resin": 0
       },
-      "attack": 6,
-      "defense": 6,
-      "hp": 4,
+      "attack": 3,
+      "defense": 3,
+      "hp": 5,
       "range": 2,
       "move": 2,
       "recon": 2,
@@ -9959,13 +9974,13 @@
       "cost": {
         "manpower": 2,
         "alloy": 1,
-        "juice": 2,
+        "juice": 1,
         "resin": 0
       },
-      "attack": 5,
-      "defense": 3,
-      "hp": 3,
-      "range": 1,
+      "attack": 3,
+      "defense": 2,
+      "hp": 4,
+      "range": 2,
       "move": 2,
       "recon": 2,
       "stealth": 1,
@@ -9992,10 +10007,10 @@
         "juice": 1,
         "resin": 1
       },
-      "attack": 4,
-      "defense": 3,
+      "attack": 2,
+      "defense": 2,
       "hp": 3,
-      "range": 2,
+      "range": 4,
       "move": 2,
       "recon": 3,
       "stealth": 2,
@@ -10022,8 +10037,8 @@
         "juice": 2,
         "resin": 1
       },
-      "attack": 3,
-      "defense": 4,
+      "attack": 2,
+      "defense": 2,
       "hp": 4,
       "range": 1,
       "move": 3,
@@ -10034,7 +10049,8 @@
         "mobile_spawn"
       ],
       "flavor": "Hauls fresh contract troops directly to any supplied front-line LZ.",
-      "supply_range": 2
+      "supply_range": 2,
+      "transport_capacity": 1
     },
     {
       "id": "merc_siege_crawler",
@@ -10053,8 +10069,8 @@
         "juice": 1,
         "resin": 1
       },
-      "attack": 6,
-      "defense": 5,
+      "attack": 3,
+      "defense": 3,
       "hp": 4,
       "range": 1,
       "move": 2,
@@ -10085,7 +10101,7 @@
         "resin": 0
       },
       "attack": 1,
-      "defense": 3,
+      "defense": 2,
       "hp": 3,
       "range": 1,
       "move": 0,
@@ -10116,7 +10132,7 @@
         "resin": 0
       },
       "attack": 1,
-      "defense": 4,
+      "defense": 2,
       "hp": 4,
       "range": 1,
       "move": 0,
@@ -10248,8 +10264,8 @@
           "card_type": "unit",
           "subtype": "infantry",
           "tier": 1,
-          "attack": 3,
-          "defense": 3,
+          "attack": 2,
+          "defense": 2,
           "hp": 3,
           "max_hp": 3,
           "range": 1,
@@ -10280,7 +10296,7 @@
       },
       "effect": {
         "type": "add_attack_dice",
-        "value": 3
+        "value": 2
       },
       "flavor": "Double the hazard bonus and watch contract troops storm anything."
     }

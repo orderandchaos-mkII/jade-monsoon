@@ -1,0 +1,404 @@
+"""Mirrored-seat Evaluation Arena: tests a trained checkpoint against SkirmishAI (or another checkpoint)."""
+
+from __future__ import annotations
+
+import argparse
+import math
+import time
+from typing import Dict, List, Optional, Tuple
+
+import numpy as np
+import torch
+from torch.distributions import Categorical
+
+from model import JadeMonsoonTeacher
+from protocol import ACTION_DIM, COORD_DIM, ParallelGodotEnv, StepObs
+
+DECK_NAMES = [
+    "7th Air-Cav (Mono)",
+    "Brass & Velvet (Dual)",
+    "Verdant Bloom (Mono)",
+    "Iron Monsoon (Mono)",
+    "Delta Coalition (Tri)",
+    "[W2] Helios Orbital Drop (Mono)",
+    "[W2] Velvet Syndicate (Mono)",
+    "[W2] Kiln Symbionts (Dual)",
+    "[W2] Mekong Black-Ops (Dual)",
+    "[W2] Freelance Monsoon (Tri)",
+    "[W3] Sun-Gate Seraphs (Mono)",
+    "[W3] Canopy Overmind (Mono)",
+    "[W3] Velvet Iron (Dual)",
+    "[W3] Charter Mercs (Tri)",
+]
+
+
+def batch_infer_actions(
+    model: JadeMonsoonTeacher,
+    obs_list: List[StepObs],
+    device: torch.device,
+    temperature: float = 0.0,
+) -> Tuple[List[int], List[float]]:
+    bsz = len(obs_list)
+    max_a = max(o.n_actions for o in obs_list)
+    grids = torch.from_numpy(np.stack([o.grid for o in obs_list])).to(device)
+    gvecs = torch.from_numpy(np.stack([o.global_vec for o in obs_list])).to(device)
+
+    af = np.zeros((bsz, max_a, ACTION_DIM), dtype=np.float32)
+    ac = np.full((bsz, max_a, COORD_DIM), -1, dtype=np.int64)
+    am = np.zeros((bsz, max_a), dtype=np.bool_)
+    for i, o in enumerate(obs_list):
+        na = o.n_actions
+        af[i, :na] = o.action_feats
+        ac[i, :na] = o.action_coords
+        am[i, :na] = True
+
+    with torch.no_grad():
+        out = model(
+            grids,
+            gvecs,
+            torch.from_numpy(af).to(device),
+            torch.from_numpy(ac).to(device),
+            torch.from_numpy(am).to(device),
+            critic_vec=None,
+        )
+        logits = out["logits"].float()
+        v_obs = out["v_obs"].float().cpu().tolist()
+        if temperature <= 1e-5:
+            acts = logits.argmax(dim=-1).cpu().tolist()
+        else:
+            dist = Categorical(logits=logits / temperature)
+            acts = dist.sample().cpu().tolist()
+    return [int(a) for a in acts], [float(v) for v in v_obs]
+
+
+def eval_vs_skirmish(
+    model: JadeMonsoonTeacher,
+    env: ParallelGodotEnv,
+    device: torch.device,
+    num_pairs: int = 20,
+    preset: str = "blitz",
+    temperature: float = 0.0,
+    base_seed: int = 90000,
+    deck_limit: Optional[int] = None,
+) -> Dict[str, float]:
+    """Runs `num_pairs * 2` mirrored games (model plays P0 & P1 on every seed/deck pair)."""
+    model.eval()
+    t0 = time.time()
+    n_decks = min(env.num_decks, deck_limit) if deck_limit else env.num_decks
+
+    # Build mirrored job queue: (seed, preset, d0, d1, opp_mode)
+    # opp_mode=1 -> agent is P0 vs SkirmishAI P1
+    # opp_mode=2 -> agent is P1 vs SkirmishAI P0
+    jobs: List[Tuple[int, str, int, int, int]] = []
+    for i in range(num_pairs):
+        seed = base_seed + i * 197 + 13
+        d0 = i % n_decks
+        d1 = (i * 3 + 1) % n_decks
+        if d1 == d0:
+            d1 = (d1 + 1) % n_decks
+        jobs.append((seed, preset, d0, d1, 1))
+        jobs.append((seed, preset, d1, d0, 2))
+
+    next_job = 0
+    active_obs: Dict[int, StepObs] = {}
+    active_job: Dict[int, Tuple[int, str, int, int, int]] = {}
+
+    # Seed initial workers
+    init_indices = []
+    init_specs = []
+    for w in range(min(env.n_workers, len(jobs))):
+        job = jobs[next_job]
+        seed, pr, d0, d1, opp = job
+        next_job += 1
+        init_indices.append(w)
+        init_specs.append((seed, pr, d0, d1, opp, False))
+        active_job[w] = job
+
+    # Start initial matches in parallel
+    futs = [
+        env.pool.submit(env.workers[w].reset, seed, pr, d0, d1, opp, False)
+        for w, (seed, pr, d0, d1, opp, _) in zip(init_indices, init_specs)
+    ]
+    wins = 0
+    p0_wins = 0
+    p0_games = 0
+    p1_wins = 0
+    p1_games = 0
+    total = 0
+    rounds_sum = 0
+    stuck = 0
+    # Per-deck telemetry: deck_idx -> {ai_w, ai_g, opp_w, opp_g, all_w, all_g}
+    deck_stats: Dict[int, Dict[str, int]] = {
+        i: {"ai_w": 0, "ai_g": 0, "opp_w": 0, "opp_g": 0, "all_w": 0, "all_g": 0}
+        for i in range(n_decks)
+    }
+
+    def record_done(w_idx: int, obs: StepObs) -> None:
+        nonlocal wins, p0_wins, p0_games, p1_wins, p1_games, total, rounds_sum, stuck
+        _, _, d0, d1, opp = active_job[w_idx]
+        seat = 0 if opp == 1 else 1
+        ai_deck = d0 if seat == 0 else d1
+        opp_deck = d1 if seat == 0 else d0
+        if obs.winner < 0:
+            stuck += 1
+            return
+        total += 1
+        rounds_sum += obs.round_num
+        won = obs.winner == seat
+        if won:
+            wins += 1
+        if seat == 0:
+            p0_games += 1
+            if won:
+                p0_wins += 1
+        else:
+            p1_games += 1
+            if won:
+                p1_wins += 1
+        deck_stats[ai_deck]["ai_g"] += 1
+        deck_stats[ai_deck]["all_g"] += 1
+        deck_stats[opp_deck]["opp_g"] += 1
+        deck_stats[opp_deck]["all_g"] += 1
+        if won:
+            deck_stats[ai_deck]["ai_w"] += 1
+            deck_stats[ai_deck]["all_w"] += 1
+        else:
+            deck_stats[opp_deck]["opp_w"] += 1
+            deck_stats[opp_deck]["all_w"] += 1
+
+    for w, fut in zip(init_indices, futs):
+        o = fut.result()
+        if o.done:
+            record_done(w, o)
+        else:
+            active_obs[w] = o
+
+    while active_obs:
+        w_list = list(active_obs.keys())
+        o_list = [active_obs[w] for w in w_list]
+        acts, _ = batch_infer_actions(model, o_list, device, temperature=temperature)
+        next_list = env.step_many(w_list, acts, include_critic=False)
+
+        to_reset: List[Tuple[int, Tuple[int, str, int, int, int]]] = []
+        active_obs.clear()
+        for w, nxt in zip(w_list, next_list):
+            if nxt.done:
+                record_done(w, nxt)
+                if next_job < len(jobs):
+                    to_reset.append((w, jobs[next_job]))
+                    next_job += 1
+            else:
+                active_obs[w] = nxt
+
+        if to_reset:
+            rfuts = []
+            for w, job in to_reset:
+                seed, pr, d0, d1, opp = job
+                active_job[w] = job
+                rfuts.append((w, env.pool.submit(env.workers[w].reset, seed, pr, d0, d1, opp, False)))
+            for w, fut in rfuts:
+                o = fut.result()
+                if o.done:
+                    record_done(w, o)
+                else:
+                    active_obs[w] = o
+
+    wr = wins / max(1, total)
+    wr_clamped = min(0.995, max(0.005, wr))
+    elo_diff = 400.0 * math.log10(wr_clamped / (1.0 - wr_clamped))
+    return {
+        "wins": wins,
+        "games": total,
+        "stuck": stuck,
+        "win_rate": 100.0 * wr,
+        "p0_win_rate": 100.0 * p0_wins / max(1, p0_games),
+        "p1_win_rate": 100.0 * p1_wins / max(1, p1_games),
+        "elo_vs_skirmish": elo_diff,
+        "avg_rounds": rounds_sum / max(1, total),
+        "elapsed_s": time.time() - t0,
+        "deck_stats": deck_stats,
+    }
+
+
+def eval_model_vs_model(
+    model_a: JadeMonsoonTeacher,
+    model_b: JadeMonsoonTeacher,
+    env: ParallelGodotEnv,
+    device: torch.device,
+    num_pairs: int = 14,
+    preset: str = "blitz",
+    temperature: float = 0.0,
+    base_seed: int = 95000,
+) -> Dict[str, float]:
+    """Mirrored head-to-head neural-vs-neural evaluation (A plays P0 & P1 on every seed/deck pair)."""
+    model_a.eval()
+    model_b.eval()
+    t0 = time.time()
+    n_decks = env.num_decks
+
+    # Job: (seed, preset, d0, d1, a_seat)
+    jobs: List[Tuple[int, str, int, int, int]] = []
+    for i in range(num_pairs):
+        seed = base_seed + i * 211 + 7
+        d0 = i % n_decks
+        d1 = (i * 3 + 1) % n_decks
+        if d1 == d0:
+            d1 = (d1 + 1) % n_decks
+        jobs.append((seed, preset, d0, d1, 0))
+        jobs.append((seed, preset, d1, d0, 1))
+
+    next_job = 0
+    active_obs: Dict[int, StepObs] = {}
+    active_a_seat: Dict[int, int] = {}
+
+    futs = []
+    for w in range(min(env.n_workers, len(jobs))):
+        seed, pr, d0, d1, a_seat = jobs[next_job]
+        next_job += 1
+        active_a_seat[w] = a_seat
+        futs.append((w, env.pool.submit(env.workers[w].reset, seed, pr, d0, d1, 0, False)))
+
+    a_wins = 0
+    total = 0
+    rounds_sum = 0
+    stuck = 0
+
+    def rec_done(w: int, obs: StepObs) -> None:
+        nonlocal a_wins, total, rounds_sum, stuck
+        if obs.winner < 0:
+            stuck += 1
+            return
+        total += 1
+        rounds_sum += obs.round_num
+        if obs.winner == active_a_seat[w]:
+            a_wins += 1
+
+    for w, fut in futs:
+        o = fut.result()
+        if o.done:
+            rec_done(w, o)
+        else:
+            active_obs[w] = o
+
+    while active_obs:
+        wa, oa, wb, ob = [], [], [], []
+        for w, o in active_obs.items():
+            if o.player_idx == active_a_seat[w]:
+                wa.append(w)
+                oa.append(o)
+            else:
+                wb.append(w)
+                ob.append(o)
+        step_w: List[int] = []
+        step_a: List[int] = []
+        if wa:
+            acts_a, _ = batch_infer_actions(model_a, oa, device, temperature=temperature)
+            step_w.extend(wa)
+            step_a.extend(acts_a)
+        if wb:
+            acts_b, _ = batch_infer_actions(model_b, ob, device, temperature=temperature)
+            step_w.extend(wb)
+            step_a.extend(acts_b)
+
+        next_list = env.step_many(step_w, step_a, include_critic=False)
+        active_obs.clear()
+        to_reset = []
+        for w, nxt in zip(step_w, next_list):
+            if nxt.done:
+                rec_done(w, nxt)
+                if next_job < len(jobs):
+                    to_reset.append((w, jobs[next_job]))
+                    next_job += 1
+            else:
+                active_obs[w] = nxt
+        if to_reset:
+            rfuts = []
+            for w, (seed, pr, d0, d1, a_seat) in to_reset:
+                active_a_seat[w] = a_seat
+                rfuts.append((w, env.pool.submit(env.workers[w].reset, seed, pr, d0, d1, 0, False)))
+            for w, fut in rfuts:
+                o = fut.result()
+                if o.done:
+                    rec_done(w, o)
+                else:
+                    active_obs[w] = o
+
+    wr = a_wins / max(1, total)
+    wr_c = min(0.995, max(0.005, wr))
+    elo = 400.0 * math.log10(wr_c / (1.0 - wr_c))
+    return {
+        "wins": a_wins,
+        "games": total,
+        "stuck": stuck,
+        "win_rate": 100.0 * wr,
+        "elo_diff": elo,
+        "avg_rounds": rounds_sum / max(1, total),
+        "elapsed_s": time.time() - t0,
+    }
+
+
+def load_teacher_checkpoint(ckpt_path: str, device: torch.device) -> Tuple[JadeMonsoonTeacher, dict]:
+    ckpt = torch.load(ckpt_path, map_location=device, weights_only=False)
+    cfg = ckpt.get("config", {})
+    model = JadeMonsoonTeacher(**cfg).to(device)
+    model.load_state_dict(ckpt["model_state"])
+    model.eval()
+    return model, ckpt
+
+
+def main() -> None:
+    p = argparse.ArgumentParser()
+    p.add_argument("--ckpt", type=str, required=True)
+    p.add_argument("--opp-ckpt", type=str, default="", help="Optional opponent checkpoint for ML vs ML gauntlet")
+    p.add_argument("--godot", type=str, required=True)
+    p.add_argument("--project", type=str, default=".")
+    p.add_argument("--workers", type=int, default=4)
+    p.add_argument("--pairs", type=int, default=20, help="Mirrored pairs (total games = 2 * pairs)")
+    p.add_argument("--preset", type=str, default="blitz", choices=["blitz", "standard", "campaign"])
+    p.add_argument("--temp", type=float, default=0.0)
+    args = p.parse_args()
+
+    device = torch.device("cuda" if torch.cuda.is_available() else ("mps" if torch.backends.mps.is_available() else "cpu"))
+    model, _ = load_teacher_checkpoint(args.ckpt, device)
+    env = ParallelGodotEnv(args.workers, args.godot, args.project)
+    try:
+        if args.opp_ckpt:
+            opp_model, _ = load_teacher_checkpoint(args.opp_ckpt, device)
+            res = eval_model_vs_model(model, opp_model, env, device, num_pairs=args.pairs, preset=args.preset, temperature=args.temp)
+            print(
+                f"[H2H {args.preset}] {res['wins']}/{res['games']} ({res['win_rate']:.1f}%) | "
+                f"Elo={res['elo_diff']:+.0f} vs {args.opp_ckpt} | "
+                f"avg_rounds={res['avg_rounds']:.1f} | {res['elapsed_s']:.1f}s"
+            )
+            return
+        res = eval_vs_skirmish(model, env, device, num_pairs=args.pairs, preset=args.preset, temperature=args.temp)
+        print(
+            f"[EVAL {args.preset}] {res['wins']}/{res['games']} ({res['win_rate']:.1f}%) | "
+            f"P0={res['p0_win_rate']:.1f}% P1={res['p1_win_rate']:.1f}% | "
+            f"Elo={res['elo_vs_skirmish']:+.0f} vs SkirmishAI | "
+            f"avg_rounds={res['avg_rounds']:.1f} | {res['elapsed_s']:.1f}s"
+        )
+        ds = res["deck_stats"]
+        rows = []
+        for idx, s in ds.items():
+            if s["all_g"] == 0:
+                continue
+            name = DECK_NAMES[idx] if idx < len(DECK_NAMES) else f"Deck {idx}"
+            all_wr = 100.0 * s["all_w"] / max(1, s["all_g"])
+            ai_wr = 100.0 * s["ai_w"] / max(1, s["ai_g"])
+            opp_wr = 100.0 * s["opp_w"] / max(1, s["opp_g"])
+            rows.append((all_wr, ai_wr, opp_wr, name, s))
+        rows.sort(key=lambda r: (-r[0], -r[1]))
+        print("\n  DECK BREAKDOWN (Overall Win% | Neural AI piloting | SkirmishAI piloting):")
+        for all_wr, ai_wr, opp_wr, name, s in rows:
+            print(
+                f"    {name:<32s} | ALL {s['all_w']:2d}/{s['all_g']:2d} ({all_wr:5.1f}%) | "
+                f"Neural {s['ai_w']:2d}/{s['ai_g']:2d} ({ai_wr:5.1f}%) | "
+                f"Skirmish {s['opp_w']:2d}/{s['opp_g']:2d} ({opp_wr:5.1f}%)"
+            )
+    finally:
+        env.close()
+
+
+if __name__ == "__main__":
+    main()

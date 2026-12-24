@@ -21,3 +21,12 @@ exports/
 .DS_Store
 *.swp
 *~
+
+# ML training environment & artifacts
+ml/.venv/
+ml/data/
+ml/checkpoints/
+ml/runs/
+ml/__pycache__/
+**/__pycache__/
+*.pyc

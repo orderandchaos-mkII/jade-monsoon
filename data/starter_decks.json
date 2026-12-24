@@ -5,30 +5,103 @@
       "name": "7th Air-Cav (Mono)",
       "starter_granted": true,
       "primary_faction": "riverine",
-      "factions": ["riverine"],
+      "factions": [
+        "riverine"
+      ],
       "hq_id": "riv_hq",
       "cards": [
-        {"id": "riv_grunts", "count": 3},
-        {"id": "riv_pbr_skiff", "count": 2},
-        {"id": "riv_tunnel_rats", "count": 2},
-        {"id": "riv_huey", "count": 2},
-        {"id": "riv_recon_chopper", "count": 1},
-        {"id": "riv_sapper_platoon", "count": 2},
-        {"id": "riv_amtrac_apc", "count": 2},
-        {"id": "riv_gunboat", "count": 2},
-        {"id": "riv_cobras", "count": 1},
-        {"id": "riv_spooky", "count": 1},
-        {"id": "riv_sky_fortress", "count": 1},
-        {"id": "riv_hero_colonel", "count": 1},
-        {"id": "riv_hero_mac", "count": 1},
-        {"id": "riv_collector", "count": 3},
-        {"id": "riv_outpost", "count": 2},
-        {"id": "riv_firebase", "count": 2},
-        {"id": "riv_tech_phosphor", "count": 1},
-        {"id": "riv_tactic_broken_arrow", "count": 2},
-        {"id": "riv_event_airdrop", "count": 1},
-        {"id": "riv_event_reinforce", "count": 2},
-        {"id": "riv_event_chaff", "count": 1}
+        {
+          "id": "riv_grunts",
+          "count": 3
+        },
+        {
+          "id": "riv_river_monitor",
+          "count": 1
+        },
+        {
+          "id": "riv_recon_chopper",
+          "count": 2
+        },
+        {
+          "id": "riv_tunnel_rats",
+          "count": 1
+        },
+        {
+          "id": "riv_lrrp",
+          "count": 1
+        },
+        {
+          "id": "riv_huey",
+          "count": 2
+        },
+        {
+          "id": "riv_pbr_skiff",
+          "count": 1
+        },
+        {
+          "id": "riv_pathfinders",
+          "count": 1
+        },
+        {
+          "id": "riv_puff_mortar",
+          "count": 1
+        },
+        {
+          "id": "riv_gunboat",
+          "count": 2
+        },
+        {
+          "id": "riv_cobras",
+          "count": 2
+        },
+        {
+          "id": "riv_spooky",
+          "count": 1
+        },
+        {
+          "id": "riv_sky_fortress",
+          "count": 1
+        },
+        {
+          "id": "riv_hero_colonel",
+          "count": 1
+        },
+        {
+          "id": "riv_hero_mac",
+          "count": 1
+        },
+        {
+          "id": "riv_collector",
+          "count": 3
+        },
+        {
+          "id": "riv_outpost",
+          "count": 2
+        },
+        {
+          "id": "riv_firebase",
+          "count": 1
+        },
+        {
+          "id": "riv_event_smoke_out",
+          "count": 1
+        },
+        {
+          "id": "riv_tactic_broken_arrow",
+          "count": 2
+        },
+        {
+          "id": "riv_event_airdrop",
+          "count": 2
+        },
+        {
+          "id": "riv_event_reinforce",
+          "count": 2
+        },
+        {
+          "id": "riv_quad_guntruck",
+          "count": 1
+        }
       ]
     },
     {
@@ -36,30 +109,104 @@
       "name": "Brass & Velvet (Dual)",
       "starter_granted": true,
       "primary_faction": "solari",
-      "factions": ["solari", "kuronoir"],
+      "factions": [
+        "solari",
+        "kuronoir"
+      ],
       "hq_id": "sol_hq",
       "cards": [
-        {"id": "sol_fusiliers", "count": 3},
-        {"id": "sol_outriders", "count": 2},
-        {"id": "sol_flak_skiff", "count": 1},
-        {"id": "sol_drop_lancers", "count": 2},
-        {"id": "sol_cataphract", "count": 2},
-        {"id": "sol_dreadnought", "count": 1},
-        {"id": "sol_hero_kestrel", "count": 1},
-        {"id": "sol_collector", "count": 3},
-        {"id": "sol_outpost", "count": 2},
-        {"id": "sol_firebase", "count": 2},
-        {"id": "sol_tactic_salvo", "count": 2},
-        {"id": "sol_event_supply", "count": 1},
-        {"id": "sol_event_drop_pod", "count": 2},
-        {"id": "gold_sol_kur", "count": 2},
-        {"id": "kur_fixers", "count": 2},
-        {"id": "kur_ghost", "count": 2},
-        {"id": "kur_skimmer", "count": 1},
-        {"id": "kur_hero_rei", "count": 1},
-        {"id": "kur_market", "count": 1},
-        {"id": "kur_event_blackout", "count": 1},
-        {"id": "kur_event_hijack", "count": 1}
+        {
+          "id": "sol_fusiliers",
+          "count": 3
+        },
+        {
+          "id": "sol_outriders",
+          "count": 2
+        },
+        {
+          "id": "sol_mortar_team",
+          "count": 1
+        },
+        {
+          "id": "sol_flak_skiff",
+          "count": 1
+        },
+        {
+          "id": "sol_drop_lancers",
+          "count": 2
+        },
+        {
+          "id": "sol_cataphract",
+          "count": 2
+        },
+        {
+          "id": "sol_dreadnought",
+          "count": 1
+        },
+        {
+          "id": "sol_hero_kestrel",
+          "count": 1
+        },
+        {
+          "id": "sol_collector",
+          "count": 3
+        },
+        {
+          "id": "sol_outpost",
+          "count": 2
+        },
+        {
+          "id": "sol_firebase",
+          "count": 1
+        },
+        {
+          "id": "sol_tactic_salvo",
+          "count": 2
+        },
+        {
+          "id": "sol_event_supply",
+          "count": 1
+        },
+        {
+          "id": "sol_event_drop_pod",
+          "count": 2
+        },
+        {
+          "id": "gold_sol_kur",
+          "count": 2
+        },
+        {
+          "id": "kur_fixers",
+          "count": 2
+        },
+        {
+          "id": "merc_sniper_pair",
+          "count": 1
+        },
+        {
+          "id": "kur_hero_rei",
+          "count": 1
+        },
+        {
+          "id": "kur_event_blackout",
+          "count": 1
+        },
+        {
+          "id": "sol_valkyrie_drop",
+          "count": 1
+        },
+        {
+          "id": "merc_event_smoke",
+          "count": 1
+        },
+        {
+          "id": "kur_ledger_raiders",
+          "count": 1
+        },
+        {
+          "id": "sol_breacher_apc",
+          "count": 1
+        }
       ]
     },
     {
@@ -67,32 +214,99 @@
       "name": "Verdant Bloom (Mono)",
       "starter_granted": false,
       "primary_faction": "mycelial",
-      "factions": ["mycelial"],
+      "factions": [
+        "mycelial"
+      ],
       "hq_id": "myc_hq",
       "cards": [
-        {"id": "myc_drones", "count": 3},
-        {"id": "myc_moth", "count": 2},
-        {"id": "myc_tendril_pack", "count": 2},
-        {"id": "myc_burrow_grub", "count": 2},
-        {"id": "myc_stalker", "count": 3},
-        {"id": "myc_thorn_bastion", "count": 1},
-        {"id": "myc_brood_carrier", "count": 1},
-        {"id": "myc_blight_hulk", "count": 1},
-        {"id": "myc_root_breaker", "count": 1},
-        {"id": "myc_wasp", "count": 2},
-        {"id": "myc_goliath", "count": 1},
-        {"id": "myc_hero_singer", "count": 1},
-        {"id": "myc_hero_bloom", "count": 1},
-        {"id": "myc_collector", "count": 3},
-        {"id": "myc_firebase", "count": 2},
-        {"id": "merc_fob", "count": 2},
-        {"id": "merc_exchange", "count": 1},
-        {"id": "merc_apc", "count": 1},
-        {"id": "myc_tactic_spore_surge", "count": 1},
-        {"id": "myc_tactic_bloom", "count": 1},
-        {"id": "myc_event_nutrients", "count": 1},
-        {"id": "myc_event_bloom_drop", "count": 1},
-        {"id": "myc_event_overgrowth", "count": 1}
+        {
+          "id": "myc_drones",
+          "count": 3
+        },
+        {
+          "id": "myc_moth",
+          "count": 2
+        },
+        {
+          "id": "myc_glow_gnats",
+          "count": 1
+        },
+        {
+          "id": "myc_burrow_grub",
+          "count": 2
+        },
+        {
+          "id": "myc_stalker",
+          "count": 3
+        },
+        {
+          "id": "myc_thorn_bastion",
+          "count": 1
+        },
+        {
+          "id": "myc_brood_carrier",
+          "count": 2
+        },
+        {
+          "id": "myc_blight_hulk",
+          "count": 2
+        },
+        {
+          "id": "myc_root_breaker",
+          "count": 1
+        },
+        {
+          "id": "myc_wasp",
+          "count": 2
+        },
+        {
+          "id": "myc_goliath",
+          "count": 1
+        },
+        {
+          "id": "myc_hero_singer",
+          "count": 1
+        },
+        {
+          "id": "myc_hero_bloom",
+          "count": 1
+        },
+        {
+          "id": "myc_collector",
+          "count": 3
+        },
+        {
+          "id": "myc_firebase",
+          "count": 2
+        },
+        {
+          "id": "myc_tactic_spore_surge",
+          "count": 1
+        },
+        {
+          "id": "myc_tactic_bloom",
+          "count": 1
+        },
+        {
+          "id": "myc_event_nutrients",
+          "count": 1
+        },
+        {
+          "id": "myc_event_bloom_drop",
+          "count": 1
+        },
+        {
+          "id": "myc_event_overgrowth",
+          "count": 1
+        },
+        {
+          "id": "myc_outpost",
+          "count": 2
+        },
+        {
+          "id": "myc_mortar",
+          "count": 1
+        }
       ]
     },
     {
@@ -100,29 +314,99 @@
       "name": "Iron Monsoon (Mono)",
       "starter_granted": false,
       "primary_faction": "rusted",
-      "factions": ["rusted"],
+      "factions": [
+        "rusted"
+      ],
       "hq_id": "rus_hq",
       "cards": [
-        {"id": "rus_chassis", "count": 3},
-        {"id": "rus_seeker", "count": 2},
-        {"id": "rus_flak_walker", "count": 2},
-        {"id": "rus_crusher", "count": 3},
-        {"id": "rus_foundry_crawler", "count": 2},
-        {"id": "rus_demolisher", "count": 1},
-        {"id": "rus_rail", "count": 1},
-        {"id": "rus_carrier", "count": 2},
-        {"id": "rus_colossus", "count": 1},
-        {"id": "rus_hero_core", "count": 1},
-        {"id": "rus_hero_archivist", "count": 1},
-        {"id": "rus_collector", "count": 3},
-        {"id": "rus_outpost", "count": 2},
-        {"id": "rus_firebase", "count": 2},
-        {"id": "rus_tech_plating", "count": 2},
-        {"id": "rus_tactic_overclock", "count": 2},
-        {"id": "rus_event_salvage", "count": 1},
-        {"id": "rus_event_crawler", "count": 2},
-        {"id": "rus_event_flak", "count": 1},
-        {"id": "rus_event_thermite", "count": 1}
+        {
+          "id": "rus_chassis",
+          "count": 3
+        },
+        {
+          "id": "rus_seeker",
+          "count": 2
+        },
+        {
+          "id": "rus_flak_walker",
+          "count": 1
+        },
+        {
+          "id": "rus_scrap_hounds",
+          "count": 1
+        },
+        {
+          "id": "rus_crusher",
+          "count": 2
+        },
+        {
+          "id": "rus_foundry_crawler",
+          "count": 2
+        },
+        {
+          "id": "rus_demolisher",
+          "count": 2
+        },
+        {
+          "id": "rus_rail",
+          "count": 1
+        },
+        {
+          "id": "rus_carrier",
+          "count": 2
+        },
+        {
+          "id": "rus_colossus",
+          "count": 1
+        },
+        {
+          "id": "rus_hero_core",
+          "count": 1
+        },
+        {
+          "id": "rus_hero_archivist",
+          "count": 1
+        },
+        {
+          "id": "rus_collector",
+          "count": 3
+        },
+        {
+          "id": "rus_outpost",
+          "count": 2
+        },
+        {
+          "id": "rus_firebase",
+          "count": 1
+        },
+        {
+          "id": "rus_tech_plating",
+          "count": 2
+        },
+        {
+          "id": "rus_tactic_overclock",
+          "count": 2
+        },
+        {
+          "id": "rus_event_salvage",
+          "count": 1
+        },
+        {
+          "id": "rus_event_crawler",
+          "count": 2
+        },
+        {
+          "id": "rus_event_flak",
+          "count": 1
+        },
+        {
+          "id": "rus_event_thermite",
+          "count": 1
+        },
+        {
+          "id": "rus_hover_crane",
+          "count": 1
+        }
       ]
     },
     {
@@ -130,30 +414,109 @@
       "name": "Delta Coalition (Tri)",
       "starter_granted": false,
       "primary_faction": "riverine",
-      "factions": ["riverine", "mycelial", "rusted"],
+      "factions": [
+        "riverine",
+        "mycelial",
+        "rusted"
+      ],
       "hq_id": "riv_hq",
       "cards": [
-        {"id": "riv_grunts", "count": 3},
-        {"id": "riv_huey", "count": 2},
-        {"id": "riv_gunboat", "count": 2},
-        {"id": "riv_firebase", "count": 2},
-        {"id": "riv_tactic_broken_arrow", "count": 2},
-        {"id": "riv_event_chaff", "count": 1},
-        {"id": "riv_hero_doc", "count": 1},
-        {"id": "myc_drones", "count": 2},
-        {"id": "myc_moth", "count": 2},
-        {"id": "myc_stalker", "count": 2},
-        {"id": "myc_collector", "count": 3},
-        {"id": "myc_hero_singer", "count": 1},
-        {"id": "myc_event_bloom_drop", "count": 1},
-        {"id": "rus_chassis", "count": 2},
-        {"id": "rus_crusher", "count": 2},
-        {"id": "rus_tech_plating", "count": 1},
-        {"id": "gold_riv_myc", "count": 1},
-        {"id": "gold_riv_rus", "count": 1},
-        {"id": "gold_myc_rus", "count": 1},
-        {"id": "merc_fob", "count": 2},
-        {"id": "merc_exchange", "count": 1}
+        {
+          "id": "riv_grunts",
+          "count": 3
+        },
+        {
+          "id": "riv_huey",
+          "count": 2
+        },
+        {
+          "id": "riv_gunboat",
+          "count": 2
+        },
+        {
+          "id": "riv_firebase",
+          "count": 1
+        },
+        {
+          "id": "riv_tactic_broken_arrow",
+          "count": 2
+        },
+        {
+          "id": "riv_event_chaff",
+          "count": 1
+        },
+        {
+          "id": "riv_hero_doc",
+          "count": 1
+        },
+        {
+          "id": "riv_tunnel_rats",
+          "count": 1
+        },
+        {
+          "id": "merc_mortar_crew",
+          "count": 1
+        },
+        {
+          "id": "myc_moth",
+          "count": 2
+        },
+        {
+          "id": "myc_stalker",
+          "count": 2
+        },
+        {
+          "id": "myc_collector",
+          "count": 3
+        },
+        {
+          "id": "myc_hero_singer",
+          "count": 1
+        },
+        {
+          "id": "myc_event_bloom_drop",
+          "count": 1
+        },
+        {
+          "id": "rus_chassis",
+          "count": 2
+        },
+        {
+          "id": "rus_crusher",
+          "count": 1
+        },
+        {
+          "id": "rus_tech_plating",
+          "count": 1
+        },
+        {
+          "id": "gold_riv_myc",
+          "count": 1
+        },
+        {
+          "id": "gold_riv_rus",
+          "count": 1
+        },
+        {
+          "id": "gold_myc_rus",
+          "count": 1
+        },
+        {
+          "id": "merc_fob",
+          "count": 2
+        },
+        {
+          "id": "riv_river_monitor",
+          "count": 1
+        },
+        {
+          "id": "riv_quad_guntruck",
+          "count": 1
+        },
+        {
+          "id": "riv_cobras",
+          "count": 1
+        }
       ]
     }
   ]

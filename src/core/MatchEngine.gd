@@ -13,10 +13,57 @@ extends RefCounted
 ##   5. "combat_resolved" — Battle outcome review before next contested battle or Round Upkeep
 
 const MAX_INITIATIVE_DICE := 8
+const INITIATIVE_DIE_COSTS := [1, 1, 2, 2, 3] # Escalating cost per bonus die (+1..+5 dice -> 1, 2, 4, 6, 9 res)
 const WINNER_AP := 10
 const RUNNERUP_AP := 7
 const OPENING_HAND_SIZE := 6
 const ROUND_DRAW_COUNT := 2
+const MAX_AP_DRAWS_PER_TURN := 1
+const SILO_BOMBARD_RANGE := 6
+const ARTILLERY_MIN_RANGE := 2 # Indirect Artillery & Ballistic Silos cannot fire into adjacent (dist 1) deadzone
+
+
+static func initiative_cost_for_bonus_dice(bonus_dice: int) -> int:
+	var cost := 0
+	for i in range(maxi(0, bonus_dice)):
+		cost += INITIATIVE_DIE_COSTS[mini(i, INITIATIVE_DIE_COSTS.size() - 1)]
+	return cost
+
+
+static func initiative_max_spend(base_dice: int) -> int:
+	return initiative_cost_for_bonus_dice(maxi(0, MAX_INITIATIVE_DICE - base_dice))
+
+
+static func initiative_bonus_dice_for_spend(total_spent: int, base_dice: int) -> int:
+	var max_extra := maxi(0, MAX_INITIATIVE_DICE - base_dice)
+	var rem := maxi(0, total_spent)
+	var bonus := 0
+	for i in range(max_extra):
+		var c: int = INITIATIVE_DIE_COSTS[mini(i, INITIATIVE_DIE_COSTS.size() - 1)]
+		if rem >= c:
+			rem -= c
+			bonus += 1
+		else:
+			break
+	return bonus
+
+
+static func initiative_bid_progress(total_spent: int, base_dice: int) -> Dictionary:
+	var max_extra := maxi(0, MAX_INITIATIVE_DICE - base_dice)
+	var bonus := initiative_bonus_dice_for_spend(total_spent, base_dice)
+	var used_for_bonus := initiative_cost_for_bonus_dice(bonus)
+	var partial := maxi(0, total_spent - used_for_bonus)
+	var at_cap := bonus >= max_extra
+	var next_cost: int = 0 if at_cap else int(INITIATIVE_DIE_COSTS[mini(bonus, INITIATIVE_DIE_COSTS.size() - 1)])
+	var needed := 0 if at_cap else maxi(0, next_cost - partial)
+	return {
+		"bonus_dice": bonus,
+		"next_cost": next_cost,
+		"partial": partial,
+		"needed_for_next": needed,
+		"at_cap": at_cap,
+		"max_spend": initiative_cost_for_bonus_dice(max_extra),
+	}
 
 var state: Dictionary = {}
 var rng := RandomNumberGenerator.new()
@@ -49,7 +96,8 @@ func init_match(config: Dictionary, card_db: Node) -> Dictionary:
 	rng.seed = map_seed
 	_next_uid = 100
 
-	var map_data := MapGenerator.generate(preset, map_seed)
+	var map_data: Dictionary = MapGenerator.build_custom_map(config["custom_map"]) if (config.has("custom_map") and config["custom_map"] is Dictionary) else MapGenerator.generate(preset, map_seed)
+	var fixed_deck_order: bool = bool(config.get("fixed_deck_order", false))
 	var players: Array = []
 
 	for i in range(2):
@@ -66,23 +114,57 @@ func init_match(config: Dictionary, card_db: Node) -> Dictionary:
 				var card_copy := tpl.duplicate(true)
 				card_copy["is_foil"] = (copy_i < foil_cnt)
 				deck_cards.append(card_copy)
-		_shuffle_array(deck_cards)
+		if not fixed_deck_order:
+			_shuffle_array(deck_cards)
+			# Ensure opening 6-card hand never starts clogged with unplayable Turn-1 FOBs (move FOBs deeper in deck!)
+			var non_fobs: Array = []
+			var fobs: Array = []
+			for dc_i in deck_cards:
+				if str(dc_i.get("card_type", "")) == "facility" and is_fob_kind(str(dc_i.get("facility_kind", ""))):
+					fobs.append(dc_i)
+				else:
+					non_fobs.append(dc_i)
+			if non_fobs.size() >= OPENING_HAND_SIZE and not fobs.is_empty():
+				# Remember _draw_cards pops from back(): place 6 non-FOBs at the back, mix FOBs into the rest of deck!
+				var top_hand: Array = non_fobs.slice(non_fobs.size() - OPENING_HAND_SIZE)
+				var rest_deck: Array = non_fobs.slice(0, non_fobs.size() - OPENING_HAND_SIZE)
+				rest_deck.append_array(fobs)
+				_shuffle_array(rest_deck)
+				rest_deck.append_array(top_hand)
+				deck_cards = rest_deck
 
 		var primary_f := str(d.get("primary_faction", "riverine"))
 		var coalition: Array = d.get("factions", [primary_f]).duplicate()
 		var base_hand := 9 if primary_f == "rusted" else 8
 		var hq_tpl: Dictionary = _card_db.get_card(str(d.get("hq_id", "riv_hq"))).duplicate(true)
 		hq_tpl["is_foil"] = bool(d.get("hq_foil", false))
-		if hq_tpl.get("abilities", []).has("hand_plus_1") or hq_tpl.get("abilities", []).has("shadow_ledger"):
+		if hq_tpl.get("abilities", []).has("hand_plus_1"):
 			base_hand = maxi(base_hand, 9)
 
-		var start_res := {"manpower": 5, "alloy": 5, "juice": 4, "resin": 3}
-		if hq_tpl.get("abilities", []).has("auto_foundry"):
-			start_res = {"manpower": 4, "alloy": 6, "juice": 4, "resin": 3}
-		elif hq_tpl.get("abilities", []).has("spore_harvest"):
-			start_res = {"manpower": 5, "alloy": 4, "juice": 4, "resin": 4}
-		elif hq_tpl.get("abilities", []).has("airlift"):
-			start_res = {"manpower": 5, "alloy": 5, "juice": 5, "resin": 3}
+		var is_tutorial: bool = bool(config.get("tutorial_mode", false))
+		var start_res := {"manpower": 5, "alloy": 5, "juice": 4, "resin": 3} if is_tutorial else {"manpower": 3, "alloy": 3, "juice": 3, "resin": 2}
+		if not is_tutorial:
+			if hq_tpl.get("abilities", []).has("auto_foundry"):
+				start_res = {"manpower": 2, "alloy": 4, "juice": 3, "resin": 2}
+			elif hq_tpl.get("abilities", []).has("spore_harvest"):
+				start_res = {"manpower": 3, "alloy": 2, "juice": 3, "resin": 3}
+			elif hq_tpl.get("abilities", []).has("command_aura"):
+				start_res = {"manpower": 3, "alloy": 3, "juice": 2, "resin": 3}
+			elif hq_tpl.get("abilities", []).has("airlift"):
+				start_res = {"manpower": 3, "alloy": 3, "juice": 3, "resin": 2}
+		else:
+			if hq_tpl.get("abilities", []).has("auto_foundry"):
+				start_res = {"manpower": 4, "alloy": 6, "juice": 4, "resin": 3}
+			elif hq_tpl.get("abilities", []).has("spore_harvest"):
+				start_res = {"manpower": 5, "alloy": 4, "juice": 4, "resin": 4}
+			elif hq_tpl.get("abilities", []).has("command_aura"):
+				start_res = {"manpower": 5, "alloy": 5, "juice": 3, "resin": 4}
+			elif hq_tpl.get("abilities", []).has("airlift"):
+				start_res = {"manpower": 5, "alloy": 5, "juice": 4, "resin": 3}
+
+		var custom_sr: Array = config.get("start_resources", [])
+		if i < custom_sr.size() and custom_sr[i] is Dictionary:
+			start_res = custom_sr[i].duplicate(true)
 
 		var p := {
 			"index": i,
@@ -104,6 +186,7 @@ func init_match(config: Dictionary, card_db: Node) -> Dictionary:
 			"spy_intel_rounds": 0,
 			"market_used_this_round": false,
 			"free_covert_used": false,
+			"ap_draws_this_round": 0,
 			"clock_seconds": clock_sec,
 			"bid_submitted": false,
 			"stats": {
@@ -144,7 +227,43 @@ func init_match(config: Dictionary, card_db: Node) -> Dictionary:
 		"recent_events": [],
 		"event_seq": 0,
 		"log": [],
+		"tutorial_mode": bool(config.get("tutorial_mode", false)),
+		"disable_clock": bool(config.get("disable_clock", false)),
+		"reveal_all": bool(config.get("reveal_all", false)),
+		"scripted_rolls": config.get("scripted_rolls", {}).duplicate(true),
 	}
+
+	# Optional pre-deployed units for curated scenarios / advanced training missions
+	for ia in config.get("initial_armies", []):
+		if not (ia is Dictionary):
+			continue
+		var i_own := int(ia.get("owner", 0))
+		var i_cid := str(ia.get("card_id", ""))
+		var i_key := str(ia.get("key", ""))
+		if i_own < 0 or i_own > 1 or not state["map"]["tiles"].has(i_key):
+			continue
+		var itpl: Dictionary = _card_db.get_card(i_cid)
+		if itpl.is_empty():
+			continue
+		var ient := _instantiate_entity(itpl, i_own)
+		var ipos := HexMath.parse_key(i_key)
+		var iaid := "army_%d" % _alloc_uid()
+		var is_h := str(itpl.get("card_type", "")) == "hero"
+		state["armies"][iaid] = {
+			"id": iaid,
+			"owner": i_own,
+			"x": ipos.x,
+			"y": ipos.y,
+			"units": [] if is_h else [ient],
+			"hero": ient if is_h else {},
+			"cargo": [],
+			"stealthed": bool(ia.get("stealthed", int(ient.get("stealth", 0)) > 0)),
+			"moved_this_round": false,
+			"unloaded_this_round": false,
+			"committed_to": "",
+		}
+		if bool(state["map"]["tiles"][i_key].get("is_grove", false)):
+			state["map"]["tiles"][i_key]["owner"] = i_own
 
 	for i in range(2):
 		_draw_cards(i, OPENING_HAND_SIZE)
@@ -164,7 +283,7 @@ func get_view_for_player(player_idx: int) -> Dictionary:
 
 
 func tick_clock(delta_sec: float) -> void:
-	if state.is_empty() or state["phase"] == "game_over":
+	if state.is_empty() or state["phase"] == "game_over" or bool(state.get("disable_clock", false)):
 		return
 	var target_p := -1
 	if state["phase"] == "action" or state["phase"] == "combat_order":
@@ -237,6 +356,10 @@ func execute_action(player_idx: int, action: Dictionary) -> Dictionary:
 					return _handle_attach_tech(player_idx, action)
 				"MOVE_ARMY":
 					return _handle_move_army(player_idx, action)
+				"STAGE_ATTACK":
+					return _handle_stage_attack(player_idx, action)
+				"UNLOAD_CARGO":
+					return _handle_unload_cargo(player_idx, action)
 				"TOGGLE_STEALTH":
 					return _handle_toggle_stealth(player_idx, action)
 				"COVERT_OP":
@@ -245,6 +368,8 @@ func execute_action(player_idx: int, action: Dictionary) -> Dictionary:
 					return _handle_bribe_enclave(player_idx, action)
 				"DEFOLIATE_HEX":
 					return _handle_defoliate_hex(player_idx, action)
+				"SMOKE_HEX":
+					return _handle_smoke_hex(player_idx, action)
 				"DEVELOP_TACTIC":
 					return _handle_develop_tactic(player_idx)
 				"END_ACTION_PHASE":
@@ -265,25 +390,28 @@ func _handle_bid_initiative(player_idx: int, action: Dictionary) -> Dictionary:
 		return {"ok": false, "error": "Initiative bid already submitted."}
 
 	var bid: Dictionary = action.get("bid", {})
-	var total_extra := 0
+	var total_spent := 0
 	for rk in ["manpower", "alloy", "juice", "resin"]:
 		var amt := maxi(0, int(bid.get(rk, 0)))
 		if amt > int(p["resources"].get(rk, 0)):
 			return {"ok": false, "error": "Insufficient %s for initiative bid." % rk}
-		total_extra += amt
+		total_spent += amt
 
 	var base_dice := 4 if p["factions"].size() == 1 else 3
-	if base_dice + total_extra > MAX_INITIATIVE_DICE:
-		return {"ok": false, "error": "Maximum %d initiative dice allowed." % MAX_INITIATIVE_DICE}
+	var max_spend := initiative_max_spend(base_dice)
+	if total_spent > max_spend:
+		return {"ok": false, "error": "Maximum bid spend is %d resources (%d dice cap)." % [max_spend, MAX_INITIATIVE_DICE]}
 
 	for rk in ["manpower", "alloy", "juice", "resin"]:
 		var amt := maxi(0, int(bid.get(rk, 0)))
 		p["resources"][rk] = int(p["resources"][rk]) - amt
 
+	var bonus_dice := initiative_bonus_dice_for_spend(total_spent, base_dice)
 	p["bid_submitted"] = true
 	state["initiative"]["bids"][player_idx] = {
-		"extra_dice": total_extra,
-		"total_dice": base_dice + total_extra,
+		"extra_dice": bonus_dice,
+		"total_dice": base_dice + bonus_dice,
+		"total_spent": total_spent,
 		"spent": bid.duplicate(true),
 	}
 
@@ -294,8 +422,10 @@ func _handle_bid_initiative(player_idx: int, action: Dictionary) -> Dictionary:
 
 
 func _resolve_initiative() -> void:
-	var r0 := CombatResolver.roll_tactical_dice(int(state["initiative"]["bids"][0]["total_dice"]), rng)
-	var r1 := CombatResolver.roll_tactical_dice(int(state["initiative"]["bids"][1]["total_dice"]), rng)
+	var s0 := CombatResolver._pop_scripted_faces(state, "init_p0")
+	var s1 := CombatResolver._pop_scripted_faces(state, "init_p1")
+	var r0 := CombatResolver.roll_tactical_dice(int(state["initiative"]["bids"][0]["total_dice"]), rng, s0)
+	var r1 := CombatResolver.roll_tactical_dice(int(state["initiative"]["bids"][1]["total_dice"]), rng, s1)
 
 	var winner := 0
 	if int(r1["hits"]) > int(r0["hits"]):
@@ -322,9 +452,14 @@ func _resolve_initiative() -> void:
 	state["players"][runner_up]["max_ap"] = RUNNERUP_AP
 	state["players"][0]["bid_submitted"] = false
 	state["players"][1]["bid_submitted"] = false
+	state["players"][0]["ap_draws_this_round"] = 0
+	state["players"][1]["ap_draws_this_round"] = 0
 
 	for aid in state["armies"].keys():
 		state["armies"][aid]["moved_this_round"] = false
+		state["armies"][aid]["unloaded_this_round"] = false
+		state["armies"][aid]["smoked_this_round"] = false
+		state["armies"][aid]["cloaked_this_round"] = false
 		state["armies"][aid]["committed_to"] = ""
 
 	_log("INITIATIVE R%d: %s rolled %d/%d vs %s %d/%d -> %s goes FIRST (%d AP vs %d AP)." % [
@@ -343,13 +478,16 @@ func _handle_draw_card(player_idx: int) -> Dictionary:
 	var p: Dictionary = state["players"][player_idx]
 	if int(p["ap"]) < 1:
 		return {"ok": false, "error": "Need 1 AP to draw a card."}
+	if int(p.get("ap_draws_this_round", 0)) >= MAX_AP_DRAWS_PER_TURN:
+		return {"ok": false, "error": "Extra draw limit reached (%d/%d this turn)." % [int(p.get("ap_draws_this_round", 0)), MAX_AP_DRAWS_PER_TURN]}
 	if p["hand"].size() >= _effective_hand_limit(player_idx):
 		return {"ok": false, "error": "Hand is already at limit (%d)." % _effective_hand_limit(player_idx)}
 	if p["deck"].is_empty():
 		return {"ok": false, "error": "Wardeck is empty."}
 	p["ap"] = int(p["ap"]) - 1
+	p["ap_draws_this_round"] = int(p.get("ap_draws_this_round", 0)) + 1
 	_draw_cards(player_idx, 1)
-	_log("%s draws 1 card (1 AP)." % p["name"])
+	_log("%s draws 1 card (1 AP, %d/%d this turn)." % [p["name"], int(p["ap_draws_this_round"]), MAX_AP_DRAWS_PER_TURN])
 	return {"ok": true}
 
 
@@ -406,12 +544,12 @@ func _handle_play_operation(player_idx: int, action: Dictionary) -> Dictionary:
 	match etype:
 		"weather_squall":
 			state["weather"] = "monsoon_squall"
-			state["weather_rounds"] = 1
-			_log("SECTOR WEATHER [%s]: Category-5 Monsoon Squall grounds Airlift & cuts Recon by 1 for 1 round!" % card["name"])
+			state["weather_rounds"] = 2
+			_log("SECTOR WEATHER [%s]: Category-5 Monsoon Squall grounds Airlift & cuts Recon by 1 for 2 rounds!" % card["name"])
 		"weather_ion":
 			state["weather"] = "ion_storm"
-			state["weather_rounds"] = 1
-			_log("SECTOR WEATHER [%s]: Solar Ion Storm disables Radar & Drop-Pods for 1 round!" % card["name"])
+			state["weather_rounds"] = 2
+			_log("SECTOR WEATHER [%s]: Solar Ion Storm disables Radar & Drop-Pods for 2 rounds!" % card["name"])
 		"weather_amber":
 			state["weather"] = "amber_surge"
 			state["weather_rounds"] = 1
@@ -502,16 +640,29 @@ func _handle_silo_bombard(player_idx: int, action: Dictionary) -> Dictionary:
 		return {"ok": false, "error": "Select an active friendly Artillery Silo."}
 	if int(fac.get("disabled_rounds", 0)) > 0 or bool(fac.get("fired_this_round", false)):
 		return {"ok": false, "error": "Artillery Silo is disabled or already fired this round."}
-	if HexMath.distance(HexMath.parse_key(from_key), HexMath.parse_key(target_key)) > 3:
-		return {"ok": false, "error": "Target exceeds Artillery Silo range (3 hexes)."}
+	var silo_dist := HexMath.distance(HexMath.parse_key(from_key), HexMath.parse_key(target_key))
+	if silo_dist < ARTILLERY_MIN_RANGE:
+		return {"ok": false, "error": "Target is inside Ballistic Silo minimum range (min %d hexes)." % ARTILLERY_MIN_RANGE}
+	if silo_dist > SILO_BOMBARD_RANGE:
+		return {"ok": false, "error": "Target exceeds Ballistic Silo range (%d hexes)." % SILO_BOMBARD_RANGE}
+	if is_tile_smoked(state["map"]["tiles"][from_key]) or is_tile_smoked(state["map"]["tiles"][target_key]):
+		return {"ok": false, "error": "Smoke Screen blocks ballistic targeting at [%s]." % target_key}
 
 	var enemy_idx := 1 - player_idx
-	var eaid := _find_army_at(target_key, enemy_idx)
+	var vis_info := FogOfWar.compute_visibility(state, player_idx)
+	var vis_tiles: Dictionary = vis_info["visible"]
+	var det_armies: Dictionary = vis_info["detected_armies"]
+	var raw_eaid := _find_army_at(target_key, enemy_idx)
+	var eaid := raw_eaid if (raw_eaid != "" and det_armies.has(raw_eaid)) else ""
+	if eaid != "" and is_flying_army(state["armies"][eaid]):
+		eaid = ""
 	var etile: Dictionary = state["map"]["tiles"][target_key]
 	var efac: Dictionary = etile.get("facility", {})
-	var has_efac := (not efac.is_empty()) and int(efac.get("owner", -1)) == enemy_idx
+	var has_efac := vis_tiles.has(target_key) and (not efac.is_empty()) and int(efac.get("owner", -1)) == enemy_idx
 	if eaid == "" and not has_efac:
-		return {"ok": false, "error": "No hostile target at %s." % target_key}
+		if raw_eaid != "" and det_armies.has(raw_eaid) and is_flying_army(state["armies"][raw_eaid]):
+			return {"ok": false, "error": "Ballistic Silos cannot target Aircraft at [%s]." % target_key}
+		return {"ok": false, "error": "No spotted hostile ground target at %s (send Recon/Spotter to reveal target)." % target_key}
 
 	p["ap"] = int(p["ap"]) - 1
 	p["resources"]["juice"] = int(p["resources"]["juice"]) - 1
@@ -586,13 +737,17 @@ func _handle_deploy_card(player_idx: int, action: Dictionary) -> Dictionary:
 		return {"ok": false, "error": "Clear or bribe Neutral Enclave first."}
 
 	if ctype == "facility":
-		if not supplied.has(target_key):
-			return {"ok": false, "error": "Facilities must be built within friendly Supply Range."}
 		if not tile.get("facility", {}).is_empty():
 			return {"ok": false, "error": "Hex already has a facility."}
 		var fkind := str(card.get("facility_kind", ""))
-		if fkind == "collector" and tile.get("resource", {}).is_empty():
-			return {"ok": false, "error": "Collectors must be built on a Resource Node."}
+		if is_fob_kind(fkind):
+			if not is_valid_fob_hex_in_state(state, player_idx, target_key):
+				return {"ok": false, "error": "FOBs can only be placed on an open hex 1 hex away from an advanced friendly unit (2+ hexes from HQ)."}
+		else:
+			if not supplied.has(target_key):
+				return {"ok": false, "error": "Facilities must be built within friendly Supply Range."}
+			if fkind == "collector" and tile.get("resource", {}).is_empty():
+				return {"ok": false, "error": "Collectors must be built on a Resource Node."}
 
 		_spend_resources(p, cost)
 		p["ap"] = int(p["ap"]) - ap_cost
@@ -616,10 +771,10 @@ func _handle_deploy_card(player_idx: int, action: Dictionary) -> Dictionary:
 	var fac: Dictionary = tile.get("facility", {})
 	if not fac.is_empty() and int(fac.get("owner", -1)) == player_idx and _is_spawn_facility(fac):
 		valid_spawn = true
-	elif ctype == "unit" and int(card.get("tier", 1)) <= 2 and supplied.has(target_key):
-		# Mobile Spawn Transports (APCs/Carriers) allow front-line Tier 1-2 unit deployment onto their hex!
+	elif is_troop_card(card) and supplied.has(target_key):
+		# APCs / Transport Choppers allow friendly Troops to deploy directly into open cargo bays!
 		var mob_aid := _find_army_at(target_key, player_idx)
-		if mob_aid != "" and _best_ability_stat(state["armies"][mob_aid], "mobile_spawn", "hp") > 0:
+		if mob_aid != "" and get_cargo_free_slots(state["armies"][mob_aid]) > 0:
 			valid_spawn = true
 	if not valid_spawn and is_drop_pod:
 		var drop_range := 7 if _player_has_facility_kind(player_idx, "airbase") else 5
@@ -643,11 +798,28 @@ func _handle_deploy_card(player_idx: int, action: Dictionary) -> Dictionary:
 				break
 
 	if not valid_spawn:
-		return {"ok": false, "error": "Deploy units at an owned HQ, Firebase, Outpost, Mobile-Spawn APC, or adjacent supplied hex."}
+		return {"ok": false, "error": "Deploy onto an open HQ/Firebase/Outpost tile, adjacent supplied hex, or into a friendly APC/Carrier."}
 
+	# Strict 1-Unit-Per-Tile (1UPT) Validation:
+	# - Empty hex: always legal
+	# - Hero onto friendly unit hex (without Hero): attaches Hero to unit
+	# - Unit onto solo friendly Hero hex: pairs unit with Hero
+	# - Troop (Infantry/Recon/Hero) onto friendly APC/Carrier with free cargo slots: loads into cargo!
+	# - Anything else on an occupied hex: REJECTED!
 	var existing_aid := _find_army_at(target_key, player_idx)
-	if ctype == "hero" and existing_aid != "" and not state["armies"][existing_aid].get("hero", {}).is_empty():
-		return {"ok": false, "error": "Army at %s already has a commanding Hero." % target_key}
+	var deploy_mode := "new"
+	if existing_aid != "":
+		var ex_army: Dictionary = state["armies"][existing_aid]
+		if ctype == "hero" and ex_army.get("hero", {}).is_empty():
+			deploy_mode = "attach_hero"
+		elif ctype == "unit" and ex_army.get("units", []).is_empty() and not ex_army.get("hero", {}).is_empty():
+			deploy_mode = "pair_with_hero"
+		elif is_troop_card(card) and get_cargo_free_slots(ex_army) > 0:
+			deploy_mode = "embark"
+		else:
+			if ctype == "hero":
+				return {"ok": false, "error": "Hex [%s] already has a commanding Hero." % target_key}
+			return {"ok": false, "error": "Hex [%s] is occupied — units deploy onto individual tiles (or load troops into a friendly APC/Carrier)." % target_key}
 
 	_spend_resources(p, cost)
 	p["ap"] = int(p["ap"]) - ap_cost
@@ -655,7 +827,7 @@ func _handle_deploy_card(player_idx: int, action: Dictionary) -> Dictionary:
 	p["stats"]["units_deployed"] = int(p["stats"]["units_deployed"]) + 1
 
 	var ent := _instantiate_entity(card, player_idx)
-	if existing_aid == "":
+	if deploy_mode == "new":
 		var aid := "army_%d" % _alloc_uid()
 		var start_stealth := int(ent.get("stealth", 0)) > 0
 		state["armies"][aid] = {
@@ -665,18 +837,31 @@ func _handle_deploy_card(player_idx: int, action: Dictionary) -> Dictionary:
 			"y": pos.y,
 			"units": [] if ctype == "hero" else [ent],
 			"hero": ent if ctype == "hero" else {},
+			"cargo": [],
 			"stealthed": start_stealth,
 			"moved_this_round": false,
+			"unloaded_this_round": false,
 			"committed_to": "",
 		}
-	else:
-		var army: Dictionary = state["armies"][existing_aid]
-		if ctype == "hero":
-			army["hero"] = ent
-		else:
-			army["units"].append(ent)
+	elif deploy_mode == "attach_hero":
+		var army_h: Dictionary = state["armies"][existing_aid]
+		army_h["hero"] = ent
 		if int(ent.get("stealth", 0)) <= 0:
-			army["stealthed"] = false
+			army_h["stealthed"] = false
+	elif deploy_mode == "pair_with_hero":
+		var army_p: Dictionary = state["armies"][existing_aid]
+		army_p["units"] = [ent]
+		if int(ent.get("stealth", 0)) <= 0:
+			army_p["stealthed"] = false
+	elif deploy_mode == "embark":
+		var carrier_d: Dictionary = state["armies"][existing_aid]
+		if not carrier_d.has("cargo"):
+			carrier_d["cargo"] = []
+		carrier_d["cargo"].append(ent)
+		_refresh_explored(player_idx)
+		_emit_event("embark", player_idx, "", target_key, str(card.get("id", "")), "%s loads [%s] into [%s] at [%s]" % [p["name"], card["name"], _army_lead_name(carrier_d), target_key])
+		_log("%s loads [%s] into [%s] at %s (%d/%d cargo)." % [p["name"], card["name"], _army_lead_name(carrier_d), target_key, carrier_d["cargo"].size(), get_transport_capacity(carrier_d)])
+		return {"ok": true}
 
 	if tile["is_grove"]:
 		tile["owner"] = player_idx
@@ -724,16 +909,24 @@ func _handle_attach_tech(player_idx: int, action: Dictionary) -> Dictionary:
 	p["discard"].append(spent_tech)
 
 	var bonuses: Dictionary = card.get("bonuses", {})
-	target_unit["attack"] = clampi(int(target_unit.get("attack", 1)) + int(bonuses.get("attack", 0)), 1, 10)
-	target_unit["defense"] = clampi(int(target_unit.get("defense", 1)) + int(bonuses.get("defense", 0)), 1, 10)
+	target_unit["attack"] = clampi(int(target_unit.get("attack", 1)) + int(bonuses.get("attack", 0)), 1, 6)
+	target_unit["defense"] = clampi(int(target_unit.get("defense", 1)) + int(bonuses.get("defense", 0)), 1, 6)
 	var hp_add := int(bonuses.get("hp", 0))
 	target_unit["max_hp"] = int(target_unit.get("max_hp", 2)) + hp_add
 	target_unit["hp"] = int(target_unit.get("hp", 2)) + hp_add
 	target_unit["stealth"] = int(target_unit.get("stealth", 0)) + int(bonuses.get("stealth", 0))
 	target_unit["recon"] = int(target_unit.get("recon", 1)) + int(bonuses.get("recon", 0))
+	var cap_add := int(bonuses.get("transport_capacity", 0))
+	var granted_mobile := false
 	for ab in bonuses.get("abilities", []):
 		if not target_unit["abilities"].has(ab):
 			target_unit["abilities"].append(ab)
+		if str(ab) == "mobile_spawn":
+			granted_mobile = true
+	if cap_add <= 0 and granted_mobile:
+		cap_add = 1
+	if cap_add > 0:
+		target_unit["transport_capacity"] = int(target_unit.get("transport_capacity", 0)) + cap_add
 	var tech_list: Array = target_unit.get("attached_tech", [])
 	tech_list.append(card["name"])
 	target_unit["attached_tech"] = tech_list
@@ -749,90 +942,211 @@ func _handle_move_army(player_idx: int, action: Dictionary) -> Dictionary:
 	var army_id := str(action.get("army_id", ""))
 	var target_key := str(action.get("target_key", ""))
 	if int(p["ap"]) < 1:
-		return {"ok": false, "error": "Need 1 AP to issue a movement order."}
+		return {"ok": false, "error": "Need 1 AP to issue an order."}
 	if not state["armies"].has(army_id):
-		return {"ok": false, "error": "Army not found."}
+		return {"ok": false, "error": "Unit not found."}
 	var army: Dictionary = state["armies"][army_id]
 	if int(army["owner"]) != player_idx:
-		return {"ok": false, "error": "Not your army."}
-	if str(army.get("committed_to", "")) != "":
-		return {"ok": false, "error": "This army is already committed to an assault on [%s]." % str(army["committed_to"])}
-	if bool(army.get("moved_this_round", false)):
-		return {"ok": false, "error": "This army has already moved this round."}
+		return {"ok": false, "error": "Not your unit."}
 	if not state["map"]["tiles"].has(target_key):
 		return {"ok": false, "error": "Target hex out of bounds."}
 
+	var enemy_idx := 1 - player_idx
+	var tile: Dictionary = state["map"]["tiles"][target_key]
+	var is_hostile: bool = (_find_army_at(target_key, enemy_idx) != "") or (not tile.get("facility", {}).is_empty() and int(tile["facility"].get("owner", -1)) == enemy_idx) or (not tile.get("enclave", {}).is_empty())
+
+	# Adjacent / In-Range Attack: attacking happens FROM your tile (never moving onto the enemy's hex)!
+	if is_hostile:
+		return _handle_stage_attack(player_idx, action)
+
+	if str(army.get("committed_to", "")) != "":
+		return {"ok": false, "error": "Unit is already committed to attacking [%s]." % str(army["committed_to"])}
+	if bool(army.get("unloaded_this_round", false)):
+		return {"ok": false, "error": "Freshly unloaded troops can attack adjacent enemies this turn, but cannot march further."}
+	if bool(army.get("moved_this_round", false)):
+		return {"ok": false, "error": "This unit has already moved this round (it can still attack an adjacent enemy!)."}
+
 	var reachable := get_valid_move_hexes(player_idx, army_id)
 	if not reachable.has(target_key):
-		return {"ok": false, "error": "Target hex is out of movement or supply range."}
+		return {"ok": false, "error": "Target hex is out of movement range, blocked, or occupied."}
 
 	var from_key := HexMath.key(Vector2i(int(army["x"]), int(army["y"])))
+	var existing_bat_idx: int = _find_contested_battle_idx(target_key)
+	var lead_id := _army_lead_card_id(army)
+	var lead_name := _army_lead_name(army)
+	var friendly_aid := _find_army_at(target_key, player_idx)
+
+	# 1. Embark into friendly APC / Transport Chopper OR attach Hero!
+	if friendly_aid != "" and friendly_aid != army_id:
+		var dest: Dictionary = state["armies"][friendly_aid]
+		var mover_is_solo_hero: bool = army.get("units", []).is_empty() and not army.get("hero", {}).is_empty()
+		var dest_is_solo_hero: bool = dest.get("units", []).is_empty() and not dest.get("hero", {}).is_empty()
+		if mover_is_solo_hero and dest.get("hero", {}).is_empty():
+			p["ap"] = int(p["ap"]) - 1
+			dest["hero"] = army["hero"]
+			if not bool(army["stealthed"]):
+				dest["stealthed"] = false
+			state["armies"].erase(army_id)
+			_emit_event("move", player_idx, from_key, target_key, lead_id, "%s attaches [%s] to [%s] at [%s]" % [p["name"], lead_name, _army_lead_name(dest), target_key])
+			_log("%s attaches Hero [%s] to [%s] at %s." % [p["name"], lead_name, _army_lead_name(dest), target_key])
+			_refresh_explored(player_idx)
+			return {"ok": true}
+		elif dest_is_solo_hero and army.get("hero", {}).is_empty() and army.get("units", []).size() == 1:
+			p["ap"] = int(p["ap"]) - 1
+			dest["units"] = army["units"].duplicate(true)
+			if not army.get("cargo", []).is_empty():
+				dest["cargo"] = army["cargo"].duplicate(true)
+			dest["moved_this_round"] = true
+			if not bool(army["stealthed"]):
+				dest["stealthed"] = false
+			state["armies"].erase(army_id)
+			_emit_event("move", player_idx, from_key, target_key, lead_id, "%s pairs [%s] with Hero at [%s]" % [p["name"], lead_name, target_key])
+			_log("%s pairs [%s] with Hero at %s." % [p["name"], lead_name, target_key])
+			_refresh_explored(player_idx)
+			return {"ok": true}
+		elif can_army_embark_into(army, dest):
+			p["ap"] = int(p["ap"]) - 1
+			if not dest.has("cargo"):
+				dest["cargo"] = []
+			for u in army.get("units", []):
+				dest["cargo"].append(u)
+			if not army.get("hero", {}).is_empty():
+				dest["cargo"].append(army["hero"])
+			state["armies"].erase(army_id)
+			_emit_event("embark", player_idx, from_key, target_key, lead_id, "%s embarks [%s] into [%s] at [%s]" % [p["name"], lead_name, _army_lead_name(dest), target_key])
+			_log("%s embarks [%s] into [%s] at %s (%d/%d cargo)." % [p["name"], lead_name, _army_lead_name(dest), target_key, dest["cargo"].size(), get_transport_capacity(dest)])
+			_refresh_explored(player_idx)
+			return {"ok": true}
+		else:
+			return {"ok": false, "error": "Hex [%s] is occupied — only troops can board a friendly APC/Carrier with free cargo space." % target_key}
+
+	# 2. Clean movement onto an unoccupied tile (keeps committed_to == "" so unit can STILL attack an adjacent enemy this turn!)
+	p["ap"] = int(p["ap"]) - 1
+	army["moved_this_round"] = true
+	var tpos := HexMath.parse_key(target_key)
+	var is_reinforce: bool = existing_bat_idx >= 0 and int(state["contested_battles"][existing_bat_idx]["defender_idx"]) == player_idx
+	army["x"] = tpos.x
+	army["y"] = tpos.y
+	if tile["is_grove"]:
+		tile["owner"] = player_idx
+		_emit_event("move", player_idx, from_key, target_key, lead_id, "%s secures GROVE at [%s]!" % [p["name"], target_key])
+		_log("%s secures Resin Grove at %s!" % [p["name"], target_key])
+	elif is_reinforce:
+		_emit_event("reinforce", player_idx, from_key, target_key, lead_id, "%s REINFORCES contested [%s]!" % [p["name"], target_key])
+		_log("REINFORCEMENT: %s rushes [%s] to defend [%s]!" % [p["name"], lead_name, target_key])
+	else:
+		_emit_event("move", player_idx, from_key, target_key, lead_id, "%s moves [%s] to [%s]" % [p["name"], lead_name, target_key])
+		_log("%s moves [%s] to %s." % [p["name"], lead_name, target_key])
+
+	_refresh_explored(player_idx)
+	return {"ok": true}
+
+
+func _handle_stage_attack(player_idx: int, action: Dictionary) -> Dictionary:
+	var p: Dictionary = state["players"][player_idx]
+	var army_id := str(action.get("army_id", ""))
+	var target_key := str(action.get("target_key", ""))
+	if int(p["ap"]) < 1:
+		return {"ok": false, "error": "Need 1 AP to commit an attack."}
+	if not state["armies"].has(army_id):
+		return {"ok": false, "error": "Unit not found."}
+	var army: Dictionary = state["armies"][army_id]
+	if int(army["owner"]) != player_idx:
+		return {"ok": false, "error": "Not your unit."}
+	if str(army.get("committed_to", "")) != "":
+		return {"ok": false, "error": "Unit is already committed to attacking [%s]." % str(army["committed_to"])}
+	if bool(army.get("smoked_this_round", false)):
+		return {"ok": false, "error": "Battery already fired a Smoke Shell this round."}
+	if bool(army.get("cloaked_this_round", false)):
+		return {"ok": false, "error": "Unit just entered Stealth this round — Ambush unlocks next round!"}
+	if not state["map"]["tiles"].has(target_key):
+		return {"ok": false, "error": "Invalid target hex."}
+
+	var atk_targets := get_valid_attack_hexes(player_idx, army_id)
+	if not atk_targets.has(target_key):
+		var rng_max := get_army_attack_range(army)
+		var dist_chk := HexMath.distance(Vector2i(int(army["x"]), int(army["y"])), HexMath.parse_key(target_key))
+		if dist_chk > 0 and dist_chk <= rng_max:
+			var vis_chk := FogOfWar.compute_visibility(state, player_idx)
+			var abk_chk := build_visible_armies_by_key(state["armies"], player_idx, vis_chk["detected_armies"])
+			var tgt_ea_id := _find_army_at(target_key, 1 - player_idx)
+			var tgt_ea: Dictionary = state["armies"][tgt_ea_id] if (tgt_ea_id != "" and vis_chk["detected_armies"].has(tgt_ea_id)) else {}
+			var los_chk := check_attack_los(state["map"]["tiles"], abk_chk, army, target_key, tgt_ea)
+			if not bool(los_chk["ok"]):
+				return {"ok": false, "error": str(los_chk["reason"])}
+		if rng_max <= 1:
+			return {"ok": false, "error": "Must move to an ADJACENT hex before attacking [%s]!" % target_key}
+		return {"ok": false, "error": "Target [%s] is out of weapon range (max %d hexes)." % [target_key, rng_max]}
+
 	var enemy_idx := 1 - player_idx
 	var tile: Dictionary = state["map"]["tiles"][target_key]
 	var has_enemy_army: bool = _find_army_at(target_key, enemy_idx) != ""
 	var has_enemy_fac: bool = not tile.get("facility", {}).is_empty() and int(tile["facility"].get("owner", -1)) == enemy_idx
 	var has_enclave: bool = not tile.get("enclave", {}).is_empty()
+	var def_idx := -1 if (has_enclave and not has_enemy_army and not has_enemy_fac) else enemy_idx
 	var existing_bat_idx: int = _find_contested_battle_idx(target_key)
+	if existing_bat_idx >= 0 and int(state["contested_battles"][existing_bat_idx]["attacker_idx"]) == player_idx:
+		if not army["hero"].is_empty() and _battle_attacker_has_hero(state["contested_battles"][existing_bat_idx]):
+			return {"ok": false, "error": "Assault on [%s] already has a commanding Hero." % target_key}
+
+	var from_key := HexMath.key(Vector2i(int(army["x"]), int(army["y"])))
 	var lead_id := _army_lead_card_id(army)
 	var lead_name := _army_lead_name(army)
-
-	# 1. Moving into a Hostile Hex -> STAGE A CONTESTED BATTLE (Deferred until after both Action Phases!)
-	if has_enemy_army or has_enemy_fac or has_enclave:
-		var def_idx := -1 if has_enclave and not has_enemy_army and not has_enemy_fac else enemy_idx
-		# Prevent Hero conflict if joining an existing friendly assault on same hex
-		if existing_bat_idx >= 0 and int(state["contested_battles"][existing_bat_idx]["attacker_idx"]) == player_idx:
-			if not army["hero"].is_empty() and _battle_attacker_has_hero(state["contested_battles"][existing_bat_idx]):
-				return {"ok": false, "error": "Assault on [%s] already has a commanding Hero." % target_key}
-		p["ap"] = int(p["ap"]) - 1
-		army["moved_this_round"] = true
-		army["committed_to"] = target_key
-		_stage_contested_battle(player_idx, def_idx, army_id, from_key, target_key)
-		_emit_event("stage_assault", player_idx, from_key, target_key, lead_id, "%s commits [%s] to ASSAULT [%s]!" % [p["name"], lead_name, target_key])
-		_log("ASSAULT STAGED: %s commits [%s] from [%s] -> [%s] (resolves in Combat Phase)." % [p["name"], lead_name, from_key, target_key])
-		return {"ok": true}
-
-	# 2. Friendly merge / reinforcement / clean movement
-	var friendly_aid := _find_army_at(target_key, player_idx)
-	if friendly_aid != "" and friendly_aid != army_id:
-		var dest_chk: Dictionary = state["armies"][friendly_aid]
-		if not dest_chk["hero"].is_empty() and not army["hero"].is_empty():
-			return {"ok": false, "error": "Cannot merge two armies that both contain Heroes."}
-
 	p["ap"] = int(p["ap"]) - 1
 	army["moved_this_round"] = true
-
-	var tpos := HexMath.parse_key(target_key)
-	var is_reinforce: bool = existing_bat_idx >= 0 and int(state["contested_battles"][existing_bat_idx]["defender_idx"]) == player_idx
-	if friendly_aid != "" and friendly_aid != army_id:
-		var dest: Dictionary = state["armies"][friendly_aid]
-		dest["units"].append_array(army["units"])
-		if dest["hero"].is_empty() and not army["hero"].is_empty():
-			dest["hero"] = army["hero"]
-		if not bool(army["stealthed"]):
-			dest["stealthed"] = false
-		state["armies"].erase(army_id)
-		if is_reinforce:
-			_emit_event("reinforce", player_idx, from_key, target_key, lead_id, "%s REINFORCES contested hex [%s]!" % [p["name"], target_key])
-			_log("REINFORCEMENT: %s marches [%s] into contested [%s]!" % [p["name"], lead_name, target_key])
-		else:
-			_emit_event("move", player_idx, from_key, target_key, lead_id, "%s merges [%s] at [%s]" % [p["name"], lead_name, target_key])
-			_log("%s merges forces at %s." % [p["name"], target_key])
-	else:
-		army["x"] = tpos.x
-		army["y"] = tpos.y
-		if tile["is_grove"]:
-			tile["owner"] = player_idx
-			_emit_event("move", player_idx, from_key, target_key, lead_id, "%s secures GROVE at [%s]!" % [p["name"], target_key])
-			_log("%s secures Resin Grove at %s!" % [p["name"], target_key])
-		elif is_reinforce:
-			_emit_event("reinforce", player_idx, from_key, target_key, lead_id, "%s REINFORCES contested [%s]!" % [p["name"], target_key])
-			_log("REINFORCEMENT: %s rushes [%s] to defend [%s]!" % [p["name"], lead_name, target_key])
-		else:
-			_emit_event("move", player_idx, from_key, target_key, lead_id, "%s moves [%s] to [%s]" % [p["name"], lead_name, target_key])
-			_log("%s moves force to %s." % [p["name"], target_key])
-
-	_refresh_explored(player_idx)
+	army["committed_to"] = target_key
+	_stage_contested_battle(player_idx, def_idx, army_id, from_key, target_key)
+	_emit_event("stage_assault", player_idx, from_key, target_key, lead_id, "%s commits [%s] from [%s] → ASSAULT [%s]!" % [p["name"], lead_name, from_key, target_key])
+	_log("ASSAULT STAGED: %s commits [%s] from [%s] -> [%s] (resolves in Combat Phase)." % [p["name"], lead_name, from_key, target_key])
 	return {"ok": true}
+
+
+func _handle_unload_cargo(player_idx: int, action: Dictionary) -> Dictionary:
+	# Free 0-AP tactical disembark! Works even if the carrier already moved OR is attacking an adjacent hex!
+	var p: Dictionary = state["players"][player_idx]
+	var army_id := str(action.get("army_id", ""))
+	var cargo_idx := int(action.get("cargo_index", 0))
+	var target_key := str(action.get("target_key", ""))
+	if not state["armies"].has(army_id):
+		return {"ok": false, "error": "Carrier not found."}
+	var carrier: Dictionary = state["armies"][army_id]
+	if int(carrier["owner"]) != player_idx:
+		return {"ok": false, "error": "Not your carrier."}
+	var cargo: Array = carrier.get("cargo", [])
+	if cargo.is_empty() or cargo_idx < 0 or cargo_idx >= cargo.size():
+		return {"ok": false, "error": "No embarked troop in that cargo bay."}
+	var valid_hexes := get_valid_unload_hexes(player_idx, army_id)
+	if not valid_hexes.has(target_key):
+		return {"ok": false, "error": "Unload onto an open adjacent hex (must be free of units/enemies)."}
+
+	var ent: Dictionary = cargo[cargo_idx]
+	cargo.remove_at(cargo_idx)
+	carrier["cargo"] = cargo
+
+	var is_hero := str(ent.get("card_type", "")) == "hero"
+	var tpos := HexMath.parse_key(target_key)
+	var from_key := HexMath.key(Vector2i(int(carrier["x"]), int(carrier["y"])))
+	var new_aid := "army_%d" % _alloc_uid()
+	state["armies"][new_aid] = {
+		"id": new_aid,
+		"owner": player_idx,
+		"x": tpos.x,
+		"y": tpos.y,
+		"units": [] if is_hero else [ent],
+		"hero": ent if is_hero else {},
+		"cargo": [],
+		"stealthed": int(ent.get("stealth", 0)) > 0,
+		"moved_this_round": true,
+		"unloaded_this_round": true,
+		"committed_to": "",
+	}
+	var tile: Dictionary = state["map"]["tiles"][target_key]
+	if tile["is_grove"]:
+		tile["owner"] = player_idx
+	_refresh_explored(player_idx)
+	_emit_event("unload", player_idx, from_key, target_key, str(ent.get("id", "")), "%s unloads [%s] from [%s] → [%s] (ready to attack!)" % [p["name"], str(ent.get("name", "Troops")), _army_lead_name(carrier), target_key])
+	_log("DISEMBARK: %s unloads [%s] from [%s] onto [%s] (0 AP — ready to attack!)." % [p["name"], str(ent.get("name", "Troops")), _army_lead_name(carrier), target_key])
+	return {"ok": true, "unloaded_army_id": new_aid}
 
 
 func _stage_contested_battle(attacker_idx: int, defender_idx: int, army_id: String, from_key: String, target_key: String) -> void:
@@ -869,6 +1183,29 @@ func _battle_attacker_has_hero(bat: Dictionary) -> bool:
 	return false
 
 
+static func can_army_enter_stealth(st: Dictionary, player_idx: int, army: Dictionary) -> bool:
+	if bool(army.get("stealthed", false)):
+		return false
+	if str(army.get("committed_to", "")) != "" or bool(army.get("cloaked_this_round", false)):
+		return false
+	if int(st["players"][player_idx].get("ap", 0)) < 1:
+		return false
+	if army.get("units", []).is_empty() and army.get("hero", {}).is_empty():
+		return false
+	for u in army.get("units", []):
+		if int(u.get("stealth", 0)) <= 0:
+			return false
+	if not army.get("hero", {}).is_empty() and int(army["hero"].get("stealth", 0)) <= 0:
+		return false
+	var apos := Vector2i(int(army["x"]), int(army["y"]))
+	var enemy_idx := 1 - player_idx
+	for ea in st.get("armies", {}).values():
+		if int(ea.get("owner", -1)) == enemy_idx:
+			if HexMath.distance(apos, Vector2i(int(ea["x"]), int(ea["y"]))) <= 1:
+				return false
+	return true
+
+
 func _handle_toggle_stealth(player_idx: int, action: Dictionary) -> Dictionary:
 	var army_id := str(action.get("army_id", ""))
 	if not state["armies"].has(army_id):
@@ -879,12 +1216,23 @@ func _handle_toggle_stealth(player_idx: int, action: Dictionary) -> Dictionary:
 	if bool(army["stealthed"]):
 		army["stealthed"] = false
 		return {"ok": true}
+	if str(army.get("committed_to", "")) != "":
+		return {"ok": false, "error": "Cannot enter Stealth after committing an attack!"}
+	if int(state["players"][player_idx]["ap"]) < 1:
+		return {"ok": false, "error": "Need 1 AP to slip into Stealth."}
 	for u in army["units"]:
 		if int(u.get("stealth", 0)) <= 0:
 			return {"ok": false, "error": "%s cannot enter Stealth (Stealth 0)." % u["name"]}
 	if not army["hero"].is_empty() and int(army["hero"].get("stealth", 0)) <= 0:
 		return {"ok": false, "error": "Hero %s cannot enter Stealth." % army["hero"]["name"]}
+	var apos := Vector2i(int(army["x"]), int(army["y"]))
+	var enemy_idx := 1 - player_idx
+	for ea in state["armies"].values():
+		if int(ea["owner"]) == enemy_idx and HexMath.distance(apos, Vector2i(int(ea["x"]), int(ea["y"]))) <= 1:
+			return {"ok": false, "error": "Cannot enter Stealth while adjacent to an enemy unit — disengage first!"}
+	state["players"][player_idx]["ap"] = int(state["players"][player_idx]["ap"]) - 1
 	army["stealthed"] = true
+	army["cloaked_this_round"] = true
 	return {"ok": true}
 
 
@@ -915,19 +1263,31 @@ func _handle_covert_op(player_idx: int, action: Dictionary) -> Dictionary:
 
 	var enemy_idx := 1 - player_idx
 	var tile: Dictionary = state["map"]["tiles"][target_key]
+	var vis_cov := FogOfWar.compute_visibility(state, player_idx)
+	var vis_tiles_cov: Dictionary = vis_cov["visible"]
+	var det_cov: Dictionary = vis_cov["detected_armies"]
 
 	if op == "spy":
 		if tile.get("facility", {}).is_empty() or int(tile["facility"].get("owner", -1)) != enemy_idx:
 			return {"ok": false, "error": "Spy op requires an enemy HQ or Facility."}
+		var f_s: Dictionary = tile["facility"]
+		var is_vis_s: bool = vis_tiles_cov.has(target_key) and (int(f_s.get("stealth", 0)) <= 0 or int(vis_tiles_cov[target_key]) >= int(f_s.get("stealth", 0)))
+		var is_exp_hq_s: bool = str(f_s.get("card_type", "")) == "hq" and p["explored"].has(target_key)
+		if not is_vis_s and not is_exp_hq_s:
+			return {"ok": false, "error": "Target facility at [%s] is hidden by Fog of War or Terrain." % target_key}
 	elif op == "sabotage":
 		if tile.get("facility", {}).is_empty() or int(tile["facility"].get("owner", -1)) != enemy_idx:
 			return {"ok": false, "error": "Sabotage requires an enemy Facility."}
 		if str(tile["facility"].get("card_type", "")) == "hq":
 			return {"ok": false, "error": "Cannot sabotage a fortified HQ directly."}
+		var f_sb: Dictionary = tile["facility"]
+		var is_vis_sb: bool = vis_tiles_cov.has(target_key) and (int(f_sb.get("stealth", 0)) <= 0 or int(vis_tiles_cov[target_key]) >= int(f_sb.get("stealth", 0)))
+		if not is_vis_sb:
+			return {"ok": false, "error": "Target facility at [%s] is hidden by Fog of War or Terrain." % target_key}
 	elif op == "assassinate":
 		var eaid_chk := _find_army_at(target_key, enemy_idx)
-		if eaid_chk == "" or state["armies"][eaid_chk].get("hero", {}).is_empty():
-			return {"ok": false, "error": "Assassinate requires an enemy army led by a Hero."}
+		if eaid_chk == "" or not det_cov.has(eaid_chk) or state["armies"][eaid_chk].get("hero", {}).is_empty():
+			return {"ok": false, "error": "Assassinate requires a spotted enemy army led by a Hero."}
 	else:
 		return {"ok": false, "error": "Unknown covert op: " + op}
 
@@ -989,7 +1349,10 @@ func _handle_covert_op(player_idx: int, action: Dictionary) -> Dictionary:
 				state["armies"][eaid]["hero"] = {}
 				p["stats"]["heroes_assassinated"] = int(p["stats"]["heroes_assassinated"]) + 1
 				if state["armies"][eaid]["units"].is_empty():
+					CombatResolver._bail_out_destroyed_cargo(state, state["armies"][eaid], {"phase_log": []})
 					state["armies"].erase(eaid)
+				else:
+					CombatResolver._bail_out_excess_cargo(state, state["armies"][eaid], {"phase_log": []})
 			else:
 				_log("ASSASSINATION WOUND (%d vs %d): Enemy Hero [%s] takes %d DMG (%d HP left)." % [int(off_roll["hits"]), int(def_roll["hits"]), hero["name"], dmg, int(hero["hp"])])
 		else:
@@ -1042,8 +1405,10 @@ func _handle_bribe_enclave(player_idx: int, action: Dictionary) -> Dictionary:
 		"y": tpos.y,
 		"units": [unit_tpl],
 		"hero": {},
+		"cargo": [],
 		"stealthed": int(unit_tpl.get("stealth", 0)) > 0,
 		"moved_this_round": false,
+		"unloaded_this_round": false,
 		"committed_to": "",
 	}
 	_refresh_explored(player_idx)
@@ -1082,12 +1447,69 @@ func _handle_defoliate_hex(player_idx: int, action: Dictionary) -> Dictionary:
 	return {"ok": true}
 
 
+func _handle_smoke_hex(player_idx: int, action: Dictionary) -> Dictionary:
+	var p: Dictionary = state["players"][player_idx]
+	var target_key := str(action.get("target_key", ""))
+	if not state["map"]["tiles"].has(target_key):
+		return {"ok": false, "error": "Invalid smoke target hex."}
+	var tile: Dictionary = state["map"]["tiles"][target_key]
+	if is_tile_smoked(tile):
+		return {"ok": false, "error": "Hex [%s] is already covered by a Smoke Screen." % target_key}
+
+	# Mode A: Dual-use Smoke Cover card played during Action Phase (0 AP + card cost, matching Supply Drops)
+	if action.has("card_index") and int(action.get("card_index", -1)) >= 0:
+		var cidx := int(action.get("card_index", -1))
+		if cidx < 0 or cidx >= p["hand"].size():
+			return {"ok": false, "error": "Invalid card index."}
+		var card: Dictionary = p["hand"][cidx]
+		if not is_smoke_cover_card(card):
+			return {"ok": false, "error": "[%s] cannot deploy an on-map Smoke Screen." % str(card.get("name", "Card"))}
+		var cost: Dictionary = card.get("cost", {})
+		if not _can_afford(p["resources"], cost):
+			return {"ok": false, "error": "Insufficient resources for %s." % str(card["name"])}
+		var vis_s: Dictionary = FogOfWar.compute_visibility(state, player_idx)["visible"]
+		if not vis_s.has(target_key) and not p["explored"].has(target_key):
+			return {"ok": false, "error": "Target hex must be explored or visible to drop Smoke Cover."}
+		_spend_resources(p, cost)
+		p["hand"].remove_at(cidx)
+		p["discard"].append(card)
+		tile["smoke"] = {"owner": player_idx, "opp_acted": false}
+		_emit_event("smoke", player_idx, str(p["hq_key"]), target_key, str(card.get("id", "")), "%s DROPS SMOKE SCREEN on [%s]!" % [p["name"], target_key])
+		_log("SMOKE COVER [%s]: %s blankets [%s] in Smoke (0 AP · blocks Range 2+ fire for 1 turn)." % [card["name"], p["name"], target_key])
+		return {"ok": true}
+
+	# Mode B: Artillery / Mortar Smoke Shell (1 AP · 0 Juice, mutually exclusive with firing HE this round)
+	var army_id := str(action.get("army_id", ""))
+	if int(p["ap"]) < 1:
+		return {"ok": false, "error": "Need 1 AP to fire a Smoke Shell."}
+	if not state["armies"].has(army_id) or int(state["armies"][army_id]["owner"]) != player_idx:
+		return {"ok": false, "error": "Invalid artillery unit."}
+	var army: Dictionary = state["armies"][army_id]
+	if not army_can_smoke(army):
+		return {"ok": false, "error": "Only Mortar & Artillery batteries (Range 4+) can fire Smoke Shells."}
+	if str(army.get("committed_to", "")) != "" or bool(army.get("smoked_this_round", false)):
+		return {"ok": false, "error": "Battery has already fired or laid Smoke this round."}
+	var apos := Vector2i(int(army["x"]), int(army["y"]))
+	var tpos := HexMath.parse_key(target_key)
+	var dist := HexMath.distance(apos, tpos)
+	var rng_max := get_army_attack_range(army)
+	if dist <= 0 or dist > rng_max:
+		return {"ok": false, "error": "Smoke target must be within artillery range (1-%d hexes)." % rng_max}
+
+	p["ap"] = int(p["ap"]) - 1
+	army["smoked_this_round"] = true
+	tile["smoke"] = {"owner": player_idx, "opp_acted": false}
+	_emit_event("smoke", player_idx, HexMath.key(apos), target_key, _army_lead_card_id(army), "%s FIRES SMOKE SHELL → [%s]!" % [p["name"], target_key])
+	_log("SMOKE SHELL: %s's [%s] blankets [%s] in Smoke (1 AP · blocks Range 2+ fire for 1 turn)." % [p["name"], _army_lead_name(army), target_key])
+	return {"ok": true}
+
+
 func _handle_develop_tactic(player_idx: int) -> Dictionary:
 	var p: Dictionary = state["players"][player_idx]
 	if int(p["ap"]) < 1 or int(p["resources"]["resin"]) < 1:
 		return {"ok": false, "error": "Need 1 AP and 1 Resin to develop a Tactic/Event."}
-	if not _player_has_facility_kind(player_idx, "college") and not _player_has_ability(player_idx, "tactician"):
-		return {"ok": false, "error": "Requires a War College facility or Tactician Hero."}
+	if not _player_has_facility_kind(player_idx, "college") and not _player_has_ability(player_idx, "tactician") and not _player_has_ability(player_idx, "tactic_supply"):
+		return {"ok": false, "error": "Requires a War College, Bastion HQ, or Tactician Hero."}
 	if p["hand"].size() >= _effective_hand_limit(player_idx):
 		return {"ok": false, "error": "Hand is full."}
 
@@ -1146,19 +1568,32 @@ func _prune_invalid_battles() -> void:
 		var tile: Dictionary = state["map"]["tiles"][tk]
 		var att_idx := int(bat["attacker_idx"])
 		var enemy_idx := 1 - att_idx
-		var has_def: bool = (_find_army_at(tk, enemy_idx) != "") or (not tile.get("facility", {}).is_empty() and int(tile["facility"].get("owner", -1)) == enemy_idx) or (not tile.get("enclave", {}).is_empty())
+		var has_enemy_def: bool = (_find_army_at(tk, enemy_idx) != "") or (not tile.get("facility", {}).is_empty() and int(tile["facility"].get("owner", -1)) == enemy_idx)
+		var has_enc_def: bool = not tile.get("enclave", {}).is_empty()
+		if has_enemy_def:
+			# Refresh defender_idx in case an enclave on this hex was bribed by enemy_idx before Combat Phase!
+			bat["defender_idx"] = enemy_idx
+		elif has_enc_def:
+			bat["defender_idx"] = -1
+		var has_def: bool = has_enemy_def or has_enc_def
 		if not has_def:
-			# Defender fled or died before combat -> attacker captures uncontested hex cleanly!
-			var lead_aid := str(valid_aids[0])
+			# Defender fled, died, or was bribed by attacker before combat -> advance lead adjacent melee attacker if tile is open!
 			var tpos := HexMath.parse_key(tk)
-			state["armies"][lead_aid]["x"] = tpos.x
-			state["armies"][lead_aid]["y"] = tpos.y
-			state["armies"][lead_aid]["committed_to"] = ""
-			for i in range(1, valid_aids.size()):
-				state["armies"][str(valid_aids[i])]["committed_to"] = ""
-			if bool(tile["is_grove"]):
+			var advanced := false
+			if _find_army_at(tk, att_idx) == "" and _find_army_at(tk, enemy_idx) == "":
+				for raw_a in valid_aids:
+					var aid_c := str(raw_a)
+					var ar_c: Dictionary = state["armies"][aid_c]
+					if HexMath.distance(Vector2i(int(ar_c["x"]), int(ar_c["y"])), tpos) == 1:
+						ar_c["x"] = tpos.x
+						ar_c["y"] = tpos.y
+						advanced = true
+						break
+			for raw_a2 in valid_aids:
+				state["armies"][str(raw_a2)]["committed_to"] = ""
+			if advanced and bool(tile["is_grove"]):
 				tile["owner"] = att_idx
-			_log("UNCONTESTED CAPTURE: %s walks into abandoned [%s]!" % [state["players"][att_idx]["name"], tk])
+			_log("UNCONTESTED SECTOR: %s claims abandoned [%s]!" % [state["players"][att_idx]["name"], tk])
 			continue
 		kept.append(bat)
 	state["contested_battles"] = kept
@@ -1198,6 +1633,13 @@ func _open_priority_window_or_advance() -> void:
 	var combat: Dictionary = state["combat"]
 	var def_can: bool = not bool(combat["is_neutral"]) and CombatResolver.side_can_respond(state, combat, "defender")
 	var att_can: bool = CombatResolver.side_can_respond(state, combat, "attacker")
+
+	# In Tutorial mode, always pause in Pre-Combat for the human player so they can inspect enemy cards & roll dice!
+	if bool(state.get("tutorial_mode", false)) and str(combat.get("stage", "")) == "pre_combat":
+		if int(combat.get("attacker_idx", -1)) == 0 and not bool(combat.get("attacker_passed", false)):
+			att_can = true
+		elif int(combat.get("defender_idx", -1)) == 0 and not bool(combat.get("defender_passed", false)):
+			def_can = true
 
 	if def_can:
 		combat["awaiting_priority"] = "defender"
@@ -1270,9 +1712,11 @@ func _handle_combat_response(player_idx: int, action: Dictionary) -> Dictionary:
 
 func _resolve_stack_or_advance_stage() -> void:
 	var combat: Dictionary = state["combat"]
-	# Pop & resolve top-most item on LIFO Stack; re-open priority if stack still has items AND someone can respond!
+	# Pop & resolve top-most item on LIFO Stack; auto-fizzle countered items, re-open priority if live items remain!
 	while not combat.get("stack", []).is_empty():
 		CombatResolver.resolve_top_of_stack(state, combat, rng)
+		while not combat.get("stack", []).is_empty() and bool(combat["stack"][combat["stack"].size() - 1].get("countered", false)):
+			CombatResolver.resolve_top_of_stack(state, combat, rng)
 		combat["defender_passed"] = false
 		combat["attacker_passed"] = false
 		if not combat["stack"].is_empty():
@@ -1329,6 +1773,11 @@ func _handle_continue_combat() -> Dictionary:
 func _handle_end_action_phase(player_idx: int) -> Dictionary:
 	var p: Dictionary = state["players"][player_idx]
 	p["ap"] = 0
+	# Mark enemy-deployed Smoke Screens as having lasted through this player's Action Phase (clears at upkeep)
+	for k in state["map"]["tiles"].keys():
+		var sm: Dictionary = state["map"]["tiles"][k].get("smoke", {})
+		if not sm.is_empty() and int(sm.get("owner", -1)) != player_idx:
+			sm["opp_acted"] = true
 	_log("%s ends Action Phase." % p["name"])
 
 	if int(state["turn_order_pos"]) == 0:
@@ -1345,83 +1794,66 @@ func _handle_end_action_phase(player_idx: int) -> Dictionary:
 
 
 func _advance_round() -> void:
-	for i in range(2):
-		var p: Dictionary = state["players"][i]
-		if bool(p["hq_alive"]):
-			var hq_f: Dictionary = state["map"]["tiles"].get(str(p["hq_key"]), {}).get("facility", {})
-			var hq_abs: Array = hq_f.get("abilities", [])
-			if _player_has_ability(i, "auto_foundry"):
-				p["resources"]["manpower"] = int(p["resources"]["manpower"]) + 1
-				p["resources"]["alloy"] = int(p["resources"]["alloy"]) + 3
-				p["resources"]["juice"] = int(p["resources"]["juice"]) + 2
-				p["resources"]["resin"] = int(p["resources"]["resin"]) + 1
-			elif _player_has_ability(i, "spore_harvest"):
-				p["resources"]["manpower"] = int(p["resources"]["manpower"]) + 2
-				p["resources"]["alloy"] = int(p["resources"]["alloy"]) + 1
-				p["resources"]["juice"] = int(p["resources"]["juice"]) + 2
-				p["resources"]["resin"] = int(p["resources"]["resin"]) + 2
-			elif hq_abs.has("airlift"):
-				p["resources"]["manpower"] = int(p["resources"]["manpower"]) + 2
-				p["resources"]["alloy"] = int(p["resources"]["alloy"]) + 2
-				p["resources"]["juice"] = int(p["resources"]["juice"]) + 3
-				p["resources"]["resin"] = int(p["resources"]["resin"]) + 1
-			else:
-				p["resources"]["manpower"] = int(p["resources"]["manpower"]) + 2
-				p["resources"]["alloy"] = int(p["resources"]["alloy"]) + 2
-				p["resources"]["juice"] = int(p["resources"]["juice"]) + 2
-				p["resources"]["resin"] = int(p["resources"]["resin"]) + 1
-
-	var is_amber_surge: bool = str(state.get("weather", "")) == "amber_surge"
 	var sup0 := compute_supplied_hexes(0)
 	var sup1 := compute_supplied_hexes(1)
+	var inc_before := [
+		compute_player_income_breakdown(state, 0, sup0, sup1),
+		compute_player_income_breakdown(state, 1, sup0, sup1),
+	]
+
+	for i in range(2):
+		var p: Dictionary = state["players"][i]
+		var inc: Dictionary = inc_before[i]
+		var tot: Dictionary = inc["total"]
+		for rk in ["manpower", "alloy", "juice", "resin"]:
+			p["resources"][rk] = int(p["resources"].get(rk, 0)) + int(tot.get(rk, 0))
+		var act_c: int = int(inc.get("active_collectors", 0))
+		var src_txt := "HQ" if bool(p["hq_alive"]) else "No HQ"
+		if act_c > 0:
+			src_txt += " + %d Collector%s" % [act_c, "s" if act_c != 1 else ""]
+		_log("UPKEEP INCOME: %s receives +%d MP, +%d AL, +%d JU, +%d RS (%s)." % [
+			p["name"],
+			int(tot.get("manpower", 0)), int(tot.get("alloy", 0)),
+			int(tot.get("juice", 0)), int(tot.get("resin", 0)),
+			src_txt
+		])
+
 	var grove_scores := [0, 0]
 	for k in state["map"]["tiles"].keys():
 		var tile: Dictionary = state["map"]["tiles"][k]
+		var sm_up: Dictionary = tile.get("smoke", {})
+		if not sm_up.is_empty() and bool(sm_up.get("opp_acted", false)):
+			tile["smoke"] = {}
 		var fac: Dictionary = tile.get("facility", {})
 		if not fac.is_empty():
 			fac["fired_this_round"] = false
-			var fowner := int(fac.get("owner", -1))
 			if int(fac.get("disabled_rounds", 0)) > 0:
 				fac["disabled_rounds"] = int(fac["disabled_rounds"]) - 1
-			elif fowner >= 0 and str(fac.get("facility_kind", "")) == "collector" and not tile.get("resource", {}).is_empty():
-				var rt := str(tile["resource"]["type"])
-				var yd := int(tile["resource"]["yield"]) + (1 if is_amber_surge else 0)
-				if fac.get("abilities", []).has("harvest_bonus"):
-					yd += 1
-				state["players"][fowner]["resources"][rt] = int(state["players"][fowner]["resources"][rt]) + yd
-				if str(tile["terrain"]) == "spore":
-					state["players"][fowner]["resources"]["resin"] = int(state["players"][fowner]["resources"]["resin"]) + 1
-			elif fowner >= 0 and str(fac.get("facility_kind", "")) == "wormhole":
-				state["players"][fowner]["resources"]["resin"] = int(state["players"][fowner]["resources"]["resin"]) + 1
 
 		if bool(tile["is_grove"]):
-			var a0 := _find_army_at(k, 0) != ""
-			var a1 := _find_army_at(k, 1) != ""
-			var fac_own: int = int(fac.get("owner", -1)) if not fac.is_empty() else -1
-			if a0 and not a1:
-				tile["owner"] = 0
-			elif a1 and not a0:
-				tile["owner"] = 1
-			elif not a0 and not a1 and fac_own >= 0:
-				tile["owner"] = fac_own
-			var own := int(tile["owner"])
-			# Active Grove Extraction: must hold Grove with a friendly army OR facility (Collector/Outpost/Firebase)
-			if own == 0 and (a0 or (fac_own == 0 and sup0.has(k))):
+			var scoring_own := compute_grove_scoring_owner(state, k, sup0, sup1)
+			tile["owner"] = scoring_own
+			if scoring_own == 0:
 				grove_scores[0] += 1
-			elif own == 1 and (a1 or (fac_own == 1 and sup1.has(k))):
+			elif scoring_own == 1:
 				grove_scores[1] += 1
 
-	for i in range(2):
-		if grove_scores[i] > 0:
-			state["players"][i]["vp"] = int(state["players"][i]["vp"]) + grove_scores[i]
-			_log("EXTRACTION: %s harvests +%d VP from %d Resin Grove(s) (Total: %d/%d VP)." % [
-				state["players"][i]["name"], grove_scores[i], grove_scores[i],
-				int(state["players"][i]["vp"]), int(state["map"]["vp_target"])
-			])
+	var vp_gains := [maxi(0, grove_scores[0] - grove_scores[1]), maxi(0, grove_scores[1] - grove_scores[0])]
+	if vp_gains[0] > 0 or vp_gains[1] > 0:
+		for i in range(2):
+			if vp_gains[i] > 0:
+				state["players"][i]["vp"] = int(state["players"][i]["vp"]) + vp_gains[i]
+				_log("EXTRACTION MAJORITY: %s holds %d-%d Groves -> +%d VP (Total: %d/%d VP)." % [
+					state["players"][i]["name"], grove_scores[i], grove_scores[1 - i], vp_gains[i],
+					int(state["players"][i]["vp"]), int(state["map"]["vp_target"])
+				])
+	elif grove_scores[0] > 0 and grove_scores[0] == grove_scores[1]:
+		_log("EXTRACTION DEADLOCK: Groves tied %d-%d -> 0 VP scored (contest Center or break a flank!)." % [grove_scores[0], grove_scores[1]])
 
 	for i in range(2):
 		state["players"][i]["market_used_this_round"] = false
 		state["players"][i]["free_covert_used"] = false
+		state["players"][i]["ap_draws_this_round"] = 0
 		var has_spore_nexus: bool = _player_has_ability(i, "spore_nexus")
 		var sup := compute_supplied_hexes(i)
 		for army in state["armies"].values():
@@ -1531,18 +1963,22 @@ func _finish_game(winner_idx: int, reason: String) -> void:
 # ------------------------------------------------------------------------------
 
 func compute_supplied_hexes(player_idx: int) -> Dictionary:
-	var width := int(state["map"]["width"])
-	var height := int(state["map"]["height"])
+	return compute_supplied_hexes_for_state(state, player_idx)
+
+
+static func compute_supplied_hexes_for_state(st: Dictionary, player_idx: int) -> Dictionary:
+	var width := int(st["map"]["width"])
+	var height := int(st["map"]["height"])
 	var supplied: Dictionary = {}
 
-	for k in state["map"]["tiles"].keys():
-		var fac: Dictionary = state["map"]["tiles"][k].get("facility", {})
+	for k in st["map"]["tiles"].keys():
+		var fac: Dictionary = st["map"]["tiles"][k].get("facility", {})
 		if not fac.is_empty() and int(fac.get("owner", -1)) == player_idx and int(fac.get("disabled_rounds", 0)) <= 0:
 			var sr := int(fac.get("supply_range", 2))
 			for p in HexMath.hexes_in_radius(HexMath.parse_key(k), sr, width, height):
 				supplied[HexMath.key(p)] = true
 
-	for army in state["armies"].values():
+	for army in st["armies"].values():
 		if int(army["owner"]) != player_idx:
 			continue
 		var best_sr := 0
@@ -1562,86 +1998,573 @@ func compute_supplied_hexes(player_idx: int) -> Dictionary:
 	return supplied
 
 
+static func _state_has_army_at(st: Dictionary, tile_key: String, player_idx: int) -> bool:
+	for a in st.get("armies", {}).values():
+		if int(a.get("owner", -1)) == player_idx and HexMath.key(Vector2i(int(a["x"]), int(a["y"]))) == tile_key:
+			return true
+	return false
+
+
+static func _state_player_has_ability(st: Dictionary, pidx: int, ab: String) -> bool:
+	for a in st.get("armies", {}).values():
+		if int(a.get("owner", -1)) == pidx and _army_has_ability_static(a, ab):
+			return true
+	for t in st.get("map", {}).get("tiles", {}).values():
+		var fac: Dictionary = t.get("facility", {})
+		if not fac.is_empty() and int(fac.get("owner", -1)) == pidx and int(fac.get("disabled_rounds", 0)) <= 0:
+			if fac.get("abilities", []).has(ab):
+				return true
+	return false
+
+
+static func compute_grove_scoring_owner(st: Dictionary, tile_key: String, sup0: Dictionary, sup1: Dictionary) -> int:
+	# Returns 0 or 1 ONLY if that player is actively holding the Grove right now (army present without enemy, OR supplied facility with no armies), else -1!
+	var tile: Dictionary = st["map"]["tiles"].get(tile_key, {})
+	if not bool(tile.get("is_grove", false)):
+		return -1
+	var a0 := _state_has_army_at(st, tile_key, 0)
+	var a1 := _state_has_army_at(st, tile_key, 1)
+	if a0 and a1:
+		return -1
+	if a0:
+		return 0
+	if a1:
+		return 1
+	var fac: Dictionary = tile.get("facility", {})
+	if not fac.is_empty():
+		var fown := int(fac.get("owner", -1))
+		if fown == 0 and sup0.has(tile_key):
+			return 0
+		if fown == 1 and sup1.has(tile_key):
+			return 1
+	return -1
+
+
+static func is_grove_contested(st: Dictionary, tile_key: String) -> bool:
+	if _state_has_army_at(st, tile_key, 0) and _state_has_army_at(st, tile_key, 1):
+		return true
+	for bat in st.get("contested_battles", []):
+		if str(bat.get("target_key", "")) == tile_key:
+			return true
+	return false
+
+
+static func compute_player_income_breakdown(st: Dictionary, pidx: int, sup0: Dictionary = {}, sup1: Dictionary = {}) -> Dictionary:
+	var hq_inc := {"manpower": 0, "alloy": 0, "juice": 0, "resin": 0}
+	var col_inc := {"manpower": 0, "alloy": 0, "juice": 0, "resin": 0}
+	var p: Dictionary = st["players"][pidx]
+	if bool(p.get("hq_alive", false)):
+		var hq_f: Dictionary = st["map"]["tiles"].get(str(p.get("hq_key", "")), {}).get("facility", {})
+		var hq_abs: Array = hq_f.get("abilities", [])
+		if bool(st.get("tutorial_mode", false)):
+			if _state_player_has_ability(st, pidx, "auto_foundry"):
+				hq_inc = {"manpower": 1, "alloy": 3, "juice": 2, "resin": 1}
+			elif _state_player_has_ability(st, pidx, "spore_harvest"):
+				hq_inc = {"manpower": 2, "alloy": 1, "juice": 2, "resin": 2}
+			elif hq_abs.has("command_aura"):
+				hq_inc = {"manpower": 2, "alloy": 2, "juice": 1, "resin": 2}
+			elif hq_abs.has("airlift"):
+				hq_inc = {"manpower": 2, "alloy": 2, "juice": 2, "resin": 1}
+			else:
+				hq_inc = {"manpower": 2, "alloy": 2, "juice": 2, "resin": 1}
+		else:
+			if _state_player_has_ability(st, pidx, "auto_foundry"):
+				hq_inc = {"manpower": 1, "alloy": 2, "juice": 1, "resin": 1}
+			elif _state_player_has_ability(st, pidx, "spore_harvest"):
+				hq_inc = {"manpower": 1, "alloy": 1, "juice": 1, "resin": 2}
+			elif hq_abs.has("command_aura"):
+				hq_inc = {"manpower": 1, "alloy": 1, "juice": 1, "resin": 2}
+			else:
+				hq_inc = {"manpower": 1, "alloy": 1, "juice": 2, "resin": 1}
+
+	var is_amber_surge: bool = str(st.get("weather", "")) == "amber_surge"
+	var active_collectors := 0
+	var disabled_collectors := 0
+	var s0: Dictionary = sup0 if not sup0.is_empty() else compute_supplied_hexes_for_state(st, 0)
+	var s1: Dictionary = sup1 if not sup1.is_empty() else compute_supplied_hexes_for_state(st, 1)
+	var my_groves := 0
+	var opp_groves := 0
+	for k in st["map"]["tiles"].keys():
+		var tile: Dictionary = st["map"]["tiles"][k]
+		var fac: Dictionary = tile.get("facility", {})
+		if not fac.is_empty() and int(fac.get("owner", -1)) == pidx:
+			var fkind := str(fac.get("facility_kind", ""))
+			if int(fac.get("disabled_rounds", 0)) > 0:
+				if fkind == "collector":
+					disabled_collectors += 1
+			elif fkind == "collector" and not tile.get("resource", {}).is_empty():
+				active_collectors += 1
+				var rt := str(tile["resource"]["type"])
+				var yd := int(tile["resource"]["yield"]) + (1 if is_amber_surge else 0)
+				if fac.get("abilities", []).has("harvest_bonus"):
+					yd += 1
+				elif str(tile.get("terrain", "")) == "spore":
+					col_inc["resin"] = int(col_inc["resin"]) + 1
+				col_inc[rt] = int(col_inc.get(rt, 0)) + yd
+			elif fkind == "wormhole":
+				col_inc["resin"] = int(col_inc["resin"]) + 1
+		if bool(tile.get("is_grove", false)):
+			var g_own := compute_grove_scoring_owner(st, k, s0, s1)
+			if g_own == pidx:
+				my_groves += 1
+			elif g_own == (1 - pidx):
+				opp_groves += 1
+
+	var total := {}
+	for rk in ["manpower", "alloy", "juice", "resin"]:
+		total[rk] = int(hq_inc[rk]) + int(col_inc[rk])
+	return {
+		"hq": hq_inc,
+		"collectors": col_inc,
+		"total": total,
+		"active_collectors": active_collectors,
+		"disabled_collectors": disabled_collectors,
+		"groves_held": my_groves,
+		"opp_groves_held": opp_groves,
+		"vp_per_round": maxi(0, my_groves - opp_groves),
+	}
+
+
+static func get_transport_capacity(army: Dictionary) -> int:
+	var cap := 0
+	for u in army.get("units", []):
+		var tc := int(u.get("transport_capacity", 0))
+		if tc <= 0 and u.get("abilities", []).has("mobile_spawn"):
+			tc = 1
+		cap += tc
+	var h: Dictionary = army.get("hero", {})
+	if not h.is_empty():
+		var htc := int(h.get("transport_capacity", 0))
+		if htc <= 0 and h.get("abilities", []).has("mobile_spawn"):
+			htc = 1
+		cap += htc
+	return cap
+
+
+static func get_cargo_free_slots(army: Dictionary) -> int:
+	return maxi(0, get_transport_capacity(army) - army.get("cargo", []).size())
+
+
+static func is_troop_card(card: Dictionary) -> bool:
+	var ct := str(card.get("card_type", ""))
+	if ct == "hero":
+		return true
+	return ct == "unit" and str(card.get("subtype", "")) in ["infantry", "recon"]
+
+
+static func can_army_embark_into(mover: Dictionary, carrier: Dictionary) -> bool:
+	var free_slots := get_cargo_free_slots(carrier)
+	if free_slots <= 0:
+		return false
+	if not mover.get("cargo", []).is_empty():
+		return false
+	var needed := 0
+	for u in mover.get("units", []):
+		if not is_troop_card(u):
+			return false
+		needed += 1
+	if not mover.get("hero", {}).is_empty():
+		needed += 1
+	return needed >= 1 and needed <= free_slots
+
+
+static func is_flying_entity(ent: Dictionary) -> bool:
+	return str(ent.get("subtype", "")) == "air" or ent.get("abilities", []).has("airlift")
+
+
+static func is_flying_army(army: Dictionary) -> bool:
+	var units: Array = army.get("units", [])
+	if not units.is_empty():
+		return is_flying_entity(units[0])
+	var hero: Dictionary = army.get("hero", {})
+	if not hero.is_empty():
+		return is_flying_entity(hero)
+	return false
+
+
+static func _army_has_ability_static(army: Dictionary, ab: String) -> bool:
+	for u in army.get("units", []):
+		if u.get("abilities", []).has(ab):
+			return true
+	var h: Dictionary = army.get("hero", {})
+	return (not h.is_empty()) and h.get("abilities", []).has(ab)
+
+
+static func hex_blocks_air_overflight(tile: Dictionary, enemy_army: Dictionary) -> bool:
+	# Choppers & flying vehicles fly right over ground enemies, EXCEPT enemy Flying or Anti-Air hexes!
+	if not enemy_army.is_empty():
+		if is_flying_army(enemy_army) or _army_has_ability_static(enemy_army, "anti_air"):
+			return true
+	var fac: Dictionary = tile.get("facility", {})
+	if not fac.is_empty() and fac.get("abilities", []).has("anti_air"):
+		return true
+	var enc: Dictionary = tile.get("enclave", {})
+	if not enc.is_empty():
+		var eu: Dictionary = enc.get("unit", {})
+		if is_flying_entity(eu) or eu.get("abilities", []).has("anti_air"):
+			return true
+	return false
+
+
+static func is_tile_smoked(tile: Dictionary) -> bool:
+	return not tile.get("smoke", {}).is_empty()
+
+
+static func is_smoke_cover_card(card: Dictionary) -> bool:
+	return str(card.get("effect", {}).get("type", "")) == "withdraw_army"
+
+
+static func is_indirect_artillery_unit(ent: Dictionary) -> bool:
+	return str(ent.get("subtype", "")) == "artillery" and int(ent.get("range", 1)) >= 4
+
+
+static func army_can_smoke(army: Dictionary) -> bool:
+	for u in army.get("units", []):
+		if is_indirect_artillery_unit(u):
+			return true
+	return false
+
+
+static func get_army_direct_range(army: Dictionary) -> int:
+	var best := 0
+	for u in army.get("units", []):
+		if not is_indirect_artillery_unit(u):
+			best = maxi(best, int(u.get("range", 1)))
+	var h: Dictionary = army.get("hero", {})
+	if not h.is_empty() and not is_indirect_artillery_unit(h):
+		best = maxi(best, int(h.get("range", 1)))
+	return best
+
+
+static func get_army_indirect_range(army: Dictionary) -> int:
+	var best := 0
+	for u in army.get("units", []):
+		if is_indirect_artillery_unit(u):
+			best = maxi(best, int(u.get("range", 1)))
+	return best
+
+
+static func get_army_attack_range(army: Dictionary) -> int:
+	return maxi(1, maxi(get_army_direct_range(army), get_army_indirect_range(army)))
+
+
+static func defender_is_outranged(target_army: Dictionary, target_fac: Dictionary, target_enc: Dictionary, att_dist: int, att_is_flying: bool) -> bool:
+	var def_dir := 0
+	var def_ind := 0
+	if not target_army.is_empty():
+		def_dir = maxi(def_dir, get_army_direct_range(target_army))
+		def_ind = maxi(def_ind, get_army_indirect_range(target_army))
+	if not target_fac.is_empty():
+		def_dir = maxi(def_dir, int(target_fac.get("range", 1)))
+	if not target_enc.is_empty():
+		var eu: Dictionary = target_enc.get("unit", {})
+		if is_indirect_artillery_unit(eu):
+			def_ind = maxi(def_ind, int(eu.get("range", 1)))
+		else:
+			def_dir = maxi(def_dir, int(eu.get("range", 1)))
+	var can_dir := def_dir >= att_dist
+	var can_ind := (not att_is_flying) and def_ind >= att_dist and att_dist >= ARTILLERY_MIN_RANGE
+	return not (can_dir or can_ind)
+
+
+static func build_visible_armies_by_key(armies: Dictionary, viewer_idx: int = -1, detected_armies: Dictionary = {}) -> Dictionary:
+	var out: Dictionary = {}
+	for aid in armies.keys():
+		var a: Dictionary = armies[aid]
+		if viewer_idx >= 0 and int(a.get("owner", -1)) != viewer_idx and not detected_armies.has(aid):
+			continue
+		out[HexMath.key(Vector2i(int(a["x"]), int(a["y"])))] = a
+	return out
+
+
+static func check_attack_los(
+	tiles: Dictionary,
+	armies_by_key: Dictionary,
+	army: Dictionary,
+	target_key: String,
+	target_army: Dictionary = {}
+) -> Dictionary:
+	## Single source of truth for Line of Sight, Direct 1-Row Bypass, Indirect Artillery Arc,
+	## Artillery Min Range (2), Smoke Curtains, and Aircraft Immunity to Artillery.
+	var apos := Vector2i(int(army["x"]), int(army["y"]))
+	var tpos := HexMath.parse_key(target_key)
+	var dist := HexMath.distance(apos, tpos)
+	if dist <= 0:
+		return {"ok": false, "mode": "", "reason": "Cannot target own hex."}
+
+	var direct_rng := get_army_direct_range(army)
+	var indirect_rng := get_army_indirect_range(army)
+	var tgt_is_air := (not target_army.is_empty()) and is_flying_army(target_army)
+	var src_key := HexMath.key(apos)
+	var src_tile: Dictionary = tiles.get(src_key, {})
+	var tgt_tile: Dictionary = tiles.get(target_key, {})
+	var src_smoked := is_tile_smoked(src_tile)
+	var tgt_smoked := is_tile_smoked(tgt_tile)
+
+	var direct_reason := ""
+	# 1. Direct Fire (Infantry, Armor, Snipers, Anti-Air, Heroes, Aircraft)
+	if direct_rng >= dist:
+		if dist == 1:
+			return {"ok": true, "mode": "direct", "reason": ""}
+		if src_smoked or tgt_smoked:
+			direct_reason = "Smoke Screen blocks Range 2+ fire — close to adjacent (dist 1) to engage!"
+		elif is_flying_army(army):
+			# Flying units shoot over ground units, Ridges, and Canopy
+			return {"ok": true, "mode": "direct", "reason": ""}
+		else:
+			var src_ridge: bool = str(src_tile.get("terrain", "")) == "ridge"
+			var tgt_ridge: bool = str(tgt_tile.get("terrain", "")) == "ridge"
+			var elevated_canopy: bool = src_ridge or tgt_ridge or tgt_is_air
+			var lines := HexMath.interior_hex_lines(apos, tpos)
+			for line in lines:
+				var smoke_hit := 0
+				var ridge_hit := 0
+				var canopy_hit := 0
+				var unit_hit := 0
+				for hp in line:
+					var hk := HexMath.key(hp)
+					var ht: Dictionary = tiles.get(hk, {})
+					if is_tile_smoked(ht):
+						smoke_hit += 1
+					var hter := str(ht.get("terrain", ""))
+					if hter == "ridge":
+						ridge_hit += 1
+					elif hter == "canopy":
+						canopy_hit += 1
+					if armies_by_key.has(hk) and not is_flying_army(armies_by_key[hk]):
+						unit_hit += 1
+				# Strict elevation: Ridge -> Ridge -> low valley is shadowed by the second Ridge,
+				# while Ridge -> low -> low, Ridge -> low -> Ridge, and Ridge -> Ridge -> Ridge/Air stay clear!
+				var ridge_ok: bool = tgt_is_air or ridge_hit == 0 or (src_ridge and tgt_ridge)
+				var canopy_ok: bool = elevated_canopy or canopy_hit <= 1
+				var units_ok: bool = tgt_is_air or unit_hit <= 1
+				if smoke_hit == 0 and ridge_ok and canopy_ok and units_ok:
+					return {"ok": true, "mode": "direct", "reason": ""}
+				if direct_reason == "":
+					if smoke_hit > 0:
+						direct_reason = "Smoke curtain blocks Line of Sight!"
+					elif not ridge_ok:
+						direct_reason = "Highland Ridge blocks direct Line of Sight!"
+					elif not canopy_ok:
+						direct_reason = "Dense Canopy (2+ hexes) blocks direct Line of Sight!"
+					elif not units_ok:
+						direct_reason = "Blocked by 2+ rows of units (direct fire bypasses 1 row max)!"
+
+	# 2. Indirect Artillery Fire (Mortars & Howitzers R4-6: arcs over all units/terrain, min range 2, no Aircraft)
+	if indirect_rng > 0:
+		if tgt_is_air:
+			return {"ok": false, "mode": "", "reason": direct_reason if direct_reason != "" else "Artillery cannot target Aircraft!"}
+		if dist < ARTILLERY_MIN_RANGE:
+			return {"ok": false, "mode": "", "reason": "Target inside Artillery minimum range (min %d hexes)!" % ARTILLERY_MIN_RANGE}
+		if dist > indirect_rng:
+			return {"ok": false, "mode": "", "reason": direct_reason if direct_reason != "" else "Target out of Artillery range (max %d hexes)." % indirect_rng}
+		if src_smoked or tgt_smoked:
+			return {"ok": false, "mode": "", "reason": "Smoke Screen blocks Artillery targeting!"}
+		return {"ok": true, "mode": "indirect", "reason": ""}
+
+	if direct_reason != "":
+		return {"ok": false, "mode": "", "reason": direct_reason}
+	return {"ok": false, "mode": "", "reason": "Target out of weapon range (max %d hexes)." % get_army_attack_range(army)}
+
+
+func get_valid_attack_hexes(player_idx: int, army_id: String) -> Dictionary:
+	# Hostile hexes within weapon range of army's CURRENT tile respecting LOS, 1-row bypass,
+	# Artillery indirect arc + min range 2 + no Aircraft, Spotter visibility, and Smoke Screens.
+	if not state["armies"].has(army_id):
+		return {}
+	var army: Dictionary = state["armies"][army_id]
+	if int(army["owner"]) != player_idx or str(army.get("committed_to", "")) != "" or bool(army.get("smoked_this_round", false)) or bool(army.get("cloaked_this_round", false)):
+		return {}
+	if int(state["players"][player_idx]["ap"]) < 1:
+		return {}
+	var apos := Vector2i(int(army["x"]), int(army["y"]))
+	var max_rng := get_army_attack_range(army)
+	var width := int(state["map"]["width"])
+	var height := int(state["map"]["height"])
+	var enemy_idx := 1 - player_idx
+	var vis_info := FogOfWar.compute_visibility(state, player_idx)
+	var vis_tiles: Dictionary = vis_info["visible"]
+	var det_armies: Dictionary = vis_info["detected_armies"]
+	var armies_by_key := build_visible_armies_by_key(state["armies"], player_idx, det_armies)
+	var out: Dictionary = {}
+	for pos in HexMath.hexes_in_radius(apos, max_rng, width, height):
+		var dist := HexMath.distance(apos, pos)
+		if dist <= 0 or dist > max_rng:
+			continue
+		var tk := HexMath.key(pos)
+		var tile: Dictionary = state["map"]["tiles"][tk]
+		var eaid := _find_army_at(tk, enemy_idx)
+		var has_ea: bool = eaid != "" and det_armies.has(eaid)
+		var raw_ef: Dictionary = tile.get("facility", {})
+		var has_ef: bool = (not raw_ef.is_empty()) and int(raw_ef.get("owner", -1)) == enemy_idx
+		if has_ef:
+			var ef_stl := int(raw_ef.get("stealth", 0))
+			var see_ef: bool = vis_tiles.has(tk) and (ef_stl <= 0 or int(vis_tiles[tk]) >= ef_stl)
+			if dist == 1:
+				has_ef = see_ef or (str(raw_ef.get("card_type", "")) == "hq" and bool(state["players"][player_idx]["explored"].has(tk)))
+			else:
+				has_ef = see_ef
+		var has_enc: bool = (not tile.get("enclave", {}).is_empty()) and vis_tiles.has(tk)
+		if not (has_ea or has_ef or has_enc):
+			continue
+		var tgt_army: Dictionary = state["armies"][eaid] if has_ea else {}
+		var los := check_attack_los(state["map"]["tiles"], armies_by_key, army, tk, tgt_army)
+		if not bool(los["ok"]):
+			continue
+		# Avoid Hero conflict on existing friendly battle on same target
+		var bidx := _find_contested_battle_idx(tk)
+		if bidx >= 0 and int(state["contested_battles"][bidx]["attacker_idx"]) == player_idx:
+			if not army.get("hero", {}).is_empty() and _battle_attacker_has_hero(state["contested_battles"][bidx]):
+				continue
+		out[tk] = {"distance": dist, "mode": str(los["mode"])}
+	return out
+
+
+func get_valid_unload_hexes(player_idx: int, army_id: String) -> Array[String]:
+	# Free adjacent hexes where an APC/Carrier can disembark cargo (0 AP, even after moving or while attacking!).
+	var out: Array[String] = []
+	if not state["armies"].has(army_id):
+		return out
+	var carrier: Dictionary = state["armies"][army_id]
+	if int(carrier["owner"]) != player_idx or carrier.get("cargo", []).is_empty():
+		return out
+	var cpos := Vector2i(int(carrier["x"]), int(carrier["y"]))
+	var width := int(state["map"]["width"])
+	var height := int(state["map"]["height"])
+	var enemy_idx := 1 - player_idx
+	for nb in HexMath.neighbors(cpos, width, height):
+		var nk := HexMath.key(nb)
+		var tile: Dictionary = state["map"]["tiles"][nk]
+		if _find_army_at(nk, player_idx) != "" or _find_army_at(nk, enemy_idx) != "":
+			continue
+		if not tile.get("enclave", {}).is_empty():
+			continue
+		if not tile.get("facility", {}).is_empty() and int(tile["facility"].get("owner", -1)) == enemy_idx:
+			continue
+		out.append(nk)
+	return out
+
+
 func get_valid_move_hexes(player_idx: int, army_id: String) -> Dictionary:
 	if not state["armies"].has(army_id):
 		return {}
 	var army: Dictionary = state["armies"][army_id]
 	if int(army["owner"]) != player_idx:
 		return {}
-	if str(army.get("committed_to", "")) != "" or bool(army.get("moved_this_round", false)):
+	if str(army.get("committed_to", "")) != "" or bool(army.get("moved_this_round", false)) or bool(army.get("unloaded_this_round", false)):
 		return {}
 	var width := int(state["map"]["width"])
 	var height := int(state["map"]["height"])
 	var start := Vector2i(int(army["x"]), int(army["y"]))
 
 	var min_move := 99
-	var all_air := true
 	var is_deep_scout := true
 	var has_spearhead := false
 	for u in army["units"]:
 		min_move = mini(min_move, int(u.get("move", 1)))
 		var uabs: Array = u.get("abilities", [])
-		if not uabs.has("airlift"):
-			all_air = false
-		if str(u.get("subtype", "")) != "recon" and int(u.get("stealth", 0)) < 3:
+		var usub := str(u.get("subtype", ""))
+		if usub != "recon" and usub != "spy" and int(u.get("stealth", 0)) < 3:
 			is_deep_scout = false
 		if uabs.has("siege") or uabs.has("breakthrough") or uabs.has("mobile_spawn"):
 			has_spearhead = true
 	if not army["hero"].is_empty():
-		min_move = mini(min_move, int(army["hero"].get("move", 2)))
+		if army["units"].is_empty():
+			min_move = mini(min_move, int(army["hero"].get("move", 2)))
 		var habs: Array = army["hero"].get("abilities", [])
-		if not habs.has("airlift"):
-			all_air = false
-		if int(army["hero"].get("stealth", 0)) < 3:
+		var hsub := str(army["hero"].get("subtype", ""))
+		if hsub != "recon" and hsub != "spy" and int(army["hero"].get("stealth", 0)) < 3:
 			is_deep_scout = false
 		if habs.has("siege") or habs.has("breakthrough") or habs.has("mobile_spawn"):
 			has_spearhead = true
 	if min_move == 99 or min_move <= 0:
 		return {}
-
-	var enemy_keys: Dictionary = {}
-	var enemy_idx := 1 - player_idx
-	for a in state["armies"].values():
-		if int(a["owner"]) == enemy_idx:
-			enemy_keys[HexMath.key(Vector2i(int(a["x"]), int(a["y"])))] = true
-	for k in state["map"]["tiles"].keys():
-		var t: Dictionary = state["map"]["tiles"][k]
-		if not t.get("enclave", {}).is_empty():
-			enemy_keys[k] = true
-		elif not t.get("facility", {}).is_empty() and int(t["facility"].get("owner", -1)) == enemy_idx:
-			enemy_keys[k] = true
+	if min_move >= 3:
+		has_spearhead = true
 
 	var squall_grounded: bool = str(state.get("weather", "")) == "monsoon_squall"
-	if squall_grounded:
-		all_air = false
+	var all_air: bool = (not squall_grounded) and is_flying_army(army)
+	var enemy_idx := 1 - player_idx
+	var enemy_armies_by_key: Dictionary = {}
+	var no_pass_keys: Dictionary = {}
+	var no_stop_keys: Dictionary = {}
+
+	# Gather enemy hexes (never stop on enemy hexes — attack from adjacent! Air flies over non-air/non-AA enemies!)
+	for a in state["armies"].values():
+		var ak := HexMath.key(Vector2i(int(a["x"]), int(a["y"])))
+		if int(a["owner"]) == enemy_idx:
+			enemy_armies_by_key[ak] = a
+			no_stop_keys[ak] = true
+		elif str(a["id"]) != army_id:
+			# Friendly occupied hex: pass-through allowed, stopping ONLY allowed if embarking into APC or pairing Hero!
+			var mover_solo_h: bool = army.get("units", []).is_empty() and not army.get("hero", {}).is_empty()
+			var dest_solo_h: bool = a.get("units", []).is_empty() and not a.get("hero", {}).is_empty()
+			var can_pair: bool = (mover_solo_h and a.get("hero", {}).is_empty()) or (dest_solo_h and army.get("hero", {}).is_empty() and army.get("units", []).size() == 1)
+			var can_embark: bool = can_army_embark_into(army, a)
+			if not can_pair and not can_embark:
+				no_stop_keys[ak] = true
+
+	for k in state["map"]["tiles"].keys():
+		var t: Dictionary = state["map"]["tiles"][k]
+		var has_enc: bool = not t.get("enclave", {}).is_empty()
+		var has_efac: bool = not t.get("facility", {}).is_empty() and int(t["facility"].get("owner", -1)) == enemy_idx
+		var has_ea: bool = enemy_armies_by_key.has(k)
+		if has_ea or has_efac or has_enc:
+			no_stop_keys[k] = true
+			if all_air:
+				if hex_blocks_air_overflight(t, enemy_armies_by_key.get(k, {})):
+					no_pass_keys[k] = true
+			else:
+				no_pass_keys[k] = true
+
 	var river_free: bool = _player_has_ability(player_idx, "river_mastery")
-	var raw := HexMath.compute_reachable(start, min_move, all_air, state["map"]["tiles"], width, height, {}, enemy_keys, river_free)
+	var raw := HexMath.compute_reachable(start, min_move, all_air, state["map"]["tiles"], width, height, {}, no_pass_keys, river_free, no_stop_keys)
 	var supplied := compute_supplied_hexes(player_idx)
-	# Expeditionary reach beyond supply: 1 hex for standard forces, 2 hexes for Deep Scouts or Siege/Breakthrough Spearheads
-	var max_expedition := 2 if (is_deep_scout or has_spearhead) else 1
+	# Air & Deep Scouts (Recon/Spy/Stealth>=3) operate freely behind enemy lines; fast flankers & spearheads reach 3 hexes beyond supply!
+	var max_expedition := 3 if has_spearhead else 1
 
 	var valid: Dictionary = {}
 	for k in raw.keys():
-		if all_air or supplied.has(k):
-			valid[k] = raw[k]
-		else:
+		var ok_sup := all_air or is_deep_scout or supplied.has(k)
+		if not ok_sup:
 			var pos := HexMath.parse_key(k)
-			var near_supply := false
 			for sk in supplied.keys():
 				if HexMath.distance(pos, HexMath.parse_key(sk)) <= max_expedition:
-					near_supply = true
+					ok_sup = true
 					break
-			if near_supply:
-				valid[k] = raw[k]
+		if ok_sup:
+			var entry: Dictionary = raw[k].duplicate(true)
+			var f_aid := _find_army_at(k, player_idx)
+			if f_aid != "" and f_aid != army_id:
+				var f_ar: Dictionary = state["armies"][f_aid]
+				if can_army_embark_into(army, f_ar):
+					entry["embark"] = true
+				else:
+					entry["attach_hero"] = true
+			valid[k] = entry
 	return valid
 
 
 func get_effective_bribe_cost(player_idx: int, base_cost: Dictionary) -> Dictionary:
 	var discount := _player_has_ability(player_idx, "bribe_master")
 	var out: Dictionary = {}
+	var total := 0
 	for rk in base_cost.keys():
 		var v := int(base_cost[rk])
-		out[rk] = int(v / 2) if discount else v
+		out[rk] = v
+		total += v
+	if not discount or total <= 1:
+		return out
+	# Crisp flat -1 discount on the highest resource component (keeps floor >= 1 total cost).
+	var best_rk := ""
+	var best_v := 0
+	for rk in ["manpower", "alloy", "juice", "resin"]:
+		var v := int(out.get(rk, 0))
+		if v > best_v:
+			best_v = v
+			best_rk = rk
+	if best_rk != "":
+		out[best_rk] = best_v - 1
 	return out
 
 
@@ -1730,6 +2653,40 @@ static func _is_spawn_facility(fac: Dictionary) -> bool:
 	var ct := str(fac.get("card_type", ""))
 	var fk := str(fac.get("facility_kind", ""))
 	return ct == "hq" or fk == "firebase" or fk == "outpost"
+
+
+static func is_fob_kind(fkind: String) -> bool:
+	return fkind == "outpost" or fkind == "firebase"
+
+
+static func is_valid_fob_hex_in_state(st: Dictionary, player_idx: int, target_key: String) -> bool:
+	# FOBs / Forward Bases cannot be placed at match start — ONLY on an open hex 1 hex away from an advanced unit (2+ hexes from HQ)!
+	var tiles: Dictionary = st.get("map", {}).get("tiles", {})
+	if not tiles.has(target_key):
+		return false
+	var t: Dictionary = tiles[target_key]
+	if not t.get("facility", {}).is_empty() or not t.get("enclave", {}).is_empty():
+		return false
+	var players: Array = st.get("players", [])
+	if player_idx < 0 or player_idx >= players.size():
+		return false
+	var hq_pos := HexMath.parse_key(str(players[player_idx].get("hq_key", "")))
+	var tpos := HexMath.parse_key(target_key)
+	if HexMath.distance(tpos, hq_pos) < 2:
+		return false
+
+	var has_adj_advanced_unit := false
+	for a in st.get("armies", {}).values():
+		var apos := Vector2i(int(a["x"]), int(a["y"]))
+		if HexMath.key(apos) == target_key:
+			# Target FOB tile must be open (not occupied by any unit)
+			return false
+		if int(a.get("owner", -1)) == player_idx:
+			if a.get("units", []).is_empty() and a.get("hero", {}).is_empty():
+				continue
+			if HexMath.distance(apos, hq_pos) >= 2 and HexMath.distance(apos, tpos) == 1:
+				has_adj_advanced_unit = true
+	return has_adj_advanced_unit
 
 
 func _player_has_facility_kind(player_idx: int, kind: String) -> bool:

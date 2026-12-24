@@ -1,0 +1,4 @@
+google-colab-cli
+uv
+numpy
+torch

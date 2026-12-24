@@ -1,0 +1,231 @@
+{
+  "id": "advanced_ops_02",
+  "pill_prefix": "ADV OPS",
+  "title": "ADVANCED OPS // MERCENARIES, AIR, FOBS & HQ KILL",
+  "enemy_name": "DRILL OPFOR — MYCELIAL",
+  "completion_reason": "ADVANCED OPS COMPLETE — MERCENARIES RECRUITED, AIR RAID EXECUTED, FOB BUILT & ENEMY HQ OBLITERATED!",
+  "start_resources": [
+    { "manpower": 5, "alloy": 6, "juice": 5, "resin": 2 },
+    { "manpower": 3, "alloy": 3, "juice": 3, "resin": 2 }
+  ],
+  "initial_armies": [
+    { "owner": 0, "card_id": "riv_grunts", "key": "2,2", "stealthed": false },
+    { "owner": 1, "card_id": "myc_drones", "key": "3,2", "stealthed": false },
+    { "owner": 1, "card_id": "myc_stalker", "key": "2,1", "stealthed": false }
+  ],
+  "map": {
+    "preset": "tutorial",
+    "seed": 2027,
+    "width": 7,
+    "height": 5,
+    "vp_target": 6,
+    "max_rounds": 10,
+    "hq_spawns": ["1,2", "5,2"],
+    "default_terrain": "canopy",
+    "tiles": {
+      "1,2": { "terrain": "clearing" },
+      "2,1": { "terrain": "canopy" },
+      "2,2": { "terrain": "clearing" },
+      "2,3": {
+        "terrain": "clearing",
+        "resource": { "type": "alloy", "yield": 2 },
+        "enclave": {
+          "name": "Delta River Raiders",
+          "bribe_cost": { "manpower": 1, "alloy": 1, "juice": 1, "resin": 0 },
+          "unit": {
+            "card_id": "neutral_raiders",
+            "name": "Delta River Raiders",
+            "faction": "neutral",
+            "card_type": "unit",
+            "subtype": "infantry",
+            "attack": 2,
+            "defense": 2,
+            "hp": 3,
+            "max_hp": 3,
+            "range": 1,
+            "move": 2,
+            "recon": 3,
+            "stealth": 2,
+            "abilities": ["combined_arms"]
+          }
+        }
+      },
+      "3,0": { "terrain": "river" },
+      "3,1": { "terrain": "ridge", "is_grove": true, "resource": { "type": "resin", "yield": 2 } },
+      "3,2": { "terrain": "spore", "is_grove": true, "resource": { "type": "resin", "yield": 2 } },
+      "3,3": { "terrain": "canopy", "is_grove": true, "resource": { "type": "resin", "yield": 2 } },
+      "3,4": { "terrain": "river" },
+      "4,1": { "terrain": "clearing" },
+      "4,2": { "terrain": "clearing" },
+      "4,3": { "terrain": "canopy" },
+      "5,2": { "terrain": "clearing" }
+    }
+  },
+  "player_deck": {
+    "id": "tutorial_adv_player_deck",
+    "name": "Joint Mercenary & Air-Cav Taskforce",
+    "primary_faction": "riverine",
+    "factions": ["riverine"],
+    "hq_id": "riv_hq",
+    "hq_foil": true,
+    "cards": [
+      { "id": "riv_grunts", "count": 3, "foil_count": 0 },
+      { "id": "riv_lrrp", "count": 2, "foil_count": 0 },
+      { "id": "riv_pbr_skiff", "count": 1, "foil_count": 0 },
+      { "id": "merc_siege_crawler", "count": 1, "foil_count": 1 },
+      { "id": "merc_fob", "count": 1, "foil_count": 0 },
+      { "id": "merc_gunship", "count": 1, "foil_count": 1 }
+    ]
+  },
+  "enemy_deck": {
+    "id": "tutorial_adv_enemy_deck",
+    "name": "Drill Opfor — Mycelial",
+    "primary_faction": "mycelial",
+    "factions": ["mycelial"],
+    "hq_id": "myc_hq",
+    "hq_foil": false,
+    "cards": [
+      { "id": "myc_drones", "count": 6, "foil_count": 0 },
+      { "id": "myc_moth", "count": 2, "foil_count": 0 }
+    ]
+  },
+  "scripted_rolls": {
+    "init_p0": [
+      [6, 5, 4, 4],
+      [6, 5, 5, 4, 3]
+    ],
+    "init_p1": [
+      [3, 2, 1, 1],
+      [3, 2, 2, 1]
+    ],
+    "combat_att": [
+      [6, 6, 6, 6, 5, 5]
+    ],
+    "combat_def": [
+      [3, 2, 1]
+    ]
+  },
+  "enemy_script": {
+    "bids": {
+      "1": {},
+      "2": {}
+    },
+    "action_turns": {
+      "1": [
+        { "op": "END_TURN" }
+      ],
+      "2": [
+        { "op": "END_TURN" }
+      ]
+    },
+    "combat_responses": [
+      { "op": "PASS" }
+    ]
+  },
+  "steps": [
+    {
+      "id": "adv_01_bid",
+      "tag": "01 // ESCALATING BID ECONOMY",
+      "headline": "SAVE RESOURCES — BID 0 ON ROUND 1",
+      "body": "Bonus Initiative dice escalate in cost (1·1·2·2·3 res). Save your bank for Mercenaries, Air Raids & FOBs! Leave bids at 00 and click [LOCK SECRET BID].",
+      "allowed": { "type": "BID_INITIATIVE", "bid_total": 0 },
+      "reject_hint": "Leave all bids at 00 and click [LOCK SECRET BID]."
+    },
+    {
+      "id": "adv_02_bribe",
+      "tag": "02 // NEUTRAL MERCENARY ENCLAVE",
+      "headline": "BRIBE DELTA RIVER RAIDERS AT [2,3]",
+      "body": "Your squad on [2,2] is adjacent to a Neutral Enclave on [2,3]. Click [2,3], then click [BRIBE ENCLAVE] (1 AP · 1 MP, 1 AL, 1 JU) to recruit these Mercenaries directly onto the board!",
+      "allowed": { "type": "BRIBE_ENCLAVE", "target_key": "2,3" },
+      "reject_hint": "Click Neutral Enclave hex [2,3], then click [BRIBE ENCLAVE] in the right inspector."
+    },
+    {
+      "id": "adv_03_tie_vp",
+      "tag": "03 // MAJORITY VP CONTROL (1–1 = 0 VP)",
+      "headline": "SEIZE SOUTH GROVE [3,3] TO NEUTRALIZE ENEMY VP",
+      "body": "Enemy holds Center Grove [3,2] (-1/R against you). March your bribed Mercenaries [2,3] → [3,3] to tie Groves 1–1. Watch top-left flip to TIED (0 VP/R) — only a MAJORITY scores VP!",
+      "allowed": { "type": "MOVE_ARMY", "from_key": "2,3", "target_key": "3,3" },
+      "reject_hint": "Click your bribed Delta River Raiders on [2,3], then click South Grove [3,3]."
+    },
+    {
+      "id": "adv_04_deploy_air",
+      "tag": "04 // NEUTRAL FLYING MERCENARY",
+      "headline": "DEPLOY HIRED ROTOR-SKIFF TO HQ [1,2]",
+      "body": "Neutral Mercenary cards fit ANY 1–3 faction Wardeck! Deploy [HIRED ROTOR-SKIFF] (Flying Airlift · Move 3 · Range 2) onto HQ [1,2]. Flying units ignore terrain & supply limits!",
+      "allowed": { "type": "DEPLOY_CARD", "card_id": "merc_gunship", "target_key": "1,2" },
+      "reject_hint": "Click [HIRED ROTOR-SKIFF] in your hand, then click HQ [1,2]."
+    },
+    {
+      "id": "adv_05_air_overflight",
+      "tag": "05 // AIR OVERFLIGHT & BACK-GROVE RAID",
+      "headline": "FLY OVER ENEMY LINE TO NORTH GROVE [3,1]!",
+      "body": "Ground troops are blocked by enemies on [2,1] & [3,2] — Air units fly RIGHT OVER ground blockers (only Air/Anti-Air stops them)! Fly [1,2] → [3,1] to seize a 2–1 VP Majority (+1/R)!",
+      "allowed": { "type": "MOVE_ARMY", "from_key": "1,2", "target_key": "3,1" },
+      "reject_hint": "Click your Hired Rotor-Skiff on [1,2], then click North Ridge Grove [3,1]."
+    },
+    {
+      "id": "adv_06_end_r1",
+      "tag": "06 // SCORE MAJORITY VP",
+      "headline": "END PHASE — BANK +1 MAJORITY VP!",
+      "body": "You now hold 2 Groves ([3,1] & [3,3]) vs Enemy's 1 ([3,2]), projecting +1 VP/R! Click [END PHASE ▶] to lock in your Majority VP point and enter Round 2.",
+      "allowed": { "type": "END_ACTION_PHASE" },
+      "reject_hint": "Click [END PHASE ▶] at top-right."
+    },
+    {
+      "id": "adv_07_bid_r2",
+      "tag": "07 // ROUND 2 INITIATIVE",
+      "headline": "BID 1 MANPOWER TO SEIZE FIRST STRIKE",
+      "body": "You scored 01–00 VP from Majority control! Now prepare a frontline breakthrough: click [+] on MANPOWER once (1 res = +1 die) and click [LOCK SECRET BID].",
+      "allowed": { "type": "BID_INITIATIVE", "bid_manpower": 1, "bid_total": 1 },
+      "reject_hint": "Click [+] on MANPOWER once (01), then click [LOCK SECRET BID]."
+    },
+    {
+      "id": "adv_08_build_fob",
+      "tag": "08 // FORWARD OPERATING BASE (FOB)",
+      "headline": "BUILD MODULAR FIELD OUTPOST AT [4,1]",
+      "body": "FOBs cannot be built at HQ — ONLY on an open hex 1 hex from an advanced unit (2+ hexes from HQ)! Your Rotor-Skiff on [3,1] unlocks [4,1] right next to Enemy HQ [5,2]. Deploy [MODULAR FIELD OUTPOST] there!",
+      "allowed": { "type": "DEPLOY_CARD", "card_id": "merc_fob", "target_key": "4,1" },
+      "reject_hint": "Click [MODULAR FIELD OUTPOST] in your hand, then click open hex [4,1] next to your Rotor-Skiff."
+    },
+    {
+      "id": "adv_09_fob_spawn",
+      "tag": "09 // FRONTLINE FOB REINFORCEMENT",
+      "headline": "SPAWN SIEGE CRAWLER AT YOUR FOB [4,1]!",
+      "body": "Your new FOB extends Supply AND acts as a frontline spawn pad! Deploy [HIRED DEMOLITION CRAWLER] (Siege = +2 piercing hits vs Facilities & HQs!) directly onto FOB [4,1].",
+      "allowed": { "type": "DEPLOY_CARD", "card_id": "merc_siege_crawler", "target_key": "4,1" },
+      "reject_hint": "Click [HIRED DEMOLITION CRAWLER] in your hand, then click your new FOB at [4,1]."
+    },
+    {
+      "id": "adv_10_siege_hq",
+      "tag": "10 // HQ DECAPITATION ASSAULT",
+      "headline": "COMMIT SIEGE CRAWLER AGAINST ENEMY HQ [5,2]",
+      "body": "Destroying the Enemy Command Firebase (HQ) wins the match INSTANTLY regardless of VP score! Click your Siege Crawler on [4,1], then click Enemy HQ [5,2] to stage a Siege Assault.",
+      "allowed": { "type": "MOVE_ARMY", "from_key": "4,1", "target_key": "5,2" },
+      "reject_hint": "Click your Hired Demolition Crawler on [4,1], then click Enemy HQ [5,2]."
+    },
+    {
+      "id": "adv_11_air_support",
+      "tag": "11 // COORDINATED RANGE-2 AIR STRIKE",
+      "headline": "ADD ROTOR-SKIFF [3,1] TO THE HQ ASSAULT!",
+      "body": "Your Hired Rotor-Skiff has Range 2 — it can join the assault on Enemy HQ [5,2] straight from North Grove [3,1] without giving up VP control! Click [3,1], then click Enemy HQ [5,2].",
+      "allowed": { "type": "MOVE_ARMY", "from_key": "3,1", "target_key": "5,2" },
+      "reject_hint": "Click your Hired Rotor-Skiff on [3,1], then click Enemy HQ [5,2] to coordinate the strike."
+    },
+    {
+      "id": "adv_12_end_r2",
+      "tag": "12 // EXECUTE DECAPITATION STRIKE",
+      "headline": "END PHASE TO OPEN THE HQ SIEGE!",
+      "body": "Both your FOB Siege Crawler and Range-2 Rotor-Skiff are locked onto Enemy HQ [5,2] (6 ATK dice + 2 guaranteed SIEGE hits!). Click [END PHASE ▶] to launch the assault.",
+      "allowed": { "type": "END_ACTION_PHASE" },
+      "reject_hint": "Click [END PHASE ▶] at top-right to resolve the HQ siege."
+    },
+    {
+      "id": "adv_13_hq_kill",
+      "tag": "13 // DECAPITATION VICTORY!",
+      "headline": "ROLL DICE TO OBLITERATE ENEMY HQ!",
+      "body": "Siege Crawler (3) + Rotor-Skiff (3) = 6 ATK dice PLUS +2 locked SIEGE hits vs Enemy HQ (7 HP, 3 DEF)! Click [ROLL DICE ▶] to destroy the Command Firebase and win instantly!",
+      "allowed": { "type": "COMBAT_RESPONSE", "choice": "pass" },
+      "reject_hint": "Click [ROLL DICE ▶] at bottom-right of the Battle Arena to destroy Enemy HQ."
+    }
+  ]
+}

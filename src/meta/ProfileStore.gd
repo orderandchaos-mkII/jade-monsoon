@@ -177,6 +177,8 @@ func _create_fresh_profile() -> void:
 	data = {
 		"schema_version": 3,
 		"commander_name": "Commander",
+		"tutorial_completed": false,
+		"tutorial_advanced_completed": false,
 		"scrip": 250,
 		"scrap": 120,
 		"unopened_packs": ["supply_drop", "supply_drop", "supply_drop"],
@@ -565,6 +567,32 @@ func record_match_result(summary: Dictionary) -> Dictionary:
 		"vp_bonus": vp_bonus,
 		"contract_bonus": contract_bonus,
 		"completed_contracts": completed_names,
+	}
+
+
+func claim_tutorial_reward(mission_id: String = "boot_camp_01") -> Dictionary:
+	ensure_loaded()
+	var is_adv := (mission_id == "advanced_ops_02")
+	var flag_key := "tutorial_advanced_completed" if is_adv else "tutorial_completed"
+	if bool(data.get(flag_key, false)):
+		return {"first_time": false, "total_scrip": 0, "bonus_pack": false, "base_scrip": 0, "win_bonus": 0, "vp_bonus": 0, "contract_bonus": 0, "completed_contracts": []}
+	data[flag_key] = true
+	data["scrip"] = int(data.get("scrip", 0)) + 150
+	var packs: Array = data.get("unopened_packs", [])
+	packs.append("supply_drop")
+	data["unopened_packs"] = packs
+	save_profile()
+	profile_changed.emit()
+	var label := "Advanced Ops (+1 Free Supply Drop)" if is_adv else "Field Bootcamp (+1 Free Supply Drop)"
+	return {
+		"first_time": true,
+		"total_scrip": 150,
+		"bonus_pack": true,
+		"base_scrip": 150,
+		"win_bonus": 0,
+		"vp_bonus": 0,
+		"contract_bonus": 0,
+		"completed_contracts": [label],
 	}
 
 

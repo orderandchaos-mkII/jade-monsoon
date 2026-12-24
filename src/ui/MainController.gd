@@ -80,6 +80,8 @@ func _show_main_menu() -> void:
 	menu.open_lobby.connect(_show_lobby)
 	menu.open_deck_builder.connect(_show_deck_builder)
 	menu.open_pack_shop.connect(_show_pack_shop)
+	menu.start_tutorial.connect(func(): NetworkManager.start_tutorial(TutorialController.DEFAULT_SCRIPT_PATH))
+	menu.start_advanced_tutorial.connect(func(): NetworkManager.start_tutorial(TutorialController.ADVANCED_SCRIPT_PATH))
 	_swap_screen(menu)
 
 

@@ -23,6 +23,12 @@ var _mode: StageMode = StageMode.PEDESTAL
 var _selected_pack_id: String = "supply_drop"
 var _scrip_lbl: Label
 var _scrap_lbl: Label
+var _scrip_odo: Control
+var _scrap_odo: Control
+var _spec_name_lbl: Label
+var _spec_sub_lbl: Label
+var _spec_cnt_lbl: Label
+var _spec_price_lbl: Label
 var _displayed_scrap: int = 0
 var _left_panel: PanelContainer
 var _theater_panel: PanelContainer
@@ -51,6 +57,8 @@ var _batch_foil_hits: int = 0
 var _batch_epic_hits: int = 0
 var _batch_scrap_total: int = 0
 var _pending_pack_res: Dictionary = {}
+var _last_stage_size: Vector2 = Vector2.ZERO
+var _dealing_active: bool = false
 
 # Live Grimdark Monsoon Atmosphere & Procedural VFX State (100% WebGL2-safe CanvasItem _draw!)
 var _time: float = 0.0
@@ -133,69 +141,103 @@ func _build_ui() -> void:
 
 	# Top Telemetry Header Bar
 	var top_hb := HBoxContainer.new()
-	top_hb.add_theme_constant_override("separation", 14)
+	top_hb.add_theme_constant_override("separation", 12)
+	top_hb.alignment = BoxContainer.ALIGNMENT_CENTER
 	root_vb.add_child(top_hb)
 
 	var back_btn := Button.new()
 	back_btn.text = "← HUB"
-	ThemePalette.apply_button_theme(back_btn, ThemePalette.TEXT_MUTED)
+	back_btn.custom_minimum_size = Vector2(74, 34)
+	ThemePalette.apply_button_theme(back_btn, ThemePalette.INDUSTRIAL_WHITE)
 	back_btn.pressed.connect(func():
 		NoirAudio.play_sfx("click")
 		back_requested.emit()
 	)
 	top_hb.add_child(back_btn)
 
-	var hdr_box := GraphicChrome.make_index_header("03", "SUPPLY REQUISITION", "ORBITAL FOIL DROPS", ThemePalette.SIGNAL_VOLT)
+	var hdr_box := GraphicChrome.make_index_header("03", "SUPPLY REQUISITION", "ORBITAL FOIL DROPS", ThemePalette.SIGNAL_VOLT, ThemePalette.SIGNAL_ORANGE)
 	hdr_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_hb.add_child(hdr_box)
 
+	# Split-Flap Odometer SCRIP Display (XCR1 motif!)
+	var sc_hb := HBoxContainer.new()
+	sc_hb.add_theme_constant_override("separation", 6)
+	sc_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	top_hb.add_child(sc_hb)
 	_scrip_lbl = Label.new()
-	ThemePalette.style_mono_label(_scrip_lbl, 13, ThemePalette.AMBER, true)
-	top_hb.add_child(_scrip_lbl)
+	_scrip_lbl.text = "SCRIP"
+	ThemePalette.style_mono_label(_scrip_lbl, 8, ThemePalette.SIGNAL_ORANGE, true)
+	sc_hb.add_child(_scrip_lbl)
+	_scrip_odo = GraphicChrome.make_odometer_counter(0, 4, true, 16.0, 26.0, ThemePalette.INDUSTRIAL_WHITE, ThemePalette.SIGNAL_ORANGE)
+	sc_hb.add_child(_scrip_odo)
 
+	# Split-Flap Odometer SCRAP Display (Monochrome Industrial White — zero cyan clash!)
+	var sr_hb := HBoxContainer.new()
+	sr_hb.add_theme_constant_override("separation", 6)
+	sr_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	top_hb.add_child(sr_hb)
 	_scrap_lbl = Label.new()
-	ThemePalette.style_mono_label(_scrap_lbl, 13, ThemePalette.BIO_TEAL, true)
-	top_hb.add_child(_scrap_lbl)
+	_scrap_lbl.text = "SCRAP"
+	ThemePalette.style_mono_label(_scrap_lbl, 8, ThemePalette.INDUSTRIAL_WHITE, true)
+	sr_hb.add_child(_scrap_lbl)
+	_scrap_odo = GraphicChrome.make_odometer_counter(0, 4, false, 16.0, 26.0, ThemePalette.INDUSTRIAL_WHITE, ThemePalette.INDUSTRIAL_WHITE)
+	sr_hb.add_child(_scrap_odo)
 
-	# Main Split: Left Compact Catalog Rail (258px) | Right Full Unboxing Theater
+	top_hb.add_child(GraphicChrome.make_data_matrix("REQ_CHAMBER_09", ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.85), 26.0))
+
+	# Main Split: Left Manifest Rail (276px) | Right Full Unboxing Theater
 	var body_hb := HBoxContainer.new()
 	body_hb.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body_hb.add_theme_constant_override("separation", 14)
+	body_hb.add_theme_constant_override("separation", 12)
 	root_vb.add_child(body_hb)
 
-	# LEFT: Requisition Catalog Rail (dims gracefully during active unboxing!)
+	# LEFT: Requisition Catalog Rail (neutral forged steel perimeter — zero neon rainbow borders!)
 	_left_panel = PanelContainer.new()
-	_left_panel.custom_minimum_size = Vector2(258, 0)
-	var lp_sb := ThemePalette.make_panel_style(ThemePalette.BG_PANEL_GLASS, ThemePalette.LINE_CRISP, 1, 0, 12)
+	_left_panel.custom_minimum_size = Vector2(276, 0)
+	var lp_sb := ThemePalette.make_panel_style(Color(0.044, 0.048, 0.052, 0.95), ThemePalette.LINE_BRIGHT, 1, 0, 11)
 	lp_sb.border_width_top = 3
-	lp_sb.border_color = ThemePalette.SIGNAL_AMBER
+	lp_sb.border_width_bottom = 3
 	_left_panel.add_theme_stylebox_override("panel", lp_sb)
 	body_hb.add_child(_left_panel)
 
 	var lvb := VBoxContainer.new()
-	lvb.add_theme_constant_override("separation", 7)
+	lvb.add_theme_constant_override("separation", 6)
 	_left_panel.add_child(lvb)
 
+	var cat_hdr_hb := HBoxContainer.new()
+	cat_hdr_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	lvb.add_child(cat_hdr_hb)
+	var cat_c := Label.new()
+	cat_c.text = "R/01"
+	ThemePalette.style_mono_label(cat_c, 8, ThemePalette.SIGNAL_ORANGE, true)
+	cat_hdr_hb.add_child(cat_c)
 	var cat_hdr := Label.new()
-	cat_hdr.text = "REQUISITION MANIFEST"
-	ThemePalette.style_expanded_label(cat_hdr, 9, ThemePalette.TEXT_MUTED)
-	lvb.add_child(cat_hdr)
-	lvb.add_child(GraphicChrome.make_hatch_divider(ThemePalette.SIGNAL_AMBER, 4.0))
+	cat_hdr.text = " REQUISITION MANIFEST"
+	cat_hdr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ThemePalette.style_expanded_label(cat_hdr, 8, ThemePalette.INDUSTRIAL_WHITE, true)
+	cat_hdr_hb.add_child(cat_hdr)
+	var cat_n := Label.new()
+	cat_n.text = "%02d" % ProfileStore.PACK_CATALOG.size()
+	ThemePalette.style_mono_label(cat_n, 8, ThemePalette.TEXT_MUTED, true)
+	cat_hdr_hb.add_child(cat_n)
+
+	lvb.add_child(GraphicChrome.make_ruler_strip(ThemePalette.SIGNAL_ORANGE, 8.0, -1.0, false))
 
 	var cat_list := VBoxContainer.new()
-	cat_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	cat_list.add_theme_constant_override("separation", 5)
+	cat_list.add_theme_constant_override("separation", 4)
 	lvb.add_child(cat_list)
 
+	var pack_idx := 1
 	for p in ProfileStore.PACK_CATALOG:
 		var pid := str(p["id"])
 		var b := Button.new()
 		var short_name := str(p["name"]).replace("Monsoon ", "").replace("House ", "").replace(" Dossier", "").replace(" Crate", "").replace(" Pod", "").replace(" Contraband", "").replace(" Telemetry Box", "")
-		b.text = "%s  [%d]" % [short_name.to_upper(), int(p["count"])]
+		b.text = "%02d  %s  [%d · %dS]" % [pack_idx, short_name.to_upper(), int(p["count"]), int(p["price"])]
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.custom_minimum_size = Vector2(0, 34)
+		b.custom_minimum_size = Vector2(0, 32)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		ThemePalette.apply_button_theme(b, Color(str(p["accent"])))
+		b.add_theme_font_size_override("font_size", 11)
 		b.pressed.connect(func():
 			NoirAudio.play_sfx("click")
 			_selected_pack_id = pid
@@ -205,53 +247,167 @@ func _build_ui() -> void:
 		)
 		_pack_btns[pid] = b
 		cat_list.add_child(b)
+		pack_idx += 1
+
+	# Selected Crate Manifest Telemetry Spec Card (eliminates dead void!)
+	var spec_card := PanelContainer.new()
+	spec_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var sc_sb := StyleBoxFlat.new()
+	sc_sb.bg_color = Color(0.022, 0.030, 0.038, 0.96)
+	sc_sb.border_color = ThemePalette.LINE_CRISP
+	sc_sb.set_border_width_all(1)
+	sc_sb.border_width_left = 3
+	sc_sb.set_content_margin_all(9)
+	spec_card.add_theme_stylebox_override("panel", sc_sb)
+	lvb.add_child(spec_card)
+
+	var svb := VBoxContainer.new()
+	svb.add_theme_constant_override("separation", 5)
+	spec_card.add_child(svb)
+
+	var s_top := HBoxContainer.new()
+	s_top.alignment = BoxContainer.ALIGNMENT_CENTER
+	svb.add_child(s_top)
+	var s_tag := Label.new()
+	s_tag.text = "CRATE // SPEC"
+	s_tag.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ThemePalette.style_mono_label(s_tag, 8, ThemePalette.SIGNAL_ORANGE, true)
+	s_top.add_child(s_tag)
+	s_top.add_child(GraphicChrome.make_signal_barcode("CRATE_SPEC_09", ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.55), 54.0, 11.0))
+
+	_spec_name_lbl = Label.new()
+	_spec_name_lbl.text = "SUPPLY DROP"
+	_spec_name_lbl.clip_text = true
+	_spec_name_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	ThemePalette.style_header_label(_spec_name_lbl, 16, ThemePalette.INDUSTRIAL_WHITE)
+	svb.add_child(_spec_name_lbl)
+
+	_spec_sub_lbl = Label.new()
+	_spec_sub_lbl.text = "Core mixed orbital requisition"
+	_spec_sub_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ThemePalette.style_grotesk_label(_spec_sub_lbl, 10, ThemePalette.TEXT_MUTED)
+	svb.add_child(_spec_sub_lbl)
+
+	var sp_flex := Control.new()
+	sp_flex.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	svb.add_child(sp_flex)
+
+	var sm_hb := HBoxContainer.new()
+	sm_hb.add_theme_constant_override("separation", 6)
+	svb.add_child(sm_hb)
+
+	var c1 := PanelContainer.new()
+	c1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	c1.add_theme_stylebox_override("panel", ThemePalette.make_panel_style(Color(0.034, 0.044, 0.054, 0.96), ThemePalette.LINE_FAINT, 1, 0, 5))
+	sm_hb.add_child(c1)
+	var c1_v := VBoxContainer.new()
+	c1_v.add_theme_constant_override("separation", 0)
+	c1.add_child(c1_v)
+	var c1_t := Label.new()
+	c1_t.text = "ASSETS"
+	ThemePalette.style_mono_label(c1_t, 7, ThemePalette.TEXT_FAINT, true)
+	c1_v.add_child(c1_t)
+	_spec_cnt_lbl = Label.new()
+	_spec_cnt_lbl.text = "05 CARDS"
+	ThemePalette.style_mono_label(_spec_cnt_lbl, 10, ThemePalette.SIGNAL_VOLT, true)
+	c1_v.add_child(_spec_cnt_lbl)
+
+	var c2 := PanelContainer.new()
+	c2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	c2.add_theme_stylebox_override("panel", ThemePalette.make_panel_style(Color(0.034, 0.044, 0.054, 0.96), ThemePalette.LINE_FAINT, 1, 0, 5))
+	sm_hb.add_child(c2)
+	var c2_v := VBoxContainer.new()
+	c2_v.add_theme_constant_override("separation", 0)
+	c2.add_child(c2_v)
+	var c2_t := Label.new()
+	c2_t.text = "UNIT COST"
+	ThemePalette.style_mono_label(c2_t, 7, ThemePalette.TEXT_FAINT, true)
+	c2_v.add_child(c2_t)
+	_spec_price_lbl = Label.new()
+	_spec_price_lbl.text = "100 SCRIP"
+	ThemePalette.style_mono_label(_spec_price_lbl, 10, ThemePalette.SIGNAL_ORANGE, true)
+	c2_v.add_child(_spec_price_lbl)
+
+	var odds_l := Label.new()
+	odds_l.text = "GUARANTEED RARE+ · SUNPILLAR FOIL CHANCE"
+	odds_l.clip_text = true
+	odds_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	ThemePalette.style_mono_label(odds_l, 7, ThemePalette.TEXT_MUTED)
+	svb.add_child(odds_l)
 
 	_open_free_btn = Button.new()
 	_open_free_btn.text = "RIP FREE DROP"
+	_open_free_btn.clip_text = true
 	_open_free_btn.custom_minimum_size = Vector2(0, 42)
-	ThemePalette.apply_solid_cta_button(_open_free_btn, ThemePalette.SIGNAL_VOLT)
+	ThemePalette.apply_solid_cta_button(_open_free_btn, ThemePalette.SIGNAL_ORANGE)
 	_open_free_btn.pressed.connect(func(): _open_pack("supply_drop", true))
 	lvb.add_child(_open_free_btn)
 
 	_buy_open_btn = Button.new()
 	_buy_open_btn.text = "RIP PACK (100 SCRIP)"
+	_buy_open_btn.clip_text = true
 	_buy_open_btn.custom_minimum_size = Vector2(0, 38)
-	ThemePalette.apply_button_theme(_buy_open_btn, ThemePalette.SIGNAL_CYAN)
+	ThemePalette.apply_button_theme(_buy_open_btn, ThemePalette.INDUSTRIAL_WHITE)
 	_buy_open_btn.pressed.connect(func(): _open_pack(_selected_pack_id, false))
 	lvb.add_child(_buy_open_btn)
 
-	# RIGHT: Dedicated Full-Stage Unboxing Theater
+	# RIGHT: Dedicated Full-Stage Unboxing Theater (calm forged steel frame!)
 	_theater_panel = PanelContainer.new()
 	_theater_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_theater_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var tp_sb := ThemePalette.make_panel_style(Color(0.032, 0.044, 0.056, 0.92), ThemePalette.LINE_BRIGHT, 1, 0, 14)
-	tp_sb.border_width_top = 2
-	tp_sb.border_color = ThemePalette.SIGNAL_VOLT
+	var tp_sb := ThemePalette.make_panel_style(Color(0.038, 0.042, 0.046, 0.95), ThemePalette.LINE_BRIGHT, 1, 0, 12)
+	tp_sb.border_width_top = 3
+	tp_sb.border_width_bottom = 3
 	_theater_panel.add_theme_stylebox_override("panel", tp_sb)
 	body_hb.add_child(_theater_panel)
 
 	var rvb := VBoxContainer.new()
-	rvb.add_theme_constant_override("separation", 8)
+	rvb.add_theme_constant_override("separation", 7)
 	_theater_panel.add_child(rvb)
 
+	# Strictly locked 34px header height + fixed 204px action slot -> ZERO layout shift when button toggles!
 	var rhb := HBoxContainer.new()
+	rhb.custom_minimum_size = Vector2(0, 34)
 	rhb.add_theme_constant_override("separation", 10)
+	rhb.alignment = BoxContainer.ALIGNMENT_CENTER
 	rvb.add_child(rhb)
+
+	var live_p := PanelContainer.new()
+	var lvsb := StyleBoxFlat.new()
+	lvsb.bg_color = ThemePalette.SIGNAL_ORANGE
+	lvsb.content_margin_left = 6
+	lvsb.content_margin_right = 6
+	lvsb.content_margin_top = 2
+	lvsb.content_margin_bottom = 2
+	live_p.add_theme_stylebox_override("panel", lvsb)
+	rhb.add_child(live_p)
+	var live_l := Label.new()
+	live_l.text = "● BAY 09"
+	ThemePalette.style_mono_label(live_l, 8, ThemePalette.BG_CARBON, true)
+	live_p.add_child(live_l)
 
 	_reveal_status = Label.new()
 	_reveal_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_reveal_status.clip_text = true
+	_reveal_status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_reveal_status.text = "DRAG ACROSS THE FOIL SEAL TO SLICE OPEN — OR CLICK / PRESS SPACE"
-	ThemePalette.style_expanded_label(_reveal_status, 10, ThemePalette.BONE_WHITE)
+	ThemePalette.style_mono_label(_reveal_status, 10, ThemePalette.INDUSTRIAL_WHITE, true)
 	rhb.add_child(_reveal_status)
 
-	_action_btn = Button.new()
-	_action_btn.text = "QUICK SLICE [SPACE]"
-	_action_btn.custom_minimum_size = Vector2(184, 32)
-	ThemePalette.apply_solid_cta_button(_action_btn, ThemePalette.SIGNAL_VOLT)
-	_action_btn.pressed.connect(_on_primary_stage_action)
-	rhb.add_child(_action_btn)
+	var action_slot := Control.new()
+	action_slot.custom_minimum_size = Vector2(204, 34)
+	action_slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	rhb.add_child(action_slot)
 
-	rvb.add_child(GraphicChrome.make_hatch_divider(ThemePalette.SIGNAL_VOLT, 4.0))
+	_action_btn = Button.new()
+	_action_btn.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_action_btn.text = "QUICK SLICE [SPACE]"
+	_action_btn.clip_text = true
+	ThemePalette.apply_solid_cta_button(_action_btn, ThemePalette.SIGNAL_ORANGE)
+	_action_btn.pressed.connect(_on_primary_stage_action)
+	action_slot.add_child(_action_btn)
+
+	rvb.add_child(GraphicChrome.make_ruler_strip(ThemePalette.SIGNAL_VOLT, 8.0, -1.0, true))
 
 	# Free-Positioned Unboxing Stage Area (clipped cleanly inside theater frame!)
 	_stage_area = Control.new()
@@ -316,11 +472,51 @@ func _build_ui() -> void:
 	_vfx_layer.draw.connect(_draw_vfx_layer)
 	_stage_area.add_child(_vfx_layer)
 
-	var tip := Label.new()
-	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	tip.text = "HOVER FACE-DOWN CARDS FOR RARITY TELLS  ·  CLICK OR SWIPE TO FLIP  ·  CLICK REVEALED CARD FOR 3D FOIL INSPECT"
-	ThemePalette.style_mono_label(tip, 10, ThemePalette.TEXT_MUTED)
-	rvb.add_child(tip)
+	var tip_bar := PanelContainer.new()
+	var tb_sb := StyleBoxFlat.new()
+	tb_sb.bg_color = Color(0.020, 0.028, 0.036, 0.96)
+	tb_sb.border_color = ThemePalette.LINE_CRISP
+	tb_sb.set_border_width_all(1)
+	tb_sb.content_margin_left = 10
+	tb_sb.content_margin_right = 10
+	tb_sb.content_margin_top = 4
+	tb_sb.content_margin_bottom = 4
+	tip_bar.add_theme_stylebox_override("panel", tb_sb)
+	rvb.add_child(tip_bar)
+
+	var tip_hb := HBoxContainer.new()
+	tip_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	tip_hb.add_theme_constant_override("separation", 14)
+	tip_bar.add_child(tip_hb)
+	for pair in [
+		["DRAG", "SLICE ORDNANCE SEAL"],
+		["HOVER", "RARITY RADAR TELLS"],
+		["LMB", "DECRYPT / 3D INSPECT"],
+		["SPACE", "QUICK ACTION"],
+	]:
+		var khb := HBoxContainer.new()
+		khb.add_theme_constant_override("separation", 5)
+		khb.alignment = BoxContainer.ALIGNMENT_CENTER
+		var kp := PanelContainer.new()
+		var ksb := StyleBoxFlat.new()
+		ksb.bg_color = ThemePalette.GRAPHITE_SURFACE
+		ksb.border_color = ThemePalette.LINE_BRIGHT
+		ksb.set_border_width_all(1)
+		ksb.content_margin_left = 5
+		ksb.content_margin_right = 5
+		ksb.content_margin_top = 1
+		ksb.content_margin_bottom = 1
+		kp.add_theme_stylebox_override("panel", ksb)
+		var kl := Label.new()
+		kl.text = str(pair[0])
+		ThemePalette.style_mono_label(kl, 8, ThemePalette.SIGNAL_VOLT, true)
+		kp.add_child(kl)
+		khb.add_child(kp)
+		var dl := Label.new()
+		dl.text = str(pair[1])
+		ThemePalette.style_mono_label(dl, 8, ThemePalette.TEXT_MUTED)
+		khb.add_child(dl)
+		tip_hb.add_child(khb)
 
 	# Fullscreen Tear / Foil Overload Flash Overlay
 	_flash_rect = ColorRect.new()
@@ -331,8 +527,9 @@ func _build_ui() -> void:
 
 	var chrome := GraphicChrome.new()
 	chrome.accent_color = ThemePalette.SIGNAL_VOLT
+	chrome.secondary_accent = ThemePalette.SIGNAL_ORANGE
 	chrome.show_bottom_ruler = true
-	chrome.sector_code = "REQ.CHAMBER // DROP_09"
+	chrome.sector_code = "REQ.CHAMBER // DROP_09 · VESPERA-IV"
 	add_child(chrome)
 
 	_inspect_modal = CardInspectModal.new()
@@ -350,18 +547,31 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 
 
+func _sync_currency_displays() -> void:
+	if _scrip_odo != null:
+		_scrip_odo.set_meta("odo_val", int(ProfileStore.data.get("scrip", 0)))
+		_scrip_odo.queue_redraw()
+	if _scrap_odo != null:
+		_scrap_odo.set_meta("odo_val", _displayed_scrap)
+		_scrap_odo.queue_redraw()
+
+
 func refresh() -> void:
 	ProfileStore.ensure_loaded()
-	_scrip_lbl.text = "SCRIP: %d" % int(ProfileStore.data.get("scrip", 0))
 	var actual_scrap := int(ProfileStore.data.get("scrap", 0))
 	if _scrap_orbs.is_empty():
 		_displayed_scrap = actual_scrap
-	_scrap_lbl.text = "SCRAP: %d" % _displayed_scrap
+	_sync_currency_displays()
 	var unop: int = ProfileStore.data.get("unopened_packs", []).size()
-	_open_free_btn.visible = unop > 0
-	_open_free_btn.text = "RIP FREE DROP  (%d LEFT)" % unop
+	_open_free_btn.disabled = (unop <= 0)
+	_open_free_btn.text = "RIP FREE DROP  (%d LEFT)" % unop if unop > 0 else "NO FREE DROPS (0)"
 	var info := ProfileStore.get_pack_info(_selected_pack_id)
 	_buy_open_btn.text = "RIP PACK  (%d SCRIP)" % int(info["price"])
+	if _spec_name_lbl != null:
+		_spec_name_lbl.text = str(info["name"]).to_upper()
+		_spec_sub_lbl.text = str(info["subtitle"])
+		_spec_cnt_lbl.text = "%02d CARDS" % int(info["count"])
+		_spec_price_lbl.text = "%03d SCRIP" % int(info["price"])
 	_refresh_catalog_highlights()
 	if _mode == StageMode.PEDESTAL:
 		_update_pedestal_copy()
@@ -373,16 +583,26 @@ func _refresh_catalog_highlights() -> void:
 		if not _pack_btns.has(pid):
 			continue
 		var btn: Button = _pack_btns[pid]
-		var col := Color(str(p["accent"]))
 		if pid == _selected_pack_id:
-			ThemePalette.apply_solid_cta_button(btn, col)
+			ThemePalette.apply_solid_cta_button(btn, ThemePalette.INDUSTRIAL_WHITE)
+			btn.add_theme_font_size_override("font_size", 11)
 		else:
-			ThemePalette.apply_button_theme(btn, col)
+			ThemePalette.apply_button_theme(btn, ThemePalette.LINE_CRISP)
+			btn.add_theme_font_size_override("font_size", 11)
+	if _spec_name_lbl != null:
+		var info := ProfileStore.get_pack_info(_selected_pack_id)
+		_spec_name_lbl.text = str(info["name"]).to_upper()
+		_spec_sub_lbl.text = str(info["subtitle"])
+		_spec_cnt_lbl.text = "%02d CARDS" % int(info["count"])
+		_spec_price_lbl.text = "%03d SCRIP" % int(info["price"])
 
 
 func _enter_pedestal_mode(play_drop_in: bool = true) -> void:
 	_mode = StageMode.PEDESTAL
 	_pending_pack_res = {}
+	_dealing_active = false
+	_shake_amp = 0.0
+	_reset_stage_layer_offsets()
 	_clear_revealed_cards()
 	_spotlight_target = 0.0
 	_set_rail_dimmed(false)
@@ -400,7 +620,7 @@ func _enter_pedestal_mode(play_drop_in: bool = true) -> void:
 	_reveal_status.text = "DRAG ACROSS THE ORDNANCE SEAL TO BREAK OPEN  —  OR CLICK PACK / PRESS SPACE"
 	_action_btn.visible = true
 	_action_btn.text = "BREAK SEAL [SPACE]"
-	ThemePalette.apply_solid_cta_button(_action_btn, ThemePalette.SIGNAL_VOLT)
+	ThemePalette.apply_solid_cta_button(_action_btn, ThemePalette.SIGNAL_ORANGE)
 	call_deferred("_layout_stage_elements")
 
 
@@ -441,7 +661,7 @@ func _open_pack(pack_id: String, use_unopened: bool, already_torn: bool = false)
 
 	# Hold visual scrap counter at pre-open amount so duplicate ribbons tick it up live!
 	_displayed_scrap = prev_scrap
-	_scrap_lbl.text = "SCRAP: %d" % _displayed_scrap
+	_sync_currency_displays()
 	_pending_pack_res = res
 	_mode = StageMode.UNSEALING
 	_set_rail_dimmed(true)
@@ -589,7 +809,7 @@ func _deal_pending_pack_cards() -> void:
 	_reveal_status.text = "CRATE UNSEALED [%s]  //  HOVER TO SCAN · CLICK OR SWIPE CARDS TO DECRYPT" % str(res["pack"]["name"]).to_upper()
 	_action_btn.visible = true
 	_action_btn.text = "REVEAL ALL [SPACE]"
-	ThemePalette.apply_solid_cta_button(_action_btn, ThemePalette.SIGNAL_VOLT)
+	ThemePalette.apply_solid_cta_button(_action_btn, ThemePalette.SIGNAL_ORANGE)
 
 	_clear_revealed_cards()
 
@@ -603,6 +823,7 @@ func _deal_pending_pack_cards() -> void:
 	var n := _pulled_items.size()
 	var origin := _stage_area.size * 0.5
 	var targets := _compute_arc_layout(n)
+	_dealing_active = (DisplayServer.get_name() != "headless")
 
 	for i in range(n):
 		var item: Dictionary = _pulled_items[i]
@@ -623,8 +844,15 @@ func _deal_pending_pack_cards() -> void:
 		stage.pack_reveal_mode = true
 		stage.dramatic_upgrade = (i == upgrade_idx)
 		stage.setup(card, i, badge, is_f, false, true, Vector2(150, 225), Vector2(12, 14))
-		stage.pivot_offset = stage.custom_minimum_size * 0.5
+		stage.size = stage.custom_minimum_size
+		stage.pivot_offset = stage.size * 0.5
 		stage.z_index = 2 + i
+
+		var tgt: Dictionary = targets[i]
+		var tgt_pos: Vector2 = tgt["pos"]
+		var tgt_rot: float = float(tgt["rot"])
+		stage.set_meta("rest_pos", tgt_pos)
+		stage.set_meta("rest_rot", tgt_rot)
 
 		var cap_item := item
 		stage.card_clicked.connect(func(cd, _idx):
@@ -643,21 +871,18 @@ func _deal_pending_pack_cards() -> void:
 		_card_layer.add_child(stage)
 		_revealed_widgets.append(stage)
 
-		var tgt: Dictionary = targets[i]
-		var tgt_pos: Vector2 = tgt["pos"]
-		var tgt_rot: float = float(tgt["rot"])
-
 		if DisplayServer.get_name() == "headless":
 			stage.position = tgt_pos
 			stage.rotation = tgt_rot
 			stage.scale = Vector2.ONE
 		else:
 			# Heavy waxed dossiers slap flat onto the wet steel table (zero cartoon rubbery bounce!)
-			stage.position = origin - stage.custom_minimum_size * 0.5 + Vector2(0, 14)
+			stage.position = origin - stage.size * 0.5 + Vector2(0, 14)
 			stage.rotation = 0.0
 			stage.scale = Vector2(0.42, 0.42)
 			stage.modulate.a = 0.0
-			var cap_tgt := tgt_pos + stage.custom_minimum_size * 0.5
+			var cap_tgt := tgt_pos + stage.size * 0.5
+			var is_last_card := (i == n - 1)
 			var tw := create_tween()
 			tw.tween_interval(float(i) * 0.078)
 			tw.tween_callback(func(): NoirAudio.play_sfx("card_deal", _rng.randf_range(0.92, 1.04), -2.0))
@@ -669,11 +894,14 @@ func _deal_pending_pack_cards() -> void:
 			tw.chain().tween_callback(func():
 				_shake_amp = maxf(_shake_amp, 1.8)
 				_spawn_smoke_plume(cap_tgt + Vector2(0, 82), 2, Color(0.14, 0.17, 0.18), 26.0)
+				if is_last_card:
+					_dealing_active = false
 			)
 
 
 func _on_card_reveal_apex(stage: ParallaxCardStage, _card: Dictionary, is_f: bool, rarity: String, did_upgrade: bool, item: Dictionary) -> void:
-	var center := stage.position + stage.custom_minimum_size * 0.5
+	var rest_p: Vector2 = stage.get_meta("rest_pos", stage.position)
+	var center := rest_p + stage.custom_minimum_size * 0.5
 	var tier := stage.get_reveal_tier()
 
 	if is_f:
@@ -685,7 +913,7 @@ func _on_card_reveal_apex(stage: ParallaxCardStage, _card: Dictionary, is_f: boo
 
 	if DisplayServer.get_name() == "headless":
 		_displayed_scrap = int(ProfileStore.data.get("scrap", 0))
-		_scrap_lbl.text = "SCRAP: %d" % _displayed_scrap
+		_sync_currency_displays()
 		return
 
 	if tier >= 3:
@@ -807,11 +1035,11 @@ func _on_card_reveal_finished(_stage: ParallaxCardStage) -> void:
 		_action_btn.visible = true
 		if unop > 0:
 			_action_btn.text = "NEXT FREE DROP (%d) ▶" % unop
-			ThemePalette.apply_solid_cta_button(_action_btn, ThemePalette.SIGNAL_VOLT)
+			ThemePalette.apply_solid_cta_button(_action_btn, ThemePalette.SIGNAL_ORANGE)
 		else:
 			var info := ProfileStore.get_pack_info(_selected_pack_id)
 			_action_btn.text = "NEXT PACK (%d SCRIP) ▶" % int(info["price"])
-			ThemePalette.apply_button_theme(_action_btn, ThemePalette.SIGNAL_CYAN)
+			ThemePalette.apply_button_theme(_action_btn, ThemePalette.INDUSTRIAL_WHITE)
 
 
 func _flip_all_cards() -> void:
@@ -844,22 +1072,34 @@ func _compute_arc_layout(count: int) -> Array[Dictionary]:
 	var st_h := maxf(360.0, _stage_area.size.y)
 	var card_w := 174.0
 	var card_h := 253.0
-	var max_step := (st_w - card_w - 24.0) / float(maxi(1, count - 1)) if count > 1 else 0.0
+	var max_step := (st_w - card_w - 28.0) / float(maxi(1, count - 1)) if count > 1 else 0.0
 	var step := minf(182.0, maxf(138.0, max_step))
 	var total_w := card_w + step * float(maxi(0, count - 1))
-	var start_x := (st_w - total_w) * 0.5
-	var base_y := (st_h - card_h) * 0.5 - 6.0
+	var start_x := roundf((st_w - total_w) * 0.5)
+	# Balanced horizon: dead-centered on target reticle with safe bottom-ruler clearance even at 1.10x hero scale!
+	var base_y := roundf((st_h - card_h) * 0.5 - 16.0)
 	var mid := float(count - 1) * 0.5
 
 	for i in range(count):
 		var norm := (float(i) - mid) / maxf(1.0, mid) if count > 1 else 0.0
-		var arc_y := (norm * norm) * 24.0
-		var rot := deg_to_rad(norm * 3.8)
+		var arc_y := roundf((norm * norm) * 14.0)
+		var rot := deg_to_rad(norm * 2.8)
 		out.append({
-			"pos": Vector2(start_x + float(i) * step, base_y + arc_y),
+			"pos": Vector2(roundf(start_x + float(i) * step), base_y + arc_y),
 			"rot": rot,
 		})
 	return out
+
+
+func _reset_stage_layer_offsets() -> void:
+	if _card_layer != null:
+		_card_layer.position = Vector2.ZERO
+	if _bg_vfx_layer != null:
+		_bg_vfx_layer.position = Vector2.ZERO
+	if _mat_bg != null:
+		_mat_bg.position = Vector2.ZERO
+	if _vfx_layer != null:
+		_vfx_layer.position = Vector2.ZERO
 
 
 func _layout_stage_elements() -> void:
@@ -868,21 +1108,28 @@ func _layout_stage_elements() -> void:
 	var st := _stage_area.size
 	if st.x < 40.0 or st.y < 40.0:
 		return
+	var size_changed := not st.is_equal_approx(_last_stage_size)
+	_last_stage_size = st
 	if _pack_tear != null:
 		var ps := _pack_tear.custom_minimum_size
-		_pack_tear.position = Vector2((st.x - ps.x) * 0.5, (st.y - ps.y) * 0.5 - 22.0)
+		_pack_tear.position = Vector2(roundf((st.x - ps.x) * 0.5), roundf((st.y - ps.y) * 0.5 - 22.0))
 	if _pedestal_caption != null:
-		_pedestal_caption.position = Vector2(20.0, st.y * 0.5 + 172.0)
+		_pedestal_caption.position = Vector2(20.0, roundf(st.y * 0.5 + 172.0))
 		_pedestal_caption.size = Vector2(st.x - 40.0, 32.0)
 	if _pedestal_sub != null:
-		_pedestal_sub.position = Vector2(20.0, st.y * 0.5 + 204.0)
+		_pedestal_sub.position = Vector2(20.0, roundf(st.y * 0.5 + 204.0))
 		_pedestal_sub.size = Vector2(st.x - 40.0, 22.0)
-	if not _revealed_widgets.is_empty():
+	if size_changed and not _dealing_active and not _revealed_widgets.is_empty():
 		var targets := _compute_arc_layout(_revealed_widgets.size())
 		for i in range(_revealed_widgets.size()):
 			if i < targets.size() and is_instance_valid(_revealed_widgets[i]):
-				_revealed_widgets[i].position = targets[i]["pos"]
-				_revealed_widgets[i].rotation = float(targets[i]["rot"])
+				var st_card := _revealed_widgets[i]
+				st_card.size = st_card.custom_minimum_size
+				st_card.pivot_offset = st_card.size * 0.5
+				st_card.position = targets[i]["pos"]
+				st_card.rotation = float(targets[i]["rot"])
+				st_card.set_meta("rest_pos", targets[i]["pos"])
+				st_card.set_meta("rest_rot", float(targets[i]["rot"]))
 	if _mat_bg != null:
 		_mat_bg.queue_redraw()
 
@@ -972,22 +1219,20 @@ func _process(delta: float) -> void:
 	if _spotlight_rect != null:
 		_spotlight_rect.color.a = _spotlight_alpha
 
-	# Trauma micro screen-shake strictly on inner stage layers (never fights VBoxContainer layout!)
+	# Trauma micro screen-shake strictly on inner stage layers (all 4 layers locked in phase — zero drift!)
 	if _shake_amp > 0.08:
 		_shake_amp = maxf(0.0, _shake_amp - dt * 32.0)
 		var off := Vector2(_rng.randf_range(-_shake_amp, _shake_amp), _rng.randf_range(-_shake_amp * 0.72, _shake_amp * 0.72))
 		if _card_layer != null:
 			_card_layer.position = off
+		if _bg_vfx_layer != null:
+			_bg_vfx_layer.position = off
 		if _mat_bg != null:
 			_mat_bg.position = off * 0.5
 		if _vfx_layer != null:
 			_vfx_layer.position = off
 	elif _card_layer != null and _card_layer.position != Vector2.ZERO:
-		_card_layer.position = Vector2.ZERO
-		if _mat_bg != null:
-			_mat_bg.position = Vector2.ZERO
-		if _vfx_layer != null:
-			_vfx_layer.position = Vector2.ZERO
+		_reset_stage_layer_offsets()
 
 	# Continuous slanted monsoon rain & drifting dark diesel mist
 	var st_sz := _stage_area.size if _stage_area != null else Vector2(960, 560)
@@ -1072,14 +1317,14 @@ func _process(delta: float) -> void:
 			var u := float(o["t"]) / float(o["dur"])
 			if u >= 1.0:
 				_displayed_scrap = mini(int(ProfileStore.data.get("scrap", 0)), _displayed_scrap + int(o["amount"]))
-				_scrap_lbl.text = "SCRAP: %d" % _displayed_scrap
+				_sync_currency_displays()
 				NoirAudio.play_sfx("scrap_tick", _rng.randf_range(0.92, 1.08), -3.0)
 			else:
 				kept_o.append(o)
 		_scrap_orbs = kept_o
 		if _scrap_orbs.is_empty():
 			_displayed_scrap = int(ProfileStore.data.get("scrap", 0))
-			_scrap_lbl.text = "SCRAP: %d" % _displayed_scrap
+			_sync_currency_displays()
 
 	if _mat_bg != null:
 		_mat_bg.queue_redraw()
@@ -1117,21 +1362,34 @@ func _draw_tactical_mat() -> void:
 		c.draw_rect(Rect2(mx - w * 0.5, my - h * 0.5, w, h), Color(0.14, 0.19, 0.20, a), true)
 		c.draw_rect(Rect2(mx - w * 0.34, my - h * 0.28, w * 0.68, h * 0.56), Color(0.18, 0.23, 0.24, a * 0.7), true)
 
-	# Weathered Military Drop-Zone Target Reticle (olive-steel & oxidized brass)
-	var r_outer := minf(sz.x, sz.y) * 0.41
+	# Weathered Military Drop-Zone Target Reticle (shared horizon for both pouch & 5-card arc!)
+	var ret_cy := cy - 12.0
+	var r_outer := minf(sz.x, sz.y) * 0.36
 	var r_inner := r_outer * 0.68
-	c.draw_arc(Vector2(cx, cy), r_outer, 0.0, TAU, 72, Color(0.46, 0.54, 0.44, 0.18), 1.3)
-	c.draw_arc(Vector2(cx, cy), r_inner, 0.0, TAU, 56, Color(0.76, 0.56, 0.24, 0.14), 1.0)
+	c.draw_arc(Vector2(cx, ret_cy), r_outer, 0.0, TAU, 72, Color(0.46, 0.54, 0.44, 0.18), 1.3)
+	c.draw_arc(Vector2(cx, ret_cy), r_inner, 0.0, TAU, 56, Color(0.76, 0.56, 0.24, 0.14), 1.0)
 	var tick_col := Color(0.78, 0.58, 0.25, 0.32)
-	c.draw_line(Vector2(cx - r_outer - 18, cy), Vector2(cx - r_outer + 10, cy), tick_col, 1.5)
-	c.draw_line(Vector2(cx + r_outer - 10, cy), Vector2(cx + r_outer + 18, cy), tick_col, 1.5)
-	c.draw_line(Vector2(cx, cy - r_outer - 14), Vector2(cx, cy - r_outer + 10), tick_col, 1.5)
-	c.draw_line(Vector2(cx, cy + r_outer - 10), Vector2(cx, cy + r_outer + 14), tick_col, 1.5)
+	c.draw_line(Vector2(cx - r_outer - 18, ret_cy), Vector2(cx - r_outer + 10, ret_cy), tick_col, 1.5)
+	c.draw_line(Vector2(cx + r_outer - 10, ret_cy), Vector2(cx + r_outer + 18, ret_cy), tick_col, 1.5)
+	c.draw_line(Vector2(cx, ret_cy - r_outer - 14), Vector2(cx, ret_cy - r_outer + 10), tick_col, 1.5)
+	c.draw_line(Vector2(cx, ret_cy + r_outer - 10), Vector2(cx, ret_cy + r_outer + 12), tick_col, 1.5)
+
+	# Precision calibrated bottom azimuth ruler ticks + corner registration fiducials (SL24 / XCR1!)
+	var rx := 16.0
+	var ridx := 0
+	while rx < sz.x - 16.0:
+		var t_h := 7.0 if (ridx % 10 == 0) else (4.0 if (ridx % 5 == 0) else 2.5)
+		c.draw_line(Vector2(rx, sz.y - 2.0), Vector2(rx, sz.y - 2.0 - t_h), Color(0.55, 0.64, 0.60, 0.28), 1.0)
+		rx += 8.0
+		ridx += 1
+	for fp in [Vector2(18, 28), Vector2(sz.x - 18, 28), Vector2(18, sz.y - 24), Vector2(sz.x - 18, sz.y - 24)]:
+		c.draw_line(fp - Vector2(5, 0), fp + Vector2(5, 0), ThemePalette.SIGNAL_ORANGE * Color(1, 1, 1, 0.45), 1.0)
+		c.draw_line(fp - Vector2(0, 5), fp + Vector2(0, 5), ThemePalette.SIGNAL_ORANGE * Color(1, 1, 1, 0.45), 1.0)
 
 	# Weathered stenciled bay markings on steel deck corners
 	if ThemePalette.font_mono != null:
-		c.draw_string(ThemePalette.font_mono, Vector2(14, 20), "DROP DECK 09 // WET STORAGE", HORIZONTAL_ALIGNMENT_LEFT, 260, 9, Color(0.48, 0.54, 0.50, 0.42))
-		c.draw_string(ThemePalette.font_mono, Vector2(sz.x - 210, sz.y - 10), "SECTOR: MONSOON CANOPY", HORIZONTAL_ALIGNMENT_RIGHT, 196, 9, Color(0.48, 0.54, 0.50, 0.36))
+		c.draw_string(ThemePalette.font_mono, Vector2(28, 20), "DROP DECK 09 // WET STORAGE", HORIZONTAL_ALIGNMENT_LEFT, 260, 9, Color(0.52, 0.60, 0.56, 0.50))
+		c.draw_string(ThemePalette.font_mono, Vector2(sz.x - 224, sz.y - 14), "SECTOR: MONSOON CANOPY", HORIZONTAL_ALIGNMENT_RIGHT, 196, 9, Color(0.52, 0.60, 0.56, 0.44))
 
 
 func _draw_bg_vfx_layer() -> void:

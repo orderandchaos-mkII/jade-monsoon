@@ -1,0 +1,111 @@
+name: Jade Monsoon CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+concurrency:
+  group: "ci-${{ github.ref }}"
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  GODOT_VERSION: "4.8-stable"
+  GODOT_DIR: "/tmp/godot-4.8-stable"
+
+jobs:
+  verify:
+    name: Godot Tests, Neural Parity & Web Integrity
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - name: Verify Python ML scripts & WebAssembly bundle integrity
+        run: |
+          python3 -m py_compile ml/*.py
+          python3 - <<'PY'
+          import json, os, re
+
+          # 1. Verify distilled neural weights magic header ("JMNT")
+          jmnet = "data/neural_student.jmnet"
+          assert os.path.isfile(jmnet), f"Missing {jmnet}"
+          with open(jmnet, "rb") as f:
+              assert f.read(4) == b"JMNT", "Invalid .jmnet magic header"
+          print(f"[PASS] {jmnet} verified ({os.path.getsize(jmnet):,} bytes)")
+
+          # 2. Verify docs/play WebAssembly files exist, stay < 100 MiB, and match GODOT_CONFIG fileSizes
+          html_path = "docs/play/index.html"
+          assert os.path.isfile(html_path), f"Missing {html_path}"
+          html = open(html_path, encoding="utf-8").read()
+          m = re.search(r"const GODOT_CONFIG = (\{.*?\});", html)
+          assert m, "Missing GODOT_CONFIG in docs/play/index.html"
+          cfg = json.loads(m.group(1))
+          for fname, expected_sz in cfg["fileSizes"].items():
+              fpath = os.path.join("docs/play", fname)
+              assert os.path.isfile(fpath), f"Missing {fpath}"
+              actual_sz = os.path.getsize(fpath)
+              assert actual_sz == expected_sz, (
+                  f"Size mismatch for {fpath}: disk={actual_sz} vs index.html={expected_sz}. "
+                  "Re-export Web release!"
+              )
+              assert actual_sz < 100 * 1024 * 1024, f"{fpath} exceeds GitHub 100 MiB limit!"
+              print(f"[PASS] {fpath} size exact match ({actual_sz:,} bytes)")
+          PY
+
+      - name: Cache Godot ${{ env.GODOT_VERSION }} headless binary
+        id: cache-godot
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.GODOT_DIR }}
+          key: godot-linux-x86_64-${{ env.GODOT_VERSION }}
+
+      - name: Install Godot ${{ env.GODOT_VERSION }} Linux x86_64
+        if: steps.cache-godot.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "${GODOT_DIR}"
+          curl -fSL \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip" \
+            -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d "${GODOT_DIR}"
+          rm -f /tmp/godot.zip
+          chmod +x "${GODOT_DIR}"/Godot_v*.x86_64
+
+      - name: Cache Godot imported resources
+        uses: actions/cache@v4
+        with:
+          path: .godot/imported
+          key: godot-imported-${{ env.GODOT_VERSION }}-${{ hashFiles('assets/**', 'shaders/**', 'export_presets.cfg') }}
+          restore-keys: |
+            godot-imported-${{ env.GODOT_VERSION }}-
+
+      - name: Import Godot project & generate class cache
+        run: |
+          GODOT_BIN=$(ls "${GODOT_DIR}"/Godot_v*.x86_64 | head -n 1)
+          echo "GODOT_BIN=${GODOT_BIN}" >> "$GITHUB_ENV"
+          "${GODOT_BIN}" --version
+          "${GODOT_BIN}" --headless --path . --import
+
+      - name: Run headless unit & ruleset test suite (236+ assertions)
+        run: |
+          "${GODOT_BIN}" --headless --path . --script tests/run_tests.gd
+
+      - name: Run pure-GDScript Neural Student parity & latency test
+        run: |
+          "${GODOT_BIN}" --headless --path . --script tests/test_student_parity.gd
+
+      - name: Run ML Worker action-space parity selftest (100% legal coverage)
+        run: |
+          "${GODOT_BIN}" --headless --path . --script tools/ml_worker.gd -- --mode=selftest --games=6 --preset=blitz
+
+      - name: Run headless UI & tutorial scene smoke tests
+        run: |
+          "${GODOT_BIN}" --headless --path . tests/TestUISmoke.tscn

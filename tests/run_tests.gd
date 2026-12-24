@@ -32,6 +32,9 @@ func _initialize() -> void:
 	_test_combat_and_priority(card_db)
 	_test_profile_and_packs()
 	_test_ai_vs_ai_simulation(card_db)
+	_test_scripted_tutorial(card_db)
+	_test_advanced_tutorial(card_db)
+	_test_1upt_transports_and_air_overflight(card_db)
 
 	print("=== RESULTS: %d passed, %d failed ===" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
@@ -357,3 +360,800 @@ func _test_ai_vs_ai_simulation(card_db: Node) -> void:
 		safety, int(eng.state["round"]), str(eng.state["win_reason"])
 	])
 	_assert(int(eng.state["winner"]) in [0, 1], "Valid winner determined: Player %d" % (int(eng.state["winner"]) + 1))
+
+
+func _test_scripted_tutorial(card_db: Node) -> void:
+	print("\n[9] Testing Deterministic Field Bootcamp Tutorial (All 14 Steps & Fixed Enemy Moves)...")
+	var tut := TutorialController.new()
+	_assert(tut.load_script(), "Loaded data/tutorial_boot_camp.json cleanly")
+
+	var eng := MatchEngine.new()
+	var init_res := eng.init_match(tut.build_match_config("Cadet"), card_db)
+	_assert(init_res["ok"], "Tutorial match initialized on curated 7x5 bootcamp sector")
+	_assert(int(eng.state["map"]["width"]) == 7 and int(eng.state["map"]["height"]) == 5, "Tutorial map is compact 7x5")
+	_assert(bool(eng.state["reveal_all"]) and bool(eng.state["disable_clock"]), "Tutorial disables clock & reveals map for clear enemy observation")
+	var tview0 := eng.get_view_for_player(0)
+	_assert(int(tview0.get("viewer", -1)) == 0 and tview0.get("map", {}).get("tiles", {}).size() == 35, "FogOfWar projection works cleanly with reveal_all tutorial mode")
+
+	# Helper to step enemy moves automatically whenever Player 1 needs to act
+	var step_enemy := func() -> void:
+		var g := 0
+		while eng.state["phase"] != "game_over" and g < 20:
+			g += 1
+			var ph := str(eng.state["phase"])
+			var needs := false
+			if ph == "initiative_bid" and not bool(eng.state["players"][1]["bid_submitted"]):
+				needs = true
+			elif ph == "action" and int(eng.state["active_player"]) == 1:
+				needs = true
+			elif ph == "combat_priority":
+				var ps := str(eng.state["combat"].get("awaiting_priority", ""))
+				var pp := int(eng.state["combat"]["defender_idx"]) if ps == "defender" else int(eng.state["combat"]["attacker_idx"])
+				if pp == 1:
+					needs = true
+			if not needs:
+				break
+			var eact := tut.choose_enemy_action(eng)
+			var eres := eng.execute_action(1, eact)
+			_assert(eres["ok"], "Fixed enemy action executed cleanly (%s)" % str(eact.get("type", "")))
+			tut.on_action_executed(eng, 1, eact)
+
+	var play_p0 := func(action: Dictionary) -> Dictionary:
+		var chk := tut.validate_player_action(eng, action)
+		if not bool(chk.get("ok", false)):
+			return chk
+		var r := eng.execute_action(0, action)
+		if r["ok"]:
+			tut.on_action_executed(eng, 0, action)
+		return r
+
+	var find_hand_idx := func(cid: String) -> int:
+		var h: Array = eng.state["players"][0]["hand"]
+		for i in range(h.size()):
+			if str(h[i].get("id", "")) == cid:
+				return i
+		return -1
+
+	var find_army_at := func(tk: String) -> String:
+		for aid in eng.state["armies"].keys():
+			var a: Dictionary = eng.state["armies"][aid]
+			if int(a["owner"]) == 0 and HexMath.key(Vector2i(int(a["x"]), int(a["y"]))) == tk:
+				return aid
+		return ""
+
+	# Step 01: Verify strict lock rejects 0 bid, then submit 1 MP bid
+	_assert(not play_p0.call({"type": "BID_INITIATIVE", "bid": {}})["ok"], "Strict lock rejects wrong 0-bid on Step 01")
+	_assert(play_p0.call({"type": "BID_INITIATIVE", "bid": {"manpower": 1}})["ok"], "Step 01: Bid 1 Manpower accepted")
+	step_enemy.call()
+	_assert(eng.state["phase"] == "action" and int(eng.state["active_player"]) == 0 and int(eng.state["players"][0]["ap"]) == 10, "Scripted Initiative roll guarantees Player goes FIRST with 10 AP")
+
+	# Step 02: Deploy Field Pump Station (Collector) onto Alloy Node [1,3] -> live Alloy income jumps from +2 -> +5/R!
+	var barge_wrong: int = find_hand_idx.call("riv_gunboat")
+	_assert(not play_p0.call({"type": "DEPLOY_CARD", "card_index": barge_wrong, "target_key": "1,2"})["ok"], "Strict lock rejects off-script unit on Step 02")
+	var col_i: int = find_hand_idx.call("riv_collector")
+	_assert(col_i >= 0 and play_p0.call({"type": "DEPLOY_CARD", "card_index": col_i, "target_key": "1,3"})["ok"], "Step 02: Deployed Field Pump Station (Collector) onto Alloy node [1,3]")
+	var tv_col := FogOfWar.project_for_player(eng.state, 0)
+	_assert(int(tv_col["players"][0]["income"]["total"]["alloy"]) == 5 and int(tv_col["players"][0]["income"]["active_collectors"]) == 1, "Live HUD income projection jumps Alloy rate from +2/R to +5/R after Collector built")
+
+	# Step 03: Call 0-AP Sling-Load Supply Drop -> spends 1 AL, immediately gains +2 MP & +1 JU (0 AP!)
+	var ap_before_sd: int = int(eng.state["players"][0]["ap"])
+	var mp_before_sd: int = int(eng.state["players"][0]["resources"]["manpower"])
+	var sd_i: int = find_hand_idx.call("riv_event_airdrop")
+	_assert(sd_i >= 0 and play_p0.call({"type": "PLAY_SUPPLY_DROP", "card_index": sd_i})["ok"], "Step 03: Fired 0-AP Sling-Load Supply Drop")
+	_assert(int(eng.state["players"][0]["ap"]) == ap_before_sd and int(eng.state["players"][0]["resources"]["manpower"]) == mp_before_sd + 2, "Supply Drop cost 0 AP and immediately added +2 MP & +1 JU")
+
+	# Step 04: Click DRAW · 1AP to pull an extra card mid-turn
+	var hand_before_draw: int = eng.state["players"][0]["hand"].size()
+	_assert(play_p0.call({"type": "DRAW_CARD"})["ok"], "Step 04: Drew extra card via DRAW · 1AP")
+	_assert(eng.state["players"][0]["hand"].size() == hand_before_draw + 1, "Hand grew by +1 card cleanly after DRAW · 1AP")
+
+	# Step 05: Deploy Delta Monitor Barge to [1,2]
+	var barge_i: int = find_hand_idx.call("riv_gunboat")
+	_assert(barge_i >= 0 and play_p0.call({"type": "DEPLOY_CARD", "card_index": barge_i, "target_key": "1,2"})["ok"], "Step 05: Deployed Delta Monitor Barge to HQ [1,2]")
+
+	# Step 06: Deploy Col. Smoke Halvorsen to [1,2]
+	var hero_i: int = find_hand_idx.call("riv_hero_colonel")
+	_assert(hero_i >= 0 and play_p0.call({"type": "DEPLOY_CARD", "card_index": hero_i, "target_key": "1,2"})["ok"], "Step 06: Deployed Col. 'Smoke' Halvorsen to HQ [1,2]")
+
+	# Step 07: Move army [1,2] -> [2,2]
+	var a12: String = find_army_at.call("1,2")
+	_assert(a12 != "" and play_p0.call({"type": "MOVE_ARMY", "army_id": a12, "target_key": "2,2"})["ok"], "Step 07: Marched army [1,2] -> [2,2]")
+
+	# Step 08: End phase -> Enemy deploys Symbiote Striders & seizes Resin Grove [3,2]; Upkeep pays +5 AL & enemy scores +1 VP!
+	_assert(play_p0.call({"type": "END_ACTION_PHASE"})["ok"], "Step 08: Ended Round 1 Action Phase")
+	step_enemy.call()
+	var enemy_on_grove := false
+	for a in eng.state["armies"].values():
+		if int(a["owner"]) == 1 and HexMath.key(Vector2i(int(a["x"]), int(a["y"]))) == "3,2":
+			enemy_on_grove = true
+	_assert(enemy_on_grove and int(eng.state["round"]) == 2 and eng.state["phase"] == "initiative_bid", "Fixed enemy deployed Symbiote Striders & seized Resin Grove [3,2] before Round 2")
+	_assert(int(eng.state["players"][0]["resources"]["alloy"]) == 5 and int(eng.state["players"][1]["vp"]) == 1, "Round 1 Upkeep paid +5 Alloy from HQ+Collector and scored +1 VP for enemy holding Grove [3,2]")
+
+	# Step 09: Round 2 bid 0 -> scripted win
+	_assert(play_p0.call({"type": "BID_INITIATIVE", "bid": {}})["ok"], "Step 09: Submitted 0-resource Round 2 bid")
+	step_enemy.call()
+	_assert(eng.state["phase"] == "action" and int(eng.state["active_player"]) == 0, "Round 2 Initiative won cleanly")
+
+	# Step 10 & 11: Assault [2,2] -> [3,2], End Phase -> enters Battle Arena Pre-Combat!
+	var a22: String = find_army_at.call("2,2")
+	_assert(a22 != "" and play_p0.call({"type": "MOVE_ARMY", "army_id": a22, "target_key": "3,2"})["ok"], "Step 10: Staged Contested Battle on [3,2]")
+	_assert(play_p0.call({"type": "END_ACTION_PHASE"})["ok"], "Step 11: Ended Round 2 Action Phase")
+	step_enemy.call()
+	_assert(eng.state["phase"] == "combat_priority" and str(eng.state["combat"]["stage"]) == "pre_combat", "Battle Arena opened in Pre-Combat window for player inspection")
+	_assert(int(eng.state["combat"]["att_stats"]["atk_dice"]) == 5 and int(eng.state["combat"]["def_stats"]["def_dice"]) == 4, "Literal 1-to-1 dice pools: Barge(3)+Halvorsen(2)=5 ATK vs Striders(2)+Ruins(2)=4 DEF")
+
+	# Step 12: Roll Symbol Dice -> [CRIT, SURGE(+1), -, -, -] vs [SHIELD, CTR, CTR, -] -> DEF -1 DMG / ATT -2 DMG
+	_assert(play_p0.call({"type": "COMBAT_RESPONSE", "choice": "pass"})["ok"], "Step 12: Rolled engagement symbol dice")
+	step_enemy.call()
+	_assert(str(eng.state["combat"]["stage"]) == "post_roll" and int(eng.state["combat"]["att_roll"]["crits"]) == 1 and int(eng.state["combat"]["att_roll"]["surge_hits"]) == 1 and int(eng.state["combat"]["def_roll"]["total_counters"]) == 2 and int(eng.state["combat"]["tentative_att_damage"]) == 1 and int(eng.state["combat"]["tentative_def_damage"]) == 2, "Symbol dice produced exact 1 CRIT (pierce) + 1 SURGE vs 1 SHIELD + 2 COUNTERS (DEF -1 / ATT -2)")
+
+	# Step 13: Spend Hero Fate -> Enemy fixedly responds with Hallucinogenic Mist on top of Stack!
+	_assert(not play_p0.call({"type": "COMBAT_RESPONSE", "choice": "pass"})["ok"], "Strict lock requires spending Hero Fate on Step 13")
+	_assert(play_p0.call({"type": "COMBAT_RESPONSE", "choice": "fate"})["ok"], "Step 13: Committed Hero Fate onto Stack")
+	step_enemy.call()
+	_assert(eng.state["combat"]["stack"].size() == 2 and str(eng.state["combat"]["stack"][1]["card"]["id"]) == "myc_tactic_bloom", "Fixed enemy responded with Hallucinogenic Mist on top of Stack")
+
+	# Step 14: Counter with Wild Weasel ECM Jam!
+	var ecm_i: int = find_hand_idx.call("riv_event_chaff")
+	_assert(ecm_i >= 0 and play_p0.call({"type": "COMBAT_RESPONSE", "choice": "card", "card_index": ecm_i})["ok"], "Step 14: Played Wild Weasel ECM Jam to counter Hallucinogenic Mist")
+	step_enemy.call()
+
+	# Step 15: Resolve Counter-ECM (auto-fizzles Hallucinogenic Mist, leaving Hero Fate!)
+	_assert(play_p0.call({"type": "COMBAT_RESPONSE", "choice": "pass"})["ok"], "Step 15: Resolved Counter-ECM (Hallucinogenic Mist cancelled)")
+	step_enemy.call()
+
+	# Step 16: Resolve Hero Fate (rerolls 3 blanks into [CRIT, HIT, HIT] -> 4 DMG lethal on Symbiote Striders!)
+	_assert(play_p0.call({"type": "COMBAT_RESPONSE", "choice": "pass"})["ok"], "Step 16: Resolved Hero Fate reroll & applied lethal damage")
+	_assert(eng.state["phase"] == "combat_resolved" and bool(eng.state["combat"]["attacker_won"]) and int(eng.state["combat"]["att_roll"]["crits"]) == 2 and int(eng.state["combat"]["tentative_att_damage"]) == 4, "Hero Fate rerolled into 2 CRIT + 3 HIT (4 DMG lethal), wiping Symbiote Striders & capturing [3,2]")
+	_assert(eng.state["combat"].get("def_lost_entities", []).size() == 1, "Fallen enemy card preserved in def_lost_entities for KIA display")
+
+	# Verify live Grove VP projection: held [3,2] scores +1 VP/R; abandoning it drops scoring owner to -1 (0 VP/R)!
+	var tv_held := FogOfWar.project_for_player(eng.state, 0)
+	_assert(int(tv_held["map"]["tiles"]["3,2"]["grove_scoring_owner"]) == 0 and int(tv_held["players"][0]["vp_per_round"]) == 1, "Captured Grove [3,2] projects SCORING +1 VP/R while army holds it")
+	var saved_armies: Dictionary = eng.state["armies"].duplicate(true)
+	eng.state["armies"].clear()
+	var tv_unheld := FogOfWar.project_for_player(eng.state, 0)
+	_assert(int(tv_unheld["map"]["tiles"]["3,2"]["grove_scoring_owner"]) == -1 and int(tv_unheld["players"][0]["vp_per_round"]) == 0, "Abandoned Grove without supplied facility immediately projects UNHELD (0 VP/R)")
+	eng.state["armies"] = saved_armies
+
+	# Step 17: Continue Match -> Round 2 Upkeep scores +1 VP for Player 0 from [3,2] & Tutorial completes cleanly!
+	_assert(play_p0.call({"type": "CONTINUE_COMBAT"})["ok"], "Step 17: Acknowledged battle victory")
+	_assert(int(eng.state["players"][0]["vp"]) == 1, "Round 2 Upkeep scored +1 VP for Player holding Resin Grove [3,2]")
+	_assert(tut.completed and eng.state["phase"] == "game_over" and int(eng.state["winner"]) == 0, "Field Bootcamp Tutorial (17 steps) completed cleanly with Commander Victory!")
+
+
+func _test_advanced_tutorial(card_db: Node) -> void:
+	print("\n[9b] Testing Advanced Ops Tutorial (Mercenaries, Majority VP, Flying Overflight, FOBs & HQ Destruction)...")
+	var tut := TutorialController.new()
+	_assert(tut.load_script(TutorialController.ADVANCED_SCRIPT_PATH), "Loaded data/tutorial_advanced_ops.json cleanly")
+	var eng := MatchEngine.new()
+	var init_res := eng.init_match(tut.build_match_config("Commander"), card_db)
+	_assert(init_res["ok"], "Advanced Ops match initialized cleanly with initial_armies & Neutral Enclave")
+	_assert(not eng.state["map"]["tiles"]["2,3"].get("enclave", {}).is_empty(), "Neutral Mercenary Enclave spawned on [2,3]")
+
+	var play_p0 := func(act: Dictionary) -> Dictionary:
+		var chk := tut.validate_player_action(eng, act)
+		if not chk["ok"]:
+			return chk
+		var r := eng.execute_action(0, act)
+		if r["ok"]:
+			tut.on_action_executed(eng, 0, act)
+		return r
+
+	var step_enemy := func() -> void:
+		var g := 0
+		while g < 24 and eng.state["phase"] != "game_over":
+			g += 1
+			var ph := str(eng.state["phase"])
+			var need := false
+			if ph == "initiative_bid" and not bool(eng.state["players"][1]["bid_submitted"]):
+				need = true
+			elif (ph == "action" or ph == "combat_order") and int(eng.state["active_player"]) == 1:
+				need = true
+			elif ph == "combat_priority":
+				var side := str(eng.state["combat"].get("awaiting_priority", ""))
+				var target := int(eng.state["combat"]["defender_idx"]) if side == "defender" else int(eng.state["combat"]["attacker_idx"])
+				need = (target == 1)
+			if not need:
+				break
+			var eact := tut.choose_enemy_action(eng)
+			var er := eng.execute_action(1, eact)
+			_assert(er["ok"], "Advanced Ops enemy action executed cleanly (%s)" % str(eact.get("type", "")))
+
+	var find_hand := func(cid: String) -> int:
+		var h: Array = eng.state["players"][0]["hand"]
+		for i in range(h.size()):
+			if str(h[i].get("id", "")) == cid:
+				return i
+		return -1
+
+	var find_army := func(tk: String) -> String:
+		for aid in eng.state["armies"].keys():
+			var a: Dictionary = eng.state["armies"][aid]
+			if int(a["owner"]) == 0 and HexMath.key(Vector2i(int(a["x"]), int(a["y"]))) == tk:
+				return aid
+		return ""
+
+	# Step 01: Bid 0 -> scripted win
+	_assert(play_p0.call({"type": "BID_INITIATIVE", "bid": {}})["ok"], "Adv Step 01: Saved resources with 0 bid")
+	step_enemy.call()
+	_assert(eng.state["phase"] == "action" and int(eng.state["active_player"]) == 0, "Adv Round 1 Initiative won")
+
+	# Step 02: Bribe Neutral Mercenary Enclave at [2,3]
+	var dir_b1 := tut.compute_ui_directive(FogOfWar.project_for_player(eng.state, 0), "", "", {}, "")
+	var dir_b2 := tut.compute_ui_directive(FogOfWar.project_for_player(eng.state, 0), "", "", {}, "2,3")
+	_assert(str(dir_b1["highlight_kind"]) == "hex_bribe" and str(dir_b2["highlight_kind"]) == "bribe_btn", "Tutorial UI directive spotlights Enclave hex then [BRIBE ENCLAVE] button")
+	_assert(play_p0.call({"type": "BRIBE_ENCLAVE", "target_key": "2,3"})["ok"], "Adv Step 02: Bribed Neutral Mercenary Enclave at [2,3]")
+	_assert(find_army.call("2,3") != "", "Bribed Delta River Raiders joined Player 0 on [2,3]")
+
+	# Step 03: Move bribed Raiders [2,3] -> [3,3] -> Ties Groves 1-1 (0 VP/R Majority deadlock!)
+	_assert(play_p0.call({"type": "MOVE_ARMY", "army_id": find_army.call("2,3"), "target_key": "3,3"})["ok"], "Adv Step 03: Seized South Grove [3,3]")
+	var v_tie := FogOfWar.project_for_player(eng.state, 0)
+	_assert(int(v_tie["players"][0]["vp_per_round"]) == 0 and int(v_tie["players"][1]["vp_per_round"]) == 0, "1-1 Grove tie drops BOTH players to 0 VP/R under Majority Control")
+
+	# Step 04: Deploy Neutral Flying Mercenary (Hired Rotor-Skiff) onto HQ [1,2]
+	var gun_i: int = find_hand.call("merc_gunship")
+	_assert(gun_i >= 0 and play_p0.call({"type": "DEPLOY_CARD", "card_index": gun_i, "target_key": "1,2"})["ok"], "Adv Step 04: Deployed Neutral Flying Mercenary (Hired Rotor-Skiff) to HQ [1,2]")
+
+	# Step 05: Fly over enemy ground wall [2,1]/[3,2] onto North Ridge Grove [3,1] -> 2-1 Majority (+1 VP/R!)
+	_assert(play_p0.call({"type": "MOVE_ARMY", "army_id": find_army.call("1,2"), "target_key": "3,1"})["ok"], "Adv Step 05: Flew over enemy ground line to North Grove [3,1]")
+	var v_maj := FogOfWar.project_for_player(eng.state, 0)
+	_assert(int(v_maj["players"][0]["groves_held"]) == 2 and int(v_maj["players"][0]["vp_per_round"]) == 1, "2-1 Grove majority immediately projects +1 VP/R")
+
+	# Step 06: End Round 1 -> scores +1 Majority VP!
+	_assert(play_p0.call({"type": "END_ACTION_PHASE"})["ok"], "Adv Step 06: Ended Round 1")
+	step_enemy.call()
+	_assert(int(eng.state["round"]) == 2 and int(eng.state["players"][0]["vp"]) == 1 and int(eng.state["players"][1]["vp"]) == 0, "Round 1 Upkeep awarded +1 Majority VP (01-00)")
+
+	# Step 07: Bid 1 MP on Round 2
+	_assert(play_p0.call({"type": "BID_INITIATIVE", "bid": {"manpower": 1}})["ok"], "Adv Step 07: Bid 1 MP on Round 2")
+	step_enemy.call()
+
+	# Step 08: Build Modular Field Outpost (FOB) on [4,1] next to advanced Rotor-Skiff [3,1]
+	var fob_i: int = find_hand.call("merc_fob")
+	_assert(fob_i >= 0 and play_p0.call({"type": "DEPLOY_CARD", "card_index": fob_i, "target_key": "4,1"})["ok"], "Adv Step 08: Built Forward Operating Base (FOB) at [4,1]")
+
+	# Step 09: Spawn Hired Demolition Crawler directly at new FOB [4,1]
+	var siege_i: int = find_hand.call("merc_siege_crawler")
+	_assert(siege_i >= 0 and play_p0.call({"type": "DEPLOY_CARD", "card_index": siege_i, "target_key": "4,1"})["ok"], "Adv Step 09: Deployed Siege Crawler directly at FOB [4,1]")
+
+	# Step 10 & 11: Coordinated HQ Assault (FOB Siege Crawler [4,1] + Range-2 Rotor-Skiff [3,1] -> Enemy HQ [5,2])
+	_assert(play_p0.call({"type": "MOVE_ARMY", "army_id": find_army.call("4,1"), "target_key": "5,2"})["ok"], "Adv Step 10: Committed FOB Siege Crawler against Enemy HQ [5,2]")
+	_assert(play_p0.call({"type": "MOVE_ARMY", "army_id": find_army.call("3,1"), "target_key": "5,2"})["ok"], "Adv Step 11: Coordinated Range-2 Rotor-Skiff strike on Enemy HQ [5,2]")
+
+	# Step 12: End Phase -> opens Battle Arena on Enemy HQ [5,2]
+	_assert(play_p0.call({"type": "END_ACTION_PHASE"})["ok"], "Adv Step 12: Ended Round 2 to trigger HQ siege")
+	step_enemy.call()
+	_assert(eng.state["phase"] == "combat_priority" and int(eng.state["combat"]["att_stats"]["siege_hits"]) == 2, "HQ Siege opened with +2 locked SIEGE hits")
+
+	# Step 13: Roll Dice -> 7+ lethal damage obliterates Enemy HQ -> instant Decapitation Victory!
+	_assert(play_p0.call({"type": "COMBAT_RESPONSE", "choice": "pass"})["ok"], "Adv Step 13: Rolled lethal HQ Siege volley")
+	step_enemy.call()
+	_assert(tut.completed and eng.state["phase"] == "game_over" and int(eng.state["winner"]) == 0 and (not bool(eng.state["players"][1]["hq_alive"])), "Advanced Ops completed cleanly with real HQ Decapitation Victory (Command Firebase destroyed)!")
+
+
+func _test_1upt_transports_and_air_overflight(card_db: Node) -> void:
+	print("\n[10] Testing 1-Unit-Per-Tile, Per-Card APC Transports, Unload-While-Attacking & Air Overflight...")
+	# Verify per-card transport capacities (1, 2, 3)
+	_assert(int(card_db.get_card("riv_huey").get("transport_capacity", 0)) == 1, "Valkyrie-77 VTOL has per-card transport capacity 1")
+	_assert(int(card_db.get_card("riv_amtrac_apc").get("transport_capacity", 0)) == 2, "Delta Amtrac Carrier has per-card transport capacity 2")
+	_assert(int(card_db.get_card("kur_noir_dread_skiff").get("transport_capacity", 0)) == 3, "Midnight Syndicate Yacht has per-card transport capacity 3")
+
+	var eng := MatchEngine.new()
+	var cfg := {
+		"map_preset": "tutorial",
+		"custom_map": {
+			"width": 7, "height": 5, "vp_target": 10, "max_rounds": 8,
+			"hq_spawns": ["1,2", "5,2"], "default_terrain": "clearing", "tiles": {}
+		},
+		"seed": 777,
+		"decks": [card_db.starter_decks[0], card_db.starter_decks[2]],
+		"validate_decks": false,
+		"reveal_all": true,
+	}
+	eng.init_match(cfg, card_db)
+	eng.execute_action(0, {"type": "BID_INITIATIVE", "bid": {"manpower": 2}})
+	eng.execute_action(1, {"type": "BID_INITIATIVE", "bid": {}})
+	eng.state["active_player"] = 0
+	eng.state["players"][0]["ap"] = 20
+	eng.state["players"][0]["resources"] = {"manpower": 20, "alloy": 20, "juice": 20, "resin": 20}
+	eng.state["players"][0]["hand"] = [
+		card_db.get_card("riv_gunboat").duplicate(true),     # 0: regular armor
+		card_db.get_card("riv_gunboat").duplicate(true),     # 1: 2nd regular armor (should be blocked on same hex!)
+		card_db.get_card("riv_hero_colonel").duplicate(true),# 2: Hero (should attach to unit hex!)
+		card_db.get_card("riv_amtrac_apc").duplicate(true),  # 3: APC Cap 2
+		card_db.get_card("riv_lrrp").duplicate(true),        # 4: Troop 1 (deploy directly into APC!)
+		card_db.get_card("riv_lrrp").duplicate(true),        # 5: Troop 2 (deploy adjacent, move into APC!)
+		card_db.get_card("riv_lrrp").duplicate(true),        # 6: Troop 3 (should be rejected when APC 2/2 full!)
+	]
+
+	# 1. Strict 1UPT + Hero attachment
+	_assert(eng.execute_action(0, {"type": "DEPLOY_CARD", "card_index": 0, "target_key": "1,2"})["ok"], "Deployed 1st unit onto open HQ [1,2]")
+	_assert(not eng.execute_action(0, {"type": "DEPLOY_CARD", "card_index": 0, "target_key": "1,2"})["ok"], "1UPT rejects deploying 2nd regular unit onto occupied [1,2]")
+	_assert(eng.execute_action(0, {"type": "DEPLOY_CARD", "card_index": 1, "target_key": "1,2"})["ok"], "Hero attaches cleanly onto friendly unit hex [1,2]")
+
+	# 2. APC Per-Card Capacity (2) — Deploy directly into APC + Move into APC + Reject overflow!
+	_assert(eng.execute_action(0, {"type": "DEPLOY_CARD", "card_index": 1, "target_key": "1,1"})["ok"], "Deployed Delta Amtrac Carrier (Cap 2) onto open adjacent [1,1]")
+	var apc_id := eng._find_army_at("1,1", 0)
+	_assert(apc_id != "" and MatchEngine.get_transport_capacity(eng.state["armies"][apc_id]) == 2, "APC army reports transport capacity 2")
+	_assert(eng.execute_action(0, {"type": "DEPLOY_CARD", "card_index": 1, "target_key": "1,1"})["ok"], "Troop 1 deployed directly into APC cargo bay on [1,1]")
+	_assert(eng.state["armies"][apc_id]["cargo"].size() == 1, "APC cargo bay holds 1/2 troops")
+	_assert(eng.execute_action(0, {"type": "DEPLOY_CARD", "card_index": 1, "target_key": "0,2"})["ok"], "Troop 2 deployed onto open tile [0,2]")
+	var t2_id := eng._find_army_at("0,2", 0)
+	_assert(eng.execute_action(0, {"type": "MOVE_ARMY", "army_id": t2_id, "target_key": "1,1"})["ok"], "Troop 2 moved into APC [1,1] to embark")
+	_assert(eng.state["armies"][apc_id]["cargo"].size() == 2 and not eng.state["armies"].has(t2_id), "APC cargo bay now full (2/2) and embarked troop merged into cargo")
+	_assert(not eng.execute_action(0, {"type": "DEPLOY_CARD", "card_index": 1, "target_key": "1,1"})["ok"], "APC at full 2/2 capacity rejects 3rd troop deployment")
+
+	# 3. Adjacent-Only Attack + Unload While Attacking + Embarked Troops Don't Fight Inside APC!
+	# Place enemy squad on [3,2] (distance 2 from APC on [1,1] -> must move adjacent first!)
+	eng.state["armies"]["e_target"] = {
+		"id": "e_target", "owner": 1, "x": 3, "y": 2,
+		"units": [eng._instantiate_entity(card_db.get_card("myc_drones"), 1)],
+		"hero": {}, "cargo": [], "stealthed": false, "moved_this_round": false, "unloaded_this_round": false, "committed_to": "",
+	}
+	_assert(not eng.execute_action(0, {"type": "STAGE_ATTACK", "army_id": apc_id, "target_key": "3,2"})["ok"], "Melee APC at distance 2 cannot attack [3,2] without moving adjacent")
+	_assert(eng.execute_action(0, {"type": "MOVE_ARMY", "army_id": apc_id, "target_key": "2,2"})["ok"], "Loaded APC moves to [2,2] adjacent to enemy [3,2]")
+	# Check that APC attacking alone does NOT count cargo dice!
+	var solo_cmb := CombatResolver.start_combat(eng.state, 0, 1, [apc_id], "3,2", {apc_id: "2,2"}, eng.rng)
+	_assert(int(solo_cmb["att_stats"]["atk_dice"]) == int(eng.state["armies"][apc_id]["units"][0]["attack"]) + 1, "Embarked cargo does NOT roll dice inside APC (only APC + open clearing armor charge)")
+
+	# Stage attack from APC on [2,2] -> [3,2], THEN unload cargo onto free adjacent [2,1] while APC is attacking!
+	_assert(eng.execute_action(0, {"type": "STAGE_ATTACK", "army_id": apc_id, "target_key": "3,2"})["ok"], "APC commits adjacent attack [2,2] -> [3,2] after moving")
+	var un_res := eng.execute_action(0, {"type": "UNLOAD_CARGO", "army_id": apc_id, "cargo_index": 0, "target_key": "2,1"})
+	_assert(un_res["ok"], "APC unloads embarked troop (0 AP) onto free adjacent [2,1] EVEN WHILE ATTACKING [3,2]")
+	var un_aid := str(un_res.get("unloaded_army_id", ""))
+	_assert(un_aid != "" and eng.state["armies"][apc_id]["cargo"].size() == 1, "Unloaded troop spawned on [2,1] (APC cargo now 1/2)")
+	_assert(eng.execute_action(0, {"type": "STAGE_ATTACK", "army_id": un_aid, "target_key": "3,2"})["ok"], "Freshly unloaded troop immediately joins coordinated assault [2,1] -> [3,2]")
+	_assert(eng.state["contested_battles"][0]["attacker_army_ids"].size() == 2, "Both APC [2,2] and unloaded troops [2,1] coordinate in one Battle Arena clash")
+
+	# Verify 1UPT preservation on victory: wipe enemy, ONLY 1 lead melee attacker advances to [3,2], other stays on own tile!
+	var bat_cmb := CombatResolver.start_combat(eng.state, 0, 1, [apc_id, un_aid], "3,2", {apc_id: "2,2", un_aid: "2,1"}, eng.rng)
+	bat_cmb["stage"] = "post_roll"
+	bat_cmb["tentative_att_damage"] = 6
+	bat_cmb["tentative_def_damage"] = 0
+	CombatResolver.finalize_combat(eng.state, bat_cmb)
+	var occ_32 := eng._find_army_at("3,2", 0)
+	var occ_21 := eng._find_army_at("2,1", 0)
+	_assert(occ_32 == apc_id and occ_21 == un_aid, "On victory, lead melee attacker advances onto [3,2] while 2nd attacker stays on [2,1] (strict 1UPT preserved!)")
+
+	# 4. Flying Chopper Overflight: flies OVER ground enemy, BLOCKED by enemy Anti-Air & enemy Air!
+	eng.state["armies"].clear()
+	eng.state["contested_battles"].clear()
+	# Narrow 1-hex corridor by placing enemy ground units on flanking tiles [2,1] and [2,3] too
+	eng.state["armies"]["chopper"] = {
+		"id": "chopper", "owner": 0, "x": 1, "y": 2,
+		"units": [eng._instantiate_entity(card_db.get_card("riv_huey"), 0)],
+		"hero": {}, "cargo": [], "stealthed": false, "moved_this_round": false, "unloaded_this_round": false, "committed_to": "",
+	}
+	eng.state["armies"]["e_gnd_mid"] = {
+		"id": "e_gnd_mid", "owner": 1, "x": 2, "y": 2,
+		"units": [eng._instantiate_entity(card_db.get_card("myc_drones"), 1)],
+		"hero": {}, "cargo": [], "stealthed": false, "moved_this_round": false, "unloaded_this_round": false, "committed_to": "",
+	}
+	eng.state["armies"]["e_gnd_top"] = {
+		"id": "e_gnd_top", "owner": 1, "x": 2, "y": 1,
+		"units": [eng._instantiate_entity(card_db.get_card("myc_drones"), 1)],
+		"hero": {}, "cargo": [], "stealthed": false, "moved_this_round": false, "unloaded_this_round": false, "committed_to": "",
+	}
+	eng.state["armies"]["e_gnd_bot"] = {
+		"id": "e_gnd_bot", "owner": 1, "x": 2, "y": 3,
+		"units": [eng._instantiate_entity(card_db.get_card("myc_drones"), 1)],
+		"hero": {}, "cargo": [], "stealthed": false, "moved_this_round": false, "unloaded_this_round": false, "committed_to": "",
+	}
+	# Ensure chopper can move 2+ hexes straight through column x=2 to [3,2]!
+	eng.state["armies"]["chopper"]["units"][0]["move"] = 2
+	var air_moves_gnd := eng.get_valid_move_hexes(0, "chopper")
+	_assert(air_moves_gnd.has("3,2") and not air_moves_gnd.has("2,2"), "Chopper flies OVER ground enemy wall at [2,1]/[2,2]/[2,3] to land at [3,2] (cannot land on enemy)")
+
+	# Now replace wall with enemy Anti-Air -> blocks chopper overflight to [3,2]!
+	for ek in ["e_gnd_mid", "e_gnd_top", "e_gnd_bot"]:
+		eng.state["armies"][ek]["units"] = [eng._instantiate_entity(card_db.get_card("rus_flak_walker"), 1)]
+	var air_moves_aa := eng.get_valid_move_hexes(0, "chopper")
+	_assert(not air_moves_aa.has("3,2"), "Enemy Anti-Air blocks chopper overflight to [3,2]")
+
+	# Now replace wall with enemy Flying units -> also blocks chopper overflight to [3,2]!
+	for ek2 in ["e_gnd_mid", "e_gnd_top", "e_gnd_bot"]:
+		eng.state["armies"][ek2]["units"] = [eng._instantiate_entity(card_db.get_card("myc_wasp"), 1)]
+	var air_moves_air := eng.get_valid_move_hexes(0, "chopper")
+	_assert(not air_moves_air.has("3,2"), "Enemy Flying units block chopper overflight to [3,2]")
+
+	# 5. FOB Placement Rules: No FOB at game start; ONLY 1 hex away from an advanced unit (2+ hexes from HQ)!
+	var eng_fob := MatchEngine.new()
+	eng_fob.init_match({
+		"map_preset": "standard", "seed": 4242,
+		"decks": [card_db.starter_decks[0], card_db.starter_decks[2]],
+		"validate_decks": false,
+	}, card_db)
+	var opening_has_fob := false
+	for oc in eng_fob.state["players"][0]["hand"]:
+		if str(oc.get("card_type", "")) == "facility" and MatchEngine.is_fob_kind(str(oc.get("facility_kind", ""))):
+			opening_has_fob = true
+	_assert(not opening_has_fob, "Opening hand never starts with an unplayable FOB/Outpost card")
+	eng_fob.execute_action(0, {"type": "BID_INITIATIVE", "bid": {"manpower": 2}})
+	eng_fob.execute_action(1, {"type": "BID_INITIATIVE", "bid": {}})
+	eng_fob.state["active_player"] = 0
+	eng_fob.state["players"][0]["ap"] = 10
+	eng_fob.state["players"][0]["resources"] = {"manpower": 15, "alloy": 15, "juice": 15, "resin": 15}
+	eng_fob.state["players"][0]["hand"] = [
+		card_db.get_card("riv_outpost").duplicate(true),
+		card_db.get_card("riv_firebase").duplicate(true),
+	]
+	var hq_f := str(eng_fob.state["players"][0]["hq_key"])
+	var hq_fp := HexMath.parse_key(hq_f)
+	var near_2 := HexMath.key(Vector2i(hq_fp.x + 2, hq_fp.y))
+	_assert(not eng_fob.execute_action(0, {"type": "DEPLOY_CARD", "card_index": 0, "target_key": near_2})["ok"], "Cannot place FOB at start of game with no advanced units")
+	# Unit sitting on HQ or 1 hex from HQ is NOT an advanced unit yet -> still rejected!
+	eng_fob.state["armies"]["u_home"] = {
+		"id": "u_home", "owner": 0, "x": hq_fp.x + 1, "y": hq_fp.y,
+		"units": [eng_fob._instantiate_entity(card_db.get_card("riv_lrrp"), 0)],
+		"hero": {}, "cargo": [], "stealthed": false, "moved_this_round": false, "unloaded_this_round": false, "committed_to": "",
+	}
+	_assert(not eng_fob.execute_action(0, {"type": "DEPLOY_CARD", "card_index": 0, "target_key": near_2})["ok"], "Cannot place FOB next to a unit still within 1 hex of HQ")
+	# Advance unit to 2 hexes from HQ -> can now place FOB on an open hex 1 hex away from that advanced unit!
+	eng_fob.state["armies"]["u_home"]["x"] = hq_fp.x + 2
+	eng_fob.state["armies"]["u_home"]["y"] = hq_fp.y
+	var fob_ok_k := HexMath.key(Vector2i(hq_fp.x + 3, hq_fp.y))
+	var fob_far_k := HexMath.key(Vector2i(hq_fp.x + 4, hq_fp.y))
+	eng_fob.state["map"]["tiles"][fob_ok_k]["facility"] = {}
+	eng_fob.state["map"]["tiles"][fob_ok_k]["enclave"] = {}
+	_assert(not eng_fob.execute_action(0, {"type": "DEPLOY_CARD", "card_index": 0, "target_key": fob_far_k})["ok"], "Cannot place FOB 2 hexes away from advanced unit")
+	_assert(eng_fob.execute_action(0, {"type": "DEPLOY_CARD", "card_index": 0, "target_key": fob_ok_k})["ok"], "Placed FOB cleanly 1 hex away from advanced friendly unit!")
+
+	# 6. Stress-discovered invariants: Tech transport grant, Hero-surviving carrier cargo bailout, Enclave-bribe battle refresh, Flash-drop 1UPT overflow!
+	eng_fob.state["players"][0]["hand"] = [card_db.get_card("sol_tech_beacon").duplicate(true)]
+	eng_fob.state["players"][0]["ap"] = 6
+	eng_fob.state["players"][0]["resources"] = {"manpower": 15, "alloy": 15, "juice": 15, "resin": 15}
+	var attach_res := eng_fob.execute_action(0, {"type": "ATTACH_TECH", "card_index": 0, "army_id": "u_home"})
+	_assert(attach_res["ok"] and MatchEngine.get_transport_capacity(eng_fob.state["armies"]["u_home"]) == 1, "Attaching mobile_spawn Tech grants +1 transport capacity cleanly")
+
+	# Hero-surviving carrier cargo bailout invariant
+	var bail_army := {
+		"id": "bail_car", "owner": 0, "x": hq_fp.x + 2, "y": hq_fp.y,
+		"units": [], "hero": eng_fob._instantiate_entity(card_db.get_card("riv_hero_doc"), 0),
+		"cargo": [eng_fob._instantiate_entity(card_db.get_card("riv_grunts"), 0)],
+		"stealthed": false, "moved_this_round": false, "unloaded_this_round": false, "committed_to": "",
+	}
+	eng_fob.state["armies"]["bail_car"] = bail_army
+	CombatResolver._bail_out_excess_cargo(eng_fob.state, eng_fob.state["armies"]["bail_car"], {"phase_log": []})
+	_assert(eng_fob.state["armies"]["bail_car"]["cargo"].is_empty(), "Excess cargo bails out when carrier unit dies leaving non-carrier Hero")
+
+	# Enclave bribed after attack staged updates defender_idx cleanly (no ghost neutral collision!)
+	var enc_k := HexMath.key(Vector2i(hq_fp.x + 3, hq_fp.y))
+	eng_fob.state["map"]["tiles"][enc_k]["facility"] = {}
+	eng_fob.state["armies"]["bribed_foe"] = {
+		"id": "bribed_foe", "owner": 1, "x": hq_fp.x + 3, "y": hq_fp.y,
+		"units": [eng_fob._instantiate_entity(card_db.get_card("myc_drones"), 1)],
+		"hero": {}, "cargo": [], "stealthed": false, "moved_this_round": false, "unloaded_this_round": false, "committed_to": "",
+	}
+	eng_fob.state["contested_battles"] = [{
+		"id": "bat_enc_test", "target_key": enc_k, "attacker_idx": 0, "defender_idx": -1,
+		"attacker_army_ids": ["u_home"], "from_keys": {"u_home": HexMath.key(Vector2i(hq_fp.x + 2, hq_fp.y))},
+	}]
+	eng_fob._prune_invalid_battles()
+	_assert(eng_fob.state["contested_battles"].size() == 1 and int(eng_fob.state["contested_battles"][0]["defender_idx"]) == 1, "Battle targeting bribed Neutral Enclave refreshes defender_idx to enemy owner")
+
+	# Strict 1UPT post-combat Flash Drop overflow spreads excess surviving unit onto open adjacent hex
+	var before_armies: int = eng_fob.state["armies"].size()
+	CombatResolver._place_overflow_units_1upt(eng_fob.state, [eng_fob._instantiate_entity(card_db.get_card("riv_grunts"), 0)], 0, HexMath.key(Vector2i(hq_fp.x + 2, hq_fp.y)), {"phase_log": []})
+	_assert(eng_fob.state["armies"].size() == before_armies + 1, "Post-combat Flash Drop overflow spawns onto open adjacent hex preserving strict 1UPT")
+
+	# 7. Rock-Paper-Scissors Counter Mechanics: bribe_master non-zero floor, Siege +2 AP vs Heavy Armor, Radar jamming Ambush, Solari Flank Discipline!
+	var kur_deck := {
+		"id": "t_kur", "name": "KurTest", "primary_faction": "kuronoir", "factions": ["kuronoir"], "hq_id": "kur_hq",
+		"cards": [{"id": "kur_fixers", "count": 3}],
+	}
+	var sol_deck := {
+		"id": "t_sol", "name": "SolTest", "primary_faction": "solari", "factions": ["solari"], "hq_id": "sol_hq_bastion",
+		"cards": [{"id": "sol_fusiliers", "count": 3}],
+	}
+	var eng_rps := MatchEngine.new()
+	eng_rps.init_match({"map_preset": "blitz", "seed": 7777, "decks": [kur_deck, sol_deck], "validate_decks": false}, card_db)
+	var disc_raiders := eng_rps.get_effective_bribe_cost(0, {"manpower": 1, "alloy": 1, "juice": 1, "resin": 0})
+	var disc_sum: int = int(disc_raiders["manpower"]) + int(disc_raiders["alloy"]) + int(disc_raiders["juice"]) + int(disc_raiders["resin"])
+	_assert(disc_sum == 2, "bribe_master grants crisp -1 discount on 1/1/1 enclave without dropping to 0 cost (cost=%d)" % disc_sum)
+
+	# Siege vs Heavy Armor: locks +2 AP CRIT AND bypasses Heavy Armor -1 standard-hit reduction!
+	eng_rps.state["armies"] = {
+		"att_siege": {
+			"id": "att_siege", "owner": 0, "x": 4, "y": 3,
+			"units": [eng_rps._instantiate_entity(card_db.get_card("myc_burrow_grub"), 0)],
+			"hero": {}, "cargo": [], "stealthed": false, "moved_this_round": false, "unloaded_this_round": false, "committed_to": "",
+		},
+		"def_heavy": {
+			"id": "def_heavy", "owner": 1, "x": 5, "y": 3,
+			"units": [eng_rps._instantiate_entity(card_db.get_card("rus_crusher"), 1)],
+			"hero": {}, "cargo": [], "stealthed": false, "moved_this_round": false, "unloaded_this_round": false, "committed_to": "",
+		},
+	}
+	eng_rps.state["map"]["tiles"]["5,3"]["terrain"] = "clearing"
+	var rps_rng := RandomNumberGenerator.new()
+	rps_rng.seed = 42
+	var c_ap := CombatResolver.start_combat(eng_rps.state, 0, 1, ["att_siege"], "5,3", {"att_siege": "4,3"}, rps_rng)
+	_assert(int(c_ap["att_stats"]["ap_hits"]) == 2, "Siege locks +2 Armor-Piercing CRIT vs Heavy Armor")
+	c_ap["stage"] = "post_roll"
+	c_ap["att_roll"] = {"rolls": [4, 5]} # 2 standard hits
+	c_ap["def_roll"] = {"rolls": [1, 2]} # 0 blocks
+	CombatResolver._recalc_tentative_damage(c_ap)
+	_assert(int(c_ap["dmg_breakdown"]["def_heavy_reduce"]) == 0 and int(c_ap["tentative_att_damage"]) == 4, "Siege bypasses Heavy Armor -1 hit reduction (2 std + 2 AP CRIT = 4 DMG)")
+
+	# Radar Array jams enemy Ambush (stealth_strike) within 3 hexes, and Ion Storm disables Radar jamming!
+	eng_rps.state["armies"] = {
+		"att_amb": {
+			"id": "att_amb", "owner": 0, "x": 4, "y": 3,
+			"units": [eng_rps._instantiate_entity(card_db.get_card("kur_fixers"), 0)],
+			"hero": {}, "cargo": [], "stealthed": true, "moved_this_round": false, "unloaded_this_round": false, "committed_to": "",
+		},
+		"def_rad": {
+			"id": "def_rad", "owner": 1, "x": 5, "y": 3,
+			"units": [eng_rps._instantiate_entity(card_db.get_card("sol_scout_drone"), 1)],
+			"hero": {}, "cargo": [], "stealthed": false, "moved_this_round": false, "unloaded_this_round": false, "committed_to": "",
+		},
+	}
+	var c_rad := CombatResolver.start_combat(eng_rps.state, 0, 1, ["att_amb"], "5,3", {"att_amb": "4,3"}, rps_rng)
+	_assert(bool(c_rad["att_stats"]["radar_jammed"]) and int(c_rad["att_stats"]["ambush_bonus"]) == 0, "Radar Array jams enemy Stealth Ambush strike within 3 hexes")
+	eng_rps.state["weather"] = "weather_ion"
+	CombatResolver._recompute_preview_stats(eng_rps.state, c_rad)
+	_assert((not bool(c_rad["att_stats"]["radar_jammed"])) and int(c_rad["att_stats"]["ambush_bonus"]) == 1, "Ion Storm jams defender Radar Array, restoring Stealth Ambush")
+	eng_rps.state["weather"] = ""
+
+	# Solari command_aura fires on coordinated multi-hex flanks (2+ units) and NOT solo skirmishes
+	eng_rps.state["armies"] = {
+		"sol_1": {
+			"id": "sol_1", "owner": 1, "x": 5, "y": 3,
+			"units": [eng_rps._instantiate_entity(card_db.get_card("sol_fusiliers"), 1)],
+			"hero": {}, "cargo": [], "stealthed": false, "moved_this_round": false, "unloaded_this_round": false, "committed_to": "",
+		},
+		"sol_2": {
+			"id": "sol_2", "owner": 1, "x": 5, "y": 4,
+			"units": [eng_rps._instantiate_entity(card_db.get_card("sol_fusiliers"), 1)],
+			"hero": {}, "cargo": [], "stealthed": false, "moved_this_round": false, "unloaded_this_round": false, "committed_to": "",
+		},
+		"kur_def": {
+			"id": "kur_def", "owner": 0, "x": 4, "y": 3,
+			"units": [eng_rps._instantiate_entity(card_db.get_card("kur_fixers"), 0)],
+			"hero": {}, "cargo": [], "stealthed": false, "moved_this_round": false, "unloaded_this_round": false, "committed_to": "",
+		},
+	}
+	var c_solo := CombatResolver.start_combat(eng_rps.state, 1, 0, ["sol_1"], "4,3", {"sol_1": "5,3"}, rps_rng)
+	var c_flank := CombatResolver.start_combat(eng_rps.state, 1, 0, ["sol_1", "sol_2"], "4,3", {"sol_1": "5,3", "sol_2": "5,4"}, rps_rng)
+	_assert((not bool(c_solo["att_stats"]["surge_active"])) and bool(c_flank["att_stats"]["surge_active"]) and str(c_flank["att_stats"]["surge_reason"]) == "SOLARI DISCIPLINE", "Solari command_aura activates SURGE on coordinated flank assaults (not lone solo attacks)")
+
+	# AP DRAW_CARD per-turn cap test: allows up to MatchEngine.MAX_AP_DRAWS_PER_TURN, blocks excess, resets next round
+	var eng_draw := MatchEngine.new()
+	eng_draw.init_match({"map_preset": "blitz", "seed": 8888, "decks": [card_db.starter_decks[0], card_db.starter_decks[1]]}, card_db)
+	eng_draw.execute_action(0, {"type": "BID_INITIATIVE", "bid": {}})
+	eng_draw.execute_action(1, {"type": "BID_INITIATIVE", "bid": {}})
+	var act_p := int(eng_draw.state["active_player"])
+	# Shrink hand so hand limit doesn't interfere
+	eng_draw.state["players"][act_p]["hand"] = eng_draw.state["players"][act_p]["hand"].slice(0, 2)
+	for di in range(MatchEngine.MAX_AP_DRAWS_PER_TURN):
+		var dr := eng_draw.execute_action(act_p, {"type": "DRAW_CARD"})
+		_assert(dr["ok"], "AP DRAW_CARD #%d succeeds within per-turn cap (%d)" % [di + 1, MatchEngine.MAX_AP_DRAWS_PER_TURN])
+	var dr_over := eng_draw.execute_action(act_p, {"type": "DRAW_CARD"})
+	_assert(not dr_over["ok"], "AP DRAW_CARD beyond per-turn cap (%d) is cleanly rejected" % MatchEngine.MAX_AP_DRAWS_PER_TURN)
+	eng_draw.execute_action(act_p, {"type": "END_ACTION_PHASE"})
+	eng_draw.execute_action(1 - act_p, {"type": "END_ACTION_PHASE"})
+	_assert(int(eng_draw.state["players"][act_p]["ap_draws_this_round"]) == 0, "ap_draws_this_round resets to 0 on next round upkeep")
+
+	# New Rules Tests: 5-Grove Quincunx, Escalating Initiative Bids, Majority VP Scoring, Deep Flanker Reach
+	var bmap := MapGenerator.generate("blitz", 4242)
+	var b_groves := 0
+	for k_bg in bmap["tiles"].keys():
+		if bool(bmap["tiles"][k_bg]["is_grove"]):
+			b_groves += 1
+	_assert(b_groves == 5 and str(bmap["tiles"]["5,3"]["terrain"]) == "spore" and str(bmap["tiles"]["4,1"]["terrain"]) == "ridge" and str(bmap["tiles"]["4,5"]["terrain"]) == "canopy", "Blitz generates 5-Grove Central Quincunx (Spore hub + Ridge North + Canopy South)")
+
+	_assert(MatchEngine.initiative_cost_for_bonus_dice(1) == 1 and MatchEngine.initiative_cost_for_bonus_dice(2) == 2 and MatchEngine.initiative_cost_for_bonus_dice(3) == 4 and MatchEngine.initiative_cost_for_bonus_dice(4) == 6 and MatchEngine.initiative_cost_for_bonus_dice(5) == 9, "Escalating initiative die costs match 1, 1, 2, 2, 3 (cumulative 1, 2, 4, 6, 9)")
+	_assert(MatchEngine.initiative_bonus_dice_for_spend(3, 4) == 2 and MatchEngine.initiative_bonus_dice_for_spend(4, 4) == 3 and MatchEngine.initiative_bonus_dice_for_spend(6, 4) == 4, "Escalating bonus dice calculation awards exact threshold dice")
+
+	# Majority VP scoring: 2-2 tie scores 0 VP; 3-2 scores +1 VP only to leader
+	var eng_maj := MatchEngine.new()
+	eng_maj.init_match({"map_preset": "blitz", "seed": 4242, "decks": [card_db.starter_decks[0], card_db.starter_decks[1]]}, card_db)
+	eng_maj.state["armies"] = {
+		"m_p0_a": {"id": "m_p0_a", "owner": 0, "x": 4, "y": 1, "units": [eng_maj._instantiate_entity(card_db.get_card("riv_grunts"), 0)], "hero": {}, "cargo": [], "stealthed": false, "moved_this_round": false, "unloaded_this_round": false, "committed_to": ""},
+		"m_p0_b": {"id": "m_p0_b", "owner": 0, "x": 4, "y": 5, "units": [eng_maj._instantiate_entity(card_db.get_card("riv_grunts"), 0)], "hero": {}, "cargo": [], "stealthed": false, "moved_this_round": false, "unloaded_this_round": false, "committed_to": ""},
+		"m_p1_a": {"id": "m_p1_a", "owner": 1, "x": 6, "y": 1, "units": [eng_maj._instantiate_entity(card_db.get_card("sol_fusiliers"), 1)], "hero": {}, "cargo": [], "stealthed": false, "moved_this_round": false, "unloaded_this_round": false, "committed_to": ""},
+		"m_p1_b": {"id": "m_p1_b", "owner": 1, "x": 6, "y": 5, "units": [eng_maj._instantiate_entity(card_db.get_card("sol_fusiliers"), 1)], "hero": {}, "cargo": [], "stealthed": false, "moved_this_round": false, "unloaded_this_round": false, "committed_to": ""},
+	}
+	var inc_tie0 := MatchEngine.compute_player_income_breakdown(eng_maj.state, 0)
+	var inc_tie1 := MatchEngine.compute_player_income_breakdown(eng_maj.state, 1)
+	_assert(int(inc_tie0["groves_held"]) == 2 and int(inc_tie0["vp_per_round"]) == 0 and int(inc_tie1["vp_per_round"]) == 0, "2-2 Grove deadlock projects 0 VP/R for both players")
+	eng_maj.state["armies"]["m_p0_c"] = {"id": "m_p0_c", "owner": 0, "x": 5, "y": 3, "units": [eng_maj._instantiate_entity(card_db.get_card("riv_grunts"), 0)], "hero": {}, "cargo": [], "stealthed": false, "moved_this_round": false, "unloaded_this_round": false, "committed_to": ""}
+	var inc_lead0 := MatchEngine.compute_player_income_breakdown(eng_maj.state, 0)
+	var inc_lead1 := MatchEngine.compute_player_income_breakdown(eng_maj.state, 1)
+	_assert(int(inc_lead0["groves_held"]) == 3 and int(inc_lead0["vp_per_round"]) == 1 and int(inc_lead1["vp_per_round"]) == 0, "3-2 Grove majority projects +1 VP/R for leader and 0 VP/R for trailer")
+
+	# Deep Recon Scout (stealth/recon) can move freely behind enemy lines outside supply tether to raid back Groves!
+	eng_maj.state["armies"]["deep_scout"] = {"id": "deep_scout", "owner": 0, "x": 5, "y": 1, "units": [eng_maj._instantiate_entity(card_db.get_card("riv_lrrp"), 0)], "hero": {}, "cargo": [], "stealthed": true, "moved_this_round": false, "unloaded_this_round": false, "committed_to": ""}
+	eng_maj.state["map"]["tiles"]["6,1"]["enclave"] = {}
+	eng_maj.state["armies"].erase("m_p1_a")
+	var scout_moves := eng_maj.get_valid_move_hexes(0, "deep_scout")
+	_assert(scout_moves.has("6,1"), "Deep Recon Scout operates beyond supply tether to raid enemy back Grove [6,1]")
+
+	# 1-6 Tactical Weapon Range Tiers + Spotter Visibility + Standoff 0-Counter Tests!
+	_assert(int(card_db.get_card("sol_fusiliers").get("range", 1)) == 2 and int(card_db.get_card("riv_grunts").get("range", 1)) == 2, "General firefight infantry have weapon Range 2")
+	_assert(int(card_db.get_card("riv_lrrp").get("range", 1)) == 3 and int(card_db.get_card("merc_sniper_pair").get("range", 1)) == 4, "Snipers have weapon Range 3-4")
+	_assert(int(card_db.get_card("sol_howitzer").get("range", 1)) == 5 and int(card_db.get_card("rus_monolith_strider").get("range", 1)) == 6 and int(card_db.get_card("riv_silo").get("range", 1)) == 6, "Heavy Artillery & Ballistic Silos have weapon Range 5-6")
+	var eng_rng := MatchEngine.new()
+	eng_rng.init_match({"map_preset": "blitz", "seed": 4242, "decks": [card_db.starter_decks[0], card_db.starter_decks[1]]}, card_db)
+	eng_rng.execute_action(0, {"type": "BID_INITIATIVE", "bid": {"manpower": 2}})
+	eng_rng.execute_action(1, {"type": "BID_INITIATIVE", "bid": {}})
+	eng_rng.state["active_player"] = 0
+	eng_rng.state["players"][0]["ap"] = 10
+	eng_rng.state["armies"] = {
+		"arty_p0": {"id": "arty_p0", "owner": 0, "x": 1, "y": 3, "units": [eng_rng._instantiate_entity(card_db.get_card("sol_howitzer"), 0)], "hero": {}, "cargo": [], "stealthed": false, "moved_this_round": false, "unloaded_this_round": false, "committed_to": ""},
+		"vp_def_p1": {"id": "vp_def_p1", "owner": 1, "x": 5, "y": 3, "units": [eng_rng._instantiate_entity(card_db.get_card("sol_fusiliers"), 1)], "hero": {}, "cargo": [], "stealthed": false, "moved_this_round": false, "unloaded_this_round": false, "committed_to": ""},
+	}
+	eng_rng.state["map"]["tiles"]["5,3"]["owner"] = 1
+	# Without a forward spotter, Range-5 Artillery at HQ [1,3] cannot fire blindly into Fog of War at [5,3] (dist 4)!
+	var blind_tgts := eng_rng.get_valid_attack_hexes(0, "arty_p0")
+	_assert(not blind_tgts.has("5,3"), "Standoff Artillery cannot fire blindly into Fog of War without a Forward Spotter")
+	# Add a Recon spotter at [4,3] -> immediately illuminates [5,3] for Range-5 Artillery at HQ [1,3]!
+	eng_rng.state["armies"]["spotter_p0"] = {"id": "spotter_p0", "owner": 0, "x": 4, "y": 3, "units": [eng_rng._instantiate_entity(card_db.get_card("riv_lrrp"), 0)], "hero": {}, "cargo": [], "stealthed": false, "moved_this_round": false, "unloaded_this_round": false, "committed_to": ""}
+	var arty_tgts := eng_rng.get_valid_attack_hexes(0, "arty_p0")
+	_assert(arty_tgts.has("5,3") and int(arty_tgts["5,3"]["distance"]) == 4, "Spotted by Forward Recon, Range-5 Artillery at [1,3] targets enemy infantry holding Center VP Grove [5,3] at distance 4")
+	var rng_cr := RandomNumberGenerator.new()
+	rng_cr.seed = 99
+	var c_standoff := CombatResolver.start_combat(eng_rng.state, 0, 1, ["arty_p0"], "5,3", {"arty_p0": "1,3"}, rng_cr)
+	_assert(bool(c_standoff["def_outranged"]) and int(c_standoff["min_att_dist"]) == 4 and int(c_standoff["def_max_range"]) == 2, "Range-5 Artillery shelling Range-2 Infantry at dist 4 flags def_outranged=true")
+	c_standoff["stage"] = "post_roll"
+	c_standoff["att_roll"] = {"rolls": [6, 6, 5, 5]} # 4 lethal hits
+	c_standoff["def_roll"] = {"rolls": [3, 3, 6]}    # 3 counter bolts!
+	CombatResolver._recalc_tentative_damage(c_standoff)
+	_assert(int(c_standoff["tentative_def_damage"]) == 0 and int(c_standoff["tentative_att_damage"]) >= 3, "Outranged Range-2 VP defender deals 0 counter-fire damage back to Range-5 Artillery despite rolling 3 counter bolts")
+	CombatResolver.finalize_combat(eng_rng.state, c_standoff)
+	_assert((not eng_rng.state["armies"].has("vp_def_p1")) and int(eng_rng.state["map"]["tiles"]["5,3"]["owner"]) == -1, "Ranged artillery kill wipes defender off VP Grove [5,3] and immediately clears enemy Grove ownership")
+
+	# On-Map Tactical Smoke Screen Tests (Artillery Smoke Shell + Dual-Use Smoke Card + Standoff Blocking + 1-Opponent-Turn Decay)
+	var eng_sm := MatchEngine.new()
+	eng_sm.init_match({"map_preset": "blitz", "seed": 4242, "decks": [card_db.starter_decks[0], card_db.starter_decks[1]]}, card_db)
+	eng_sm.execute_action(0, {"type": "BID_INITIATIVE", "bid": {"manpower": 2}})
+	eng_sm.execute_action(1, {"type": "BID_INITIATIVE", "bid": {}})
+	eng_sm.state["active_player"] = 0
+	eng_sm.state["turn_order"] = [0, 1]
+	eng_sm.state["turn_order_pos"] = 0
+	eng_sm.state["players"][0]["ap"] = 10
+	eng_sm.state["players"][0]["resources"]["juice"] = 0
+	eng_sm.state["players"][1]["ap"] = 10
+	eng_sm.state["players"][1]["resources"]["juice"] = 5
+	eng_sm.state["players"][1]["resources"]["manpower"] = 5
+	eng_sm.state["armies"] = {
+		"mortar_p0": {"id": "mortar_p0", "owner": 0, "x": 1, "y": 3, "units": [eng_sm._instantiate_entity(card_db.get_card("riv_puff_mortar"), 0)], "hero": {}, "cargo": [], "stealthed": false, "moved_this_round": false, "unloaded_this_round": false, "committed_to": ""},
+		"screened_p0": {"id": "screened_p0", "owner": 0, "x": 5, "y": 3, "units": [eng_sm._instantiate_entity(card_db.get_card("riv_grunts"), 0)], "hero": {}, "cargo": [], "stealthed": false, "moved_this_round": false, "unloaded_this_round": false, "committed_to": ""},
+		"sniper_p1": {"id": "sniper_p1", "owner": 1, "x": 8, "y": 3, "units": [eng_sm._instantiate_entity(card_db.get_card("merc_sniper_pair"), 1)], "hero": {}, "cargo": [], "stealthed": false, "moved_this_round": false, "unloaded_this_round": false, "committed_to": ""},
+		"melee_p1": {"id": "melee_p1", "owner": 1, "x": 6, "y": 3, "units": [eng_sm._instantiate_entity(card_db.get_card("sol_cataphract"), 1)], "hero": {}, "cargo": [], "stealthed": false, "moved_this_round": false, "unloaded_this_round": false, "committed_to": ""},
+	}
+	var res_sm := eng_sm.execute_action(0, {"type": "SMOKE_HEX", "army_id": "mortar_p0", "target_key": "5,3"})
+	_assert(bool(res_sm["ok"]) and MatchEngine.is_tile_smoked(eng_sm.state["map"]["tiles"]["5,3"]), "Artillery/Mortar fires Smoke Shell onto [5,3] (1AP · 0JU)")
+	_assert(eng_sm.get_valid_attack_hexes(0, "mortar_p0").is_empty(), "Mortar cannot also fire lethal HE in the same round after firing Smoke")
+	# Player 0 ends turn -> Player 1's turn: Range-4 sniper at [8,3] is BLOCKED from shooting smoked [5,3], while adjacent melee [6,3] CAN still attack!
+	eng_sm.execute_action(0, {"type": "END_ACTION_PHASE"})
+	_assert(not eng_sm.get_valid_attack_hexes(1, "sniper_p1").has("5,3"), "Smoke Screen on [5,3] blocks enemy Range-4 Sniper standoff fire")
+	_assert(eng_sm.get_valid_attack_hexes(1, "melee_p1").has("5,3"), "Adjacent melee (dist 1) can still attack into a Smoked hex")
+	# Player 1 uses dual-use Smoke Cover card (merc_event_smoke) at 0 AP -> survives into Round 2 since P0 hasn't acted yet!
+	eng_sm.state["players"][1]["ap"] = 0
+	eng_sm.state["players"][1]["explored"]["6,3"] = true
+	eng_sm.state["players"][1]["hand"].append(card_db.get_card("merc_event_smoke").duplicate(true))
+	var sm_card_idx: int = eng_sm.state["players"][1]["hand"].size() - 1
+	var res_smc := eng_sm.execute_action(1, {"type": "SMOKE_HEX", "card_index": sm_card_idx, "target_key": "6,3"})
+	_assert(bool(res_smc["ok"]) and MatchEngine.is_tile_smoked(eng_sm.state["map"]["tiles"]["6,3"]), "Dual-use Smoke Cover card deploys on-map Smoke Screen onto [6,3] at 0 AP")
+	# Player 1 ends turn -> upkeep clears P0's smoke on [5,3] (P1 already acted), while P1's smoke on [6,3] persists into Round 2!
+	eng_sm.execute_action(1, {"type": "END_ACTION_PHASE"})
+	_assert(not MatchEngine.is_tile_smoked(eng_sm.state["map"]["tiles"]["5,3"]), "P0's Smoke on [5,3] dissipates cleanly after lasting 1 full opponent turn")
+	_assert(MatchEngine.is_tile_smoked(eng_sm.state["map"]["tiles"]["6,3"]), "P1's Smoke on [6,3] placed while going 2nd persists into Round 2 until P0 acts")
+
+	# Terrain LOS, Direct 1-Row Bypass, Artillery Indirect Arc + Min Range (2), and Aircraft Immunity Tests!
+	var eng_los := MatchEngine.new()
+	eng_los.init_match({"map_preset": "blitz", "seed": 4242, "decks": [card_db.starter_decks[0], card_db.starter_decks[1]]}, card_db)
+	eng_los.execute_action(0, {"type": "BID_INITIATIVE", "bid": {"manpower": 2}})
+	eng_los.execute_action(1, {"type": "BID_INITIATIVE", "bid": {}})
+	eng_los.state["active_player"] = 0
+	eng_los.state["players"][0]["ap"] = 10
+	eng_los.state["reveal_all"] = true
+	for k_clr in ["1,3", "2,3", "3,3", "4,3", "5,3", "6,3"]:
+		eng_los.state["map"]["tiles"][k_clr]["terrain"] = "clearing"
+		eng_los.state["map"]["tiles"][k_clr]["smoke"] = {}
+	eng_los.state["armies"] = {
+		"sniper_p0": {"id": "sniper_p0", "owner": 0, "x": 1, "y": 3, "units": [eng_los._instantiate_entity(card_db.get_card("merc_sniper_pair"), 0)], "hero": {}, "cargo": [], "stealthed": false, "moved_this_round": false, "unloaded_this_round": false, "committed_to": ""},
+		"arty_p0": {"id": "arty_p0", "owner": 0, "x": 1, "y": 4, "units": [eng_los._instantiate_entity(card_db.get_card("sol_howitzer"), 0)], "hero": {}, "cargo": [], "stealthed": false, "moved_this_round": false, "unloaded_this_round": false, "committed_to": ""},
+		"tgt_gnd": {"id": "tgt_gnd", "owner": 1, "x": 5, "y": 3, "units": [eng_los._instantiate_entity(card_db.get_card("sol_fusiliers"), 1)], "hero": {}, "cargo": [], "stealthed": false, "moved_this_round": false, "unloaded_this_round": false, "committed_to": ""},
+		"tgt_air": {"id": "tgt_air", "owner": 1, "x": 4, "y": 4, "units": [eng_los._instantiate_entity(card_db.get_card("riv_huey"), 1)], "hero": {}, "cargo": [], "stealthed": false, "moved_this_round": false, "unloaded_this_round": false, "committed_to": ""},
+		"adj_enemy": {"id": "adj_enemy", "owner": 1, "x": 2, "y": 4, "units": [eng_los._instantiate_entity(card_db.get_card("sol_cataphract"), 1)], "hero": {}, "cargo": [], "stealthed": false, "moved_this_round": false, "unloaded_this_round": false, "committed_to": ""},
+	}
+	# 1. Direct Fire bypasses 1 row of units, blocked by 2+ rows of units
+	eng_los.state["armies"]["row1"] = {"id": "row1", "owner": 0, "x": 2, "y": 3, "units": [eng_los._instantiate_entity(card_db.get_card("riv_grunts"), 0)], "hero": {}, "cargo": [], "stealthed": false, "moved_this_round": false, "unloaded_this_round": false, "committed_to": ""}
+	_assert(eng_los.get_valid_attack_hexes(0, "sniper_p0").has("5,3"), "Direct fire (Sniper R4) bypasses 1 row of units at [2,3]")
+	eng_los.state["armies"]["row2"] = {"id": "row2", "owner": 0, "x": 3, "y": 3, "units": [eng_los._instantiate_entity(card_db.get_card("riv_grunts"), 0)], "hero": {}, "cargo": [], "stealthed": false, "moved_this_round": false, "unloaded_this_round": false, "committed_to": ""}
+	_assert(not eng_los.get_valid_attack_hexes(0, "sniper_p0").has("5,3"), "Direct fire is blocked by 2+ rows of intervening units ([2,3] & [3,3])")
+	# 2. Artillery arcs cleanly over 2+ rows of units & Ridge/Canopy terrain!
+	eng_los.state["map"]["tiles"]["3,3"]["terrain"] = "ridge"
+	_assert(eng_los.get_valid_attack_hexes(0, "arty_p0").has("5,3"), "Indirect Artillery arcs cleanly over 2+ rows of units and Highland Ridges")
+	# 3. Artillery CANNOT target Aircraft and CANNOT fire inside minimum range (dist 1)!
+	_assert(not eng_los.get_valid_attack_hexes(0, "arty_p0").has("4,4"), "Indirect Artillery cannot target Flying Aircraft at [4,4]")
+	_assert(not eng_los.get_valid_attack_hexes(0, "arty_p0").has("2,4"), "Indirect Artillery cannot fire into adjacent minimum-range deadzone [2,4] (dist 1)")
+	# 4. Direct fire CAN target Aircraft, and Ridge blocks low-ground direct fire unless shooter is ON a Ridge!
+	eng_los.state["armies"].erase("row1")
+	eng_los.state["armies"].erase("row2")
+	_assert(eng_los.get_valid_attack_hexes(0, "sniper_p0").has("4,4"), "Direct fire (Sniper) CAN target Flying Aircraft at [4,4]")
+	_assert(not eng_los.get_valid_attack_hexes(0, "sniper_p0").has("5,3"), "Highland Ridge at [3,3] blocks low-ground direct fire from [1,3] to [5,3]")
+	# Strict elevation: Ridge -> Ridge -> low valley is still shadowed, while Ridge -> Ridge -> Ridge (or Ridge over deep Canopy) stays clear!
+	eng_los.state["map"]["tiles"]["1,3"]["terrain"] = "ridge"
+	_assert(not eng_los.get_valid_attack_hexes(0, "sniper_p0").has("5,3"), "Ridge [1,3] shooting across a 2nd Ridge [3,3] into low valley [5,3] is shadowed")
+	eng_los.state["map"]["tiles"]["5,3"]["terrain"] = "ridge"
+	_assert(eng_los.get_valid_attack_hexes(0, "sniper_p0").has("5,3"), "Ridge-to-Ridge fire [1,3] -> [5,3] clears intervening crest cleanly")
+	eng_los.state["map"]["tiles"]["5,3"]["terrain"] = "clearing"
+	# 5. Deep Jungle (2+ Dense Canopy) blocks low-ground direct fire; 1 Canopy hex stays open; Ridge overlooks deep Canopy; Smoke curtain blocks interior LOS!
+	eng_los.state["map"]["tiles"]["3,3"]["terrain"] = "canopy"
+	eng_los.state["map"]["tiles"]["4,3"]["terrain"] = "canopy"
+	_assert(eng_los.get_valid_attack_hexes(0, "sniper_p0").has("5,3"), "Shooter elevated on Highland Ridge [1,3] shoots over 2+ Dense Canopy hexes cleanly")
+	eng_los.state["map"]["tiles"]["1,3"]["terrain"] = "clearing"
+	_assert(not eng_los.get_valid_attack_hexes(0, "sniper_p0").has("5,3"), "2+ intervening Dense Canopy hexes ([3,3] & [4,3]) block low-ground direct fire")
+	eng_los.state["map"]["tiles"]["4,3"]["terrain"] = "clearing"
+	_assert(eng_los.get_valid_attack_hexes(0, "sniper_p0").has("5,3"), "Direct fire shoots across 1 intervening Dense Canopy hex [3,3]")
+	eng_los.state["map"]["tiles"]["2,3"]["smoke"] = {"owner": 1, "opp_acted": false}
+	_assert(not eng_los.get_valid_attack_hexes(0, "sniper_p0").has("5,3"), "Smoke curtain on interior hex [2,3] blocks direct Line of Sight")
+	# 6. Fog-of-War Terrain & Smoke Vision Shadows (ground spotter shadowed behind Ridge/Smoke, Flying recon sees over!)
+	eng_los.state["reveal_all"] = false
+	for k_f in eng_los.state["map"]["tiles"].keys():
+		eng_los.state["map"]["tiles"][k_f]["facility"] = {}
+	eng_los.state["map"]["tiles"]["2,3"]["smoke"] = {}
+	eng_los.state["map"]["tiles"]["3,3"]["terrain"] = "ridge"
+	eng_los.state["armies"] = {
+		"gnd_scout": {"id": "gnd_scout", "owner": 0, "x": 2, "y": 3, "units": [eng_los._instantiate_entity(card_db.get_card("riv_lrrp"), 0)], "hero": {}, "cargo": [], "stealthed": false, "moved_this_round": false, "unloaded_this_round": false, "committed_to": ""},
+		"hidden_tgt": {"id": "hidden_tgt", "owner": 1, "x": 4, "y": 3, "units": [eng_los._instantiate_entity(card_db.get_card("sol_fusiliers"), 1)], "hero": {}, "cargo": [], "stealthed": false, "moved_this_round": false, "unloaded_this_round": false, "committed_to": ""},
+	}
+	var vis_ridge_blk := FogOfWar.compute_visibility(eng_los.state, 0)
+	_assert(vis_ridge_blk["visible"].has("3,3") and not vis_ridge_blk["visible"].has("4,3"), "Ground Recon sees adjacent Highland Ridge [3,3] but is shadowed behind it at [4,3]")
+	eng_los.state["map"]["tiles"]["3,3"]["terrain"] = "clearing"
+	eng_los.state["map"]["tiles"]["3,3"]["smoke"] = {"owner": 1, "opp_acted": false}
+	var vis_smoke_blk := FogOfWar.compute_visibility(eng_los.state, 0)
+	_assert(vis_smoke_blk["visible"].has("3,3") and not vis_smoke_blk["visible"].has("4,3"), "Smoke curtain on [3,3] shadows ground Fog-of-War spotting behind it at [4,3]")
+	eng_los.state["armies"]["air_scout"] = {"id": "air_scout", "owner": 0, "x": 2, "y": 3, "units": [eng_los._instantiate_entity(card_db.get_card("riv_huey"), 0)], "hero": {}, "cargo": [], "stealthed": false, "moved_this_round": false, "unloaded_this_round": false, "committed_to": ""}
+	var vis_air_over := FogOfWar.compute_visibility(eng_los.state, 0)
+	_assert(vis_air_over["visible"].has("4,3"), "Flying unit sees over Ridge/Smoke shadows to spot [4,3]")
+	# 7. Unguarded Artillery deals 0 counter-fire when attacked by Adjacent melee (inside min range) OR by Aircraft!
+	eng_los.state["armies"] = {
+		"arty_p0": {"id": "arty_p0", "owner": 0, "x": 1, "y": 4, "units": [eng_los._instantiate_entity(card_db.get_card("sol_howitzer"), 0)], "hero": {}, "cargo": [], "stealthed": false, "moved_this_round": false, "unloaded_this_round": false, "committed_to": ""},
+		"tgt_air": {"id": "tgt_air", "owner": 1, "x": 4, "y": 4, "units": [eng_los._instantiate_entity(card_db.get_card("riv_huey"), 1)], "hero": {}, "cargo": [], "stealthed": false, "moved_this_round": false, "unloaded_this_round": false, "committed_to": ""},
+		"adj_enemy": {"id": "adj_enemy", "owner": 1, "x": 2, "y": 4, "units": [eng_los._instantiate_entity(card_db.get_card("sol_cataphract"), 1)], "hero": {}, "cargo": [], "stealthed": false, "moved_this_round": false, "unloaded_this_round": false, "committed_to": ""},
+	}
+	var rng_los := RandomNumberGenerator.new()
+	rng_los.seed = 77
+	var c_deadzone := CombatResolver.start_combat(eng_los.state, 1, 0, ["adj_enemy"], "1,4", {"adj_enemy": "2,4"}, rng_los)
+	_assert(bool(c_deadzone["def_outranged"]), "Adjacent melee rushing inside Artillery min range (dist 1) triggers 0 counter-fire (def_outranged=true)")
+	var c_air_raid := CombatResolver.start_combat(eng_los.state, 1, 0, ["tgt_air"], "1,4", {"tgt_air": "4,4"}, rng_los)
+	_assert(bool(c_air_raid["def_outranged"]), "Aircraft raiding unguarded Artillery triggers 0 counter-fire (Artillery cannot shoot Aircraft)")
+	# 8. Fog-of-War regressions caught by 100-game Round-Robin audit:
+	#    (a) COVERT_OP spy/sabotage cannot peek past a Ridge shadow into an unseen enemy facility
+	#    (b) STAGE_ATTACK at dist 1 does NOT leak an undetected ultra-stealthed enemy (Canopy + Smoke)
+	eng_los.state["reveal_all"] = false
+	eng_los.state["players"][0]["explored"] = {}
+	eng_los.state["players"][0]["ap"] = 10
+	eng_los.state["players"][0]["resources"]["juice"] = 5
+	for k_f2 in eng_los.state["map"]["tiles"].keys():
+		eng_los.state["map"]["tiles"][k_f2]["facility"] = {}
+		eng_los.state["map"]["tiles"][k_f2]["smoke"] = {}
+		eng_los.state["map"]["tiles"][k_f2]["terrain"] = "clearing"
+	eng_los.state["map"]["tiles"]["3,3"]["terrain"] = "ridge"
+	eng_los.state["map"]["tiles"]["4,3"]["facility"] = eng_los._instantiate_entity(card_db.get_card("sol_collector"), 1)
+	eng_los.state["map"]["tiles"]["2,2"]["terrain"] = "canopy"
+	eng_los.state["map"]["tiles"]["2,2"]["smoke"] = {"owner": 1, "opp_acted": false}
+	eng_los.state["armies"] = {
+		"spy_p0": {"id": "spy_p0", "owner": 0, "x": 2, "y": 3, "units": [eng_los._instantiate_entity(card_db.get_card("kur_ghost"), 0)], "hero": {}, "cargo": [], "stealthed": true, "moved_this_round": false, "unloaded_this_round": false, "committed_to": ""},
+		"ninja_p1": {"id": "ninja_p1", "owner": 1, "x": 2, "y": 2, "units": [eng_los._instantiate_entity(card_db.get_card("kur_ghost"), 1)], "hero": {}, "cargo": [], "stealthed": true, "moved_this_round": false, "unloaded_this_round": false, "committed_to": ""},
+	}
+	var res_blind_spy := eng_los.execute_action(0, {"type": "COVERT_OP", "army_id": "spy_p0", "op": "spy", "target_key": "4,3"})
+	_assert(not bool(res_blind_spy["ok"]), "COVERT_OP spy cannot peek past Highland Ridge Fog-of-War shadow onto hidden facility [4,3]")
+	_assert(not eng_los.get_valid_attack_hexes(0, "spy_p0").has("2,2"), "STAGE_ATTACK at dist 1 does NOT leak undetected Canopy+Smoke stealthed enemy at [2,2]")
+	# 9. Anti-Infinite-Ambush Stealth Re-Cloak rules: cannot re-cloak adjacent to enemy; disengaged re-cloak costs 1 AP & disables attacking that round!
+	eng_los.state["armies"]["spy_p0"]["stealthed"] = false
+	var res_adj_cloak := eng_los.execute_action(0, {"type": "TOGGLE_STEALTH", "army_id": "spy_p0"})
+	_assert(not bool(res_adj_cloak["ok"]), "Cannot enter Stealth while adjacent to an enemy unit at [2,2]")
+	eng_los.state["armies"]["ninja_p1"]["x"] = 4
+	eng_los.state["armies"]["ninja_p1"]["y"] = 3
+	eng_los.state["armies"]["ninja_p1"]["stealthed"] = false
+	eng_los.state["armies"]["spy_p0"]["units"] = [eng_los._instantiate_entity(card_db.get_card("kur_fixers"), 0)]
+	var ap_before_cloak: int = int(eng_los.state["players"][0]["ap"])
+	var res_dis_cloak := eng_los.execute_action(0, {"type": "TOGGLE_STEALTH", "army_id": "spy_p0"})
+	_assert(bool(res_dis_cloak["ok"]) and int(eng_los.state["players"][0]["ap"]) == ap_before_cloak - 1 and bool(eng_los.state["armies"]["spy_p0"]["stealthed"]), "Disengaged stealth unit spends 1 AP to slip back into Stealth")
+	_assert(eng_los.get_valid_attack_hexes(0, "spy_p0").is_empty(), "Freshly cloaked unit cannot Ambush-attack on the same round (next-round Ambush)")

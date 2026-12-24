@@ -360,6 +360,8 @@ func _process(delta: float) -> void:
 				_display_rect.position = Vector2(sin(_time_elapsed * 46.0) * amp2, 0.0)
 			else:
 				_display_rect.position = Vector2.ZERO
+	elif _display_rect != null and not _flipping and _display_rect.position != Vector2.ZERO:
+		_display_rect.position = Vector2.ZERO
 
 	_apply_layer_transforms()
 
@@ -449,6 +451,8 @@ func _rebuild() -> void:
 
 	var total_size := card_size + stage_padding * 2.0
 	custom_minimum_size = total_size
+	size = total_size
+	pivot_offset = total_size * 0.5
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	clip_contents = false
 
@@ -497,10 +501,9 @@ func _build_face_down_stage(sv: SubViewport) -> void:
 
 	var back_tex := CardDB.get_ui_art("card_back")
 	if back_tex != null:
-		# Overscan slightly by 6px to cleanly crop the baked white outer corners of card_back.png!
 		var tr := TextureRect.new()
-		tr.position = Vector2(-6, -8)
-		tr.size = card_size + Vector2(12, 16)
+		tr.position = Vector2.ZERO
+		tr.size = card_size
 		tr.texture = back_tex
 		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
@@ -511,11 +514,11 @@ func _build_face_down_stage(sv: SubViewport) -> void:
 		bg.color = ThemePalette.BG_CARBON
 		root_c.add_child(bg)
 
-	# Crisp weathered gunmetal outer border (strictly neutral at rest in pack_reveal_mode!)
+	# Crisp Pure SL24 outer hairline (strictly neutral at rest in pack_reveal_mode!)
 	var border := Control.new()
 	border.size = card_size
-	var rest_col := Color("#3E4A4D") if pack_reveal_mode else (Color("#D98E2B") if (is_foil or _rarity in ["rare", "epic"]) else Color("#3E4A4D"))
-	border.draw.connect(func(): border.draw_rect(Rect2(1.2, 1.2, card_size.x - 2.4, card_size.y - 2.4), rest_col, false, 1.6))
+	var rest_col := ThemePalette.LINE_CRISP if pack_reveal_mode else (ThemePalette.SIGNAL_ORANGE if (is_foil or _rarity in ["rare", "epic"]) else ThemePalette.LINE_CRISP)
+	border.draw.connect(func(): border.draw_rect(Rect2(1.0, 1.0, card_size.x - 2.0, card_size.y - 2.0), rest_col, false, 1.4))
 	root_c.add_child(border)
 
 	# Dynamic Pre-Flip Military Recon Hover Tell & Mid-Flip Breaker-Arc Crack Overlay
@@ -525,9 +528,9 @@ func _build_face_down_stage(sv: SubViewport) -> void:
 	root_c.add_child(_back_aura)
 
 	var hint_bg := ColorRect.new()
-	hint_bg.position = Vector2(12, card_size.y - 24)
-	hint_bg.size = Vector2(card_size.x - 24, 18)
-	hint_bg.color = Color(0.025, 0.032, 0.036, 0.90)
+	hint_bg.position = Vector2(14, card_size.y - 24)
+	hint_bg.size = Vector2(card_size.x - 28, 17)
+	hint_bg.color = Color(0.035, 0.038, 0.042, 0.94)
 	root_c.add_child(hint_bg)
 
 	var hint := Label.new()
@@ -535,9 +538,9 @@ func _build_face_down_stage(sv: SubViewport) -> void:
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	hint.text = "SEALED // CLICK" if pack_reveal_mode else "DECRYPT // CLICK"
-	hint.add_theme_font_override("font", ThemePalette.font_mono)
+	hint.add_theme_font_override("font", ThemePalette.font_mono_bold)
 	hint.add_theme_font_size_override("font_size", 10 if showcase_mode else 8)
-	hint.add_theme_color_override("font_color", Color("#8E968F") if pack_reveal_mode else (Color("#E5A22E") if is_foil else ThemePalette.BONE_WHITE))
+	hint.add_theme_color_override("font_color", ThemePalette.TEXT_MUTED if pack_reveal_mode else (ThemePalette.SIGNAL_ORANGE if is_foil else ThemePalette.INDUSTRIAL_WHITE))
 	hint_bg.add_child(hint)
 
 
@@ -763,8 +766,8 @@ func _populate_floating_labels(hud: Control) -> void:
 	_name_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	var prefix := "✦ " if (is_foil and _rarity == "epic") else ("★ " if is_foil else "")
 	_name_lbl.text = (prefix + str(card_data.get("name", "UNKNOWN"))).to_upper()
-	_name_lbl.add_theme_font_override("font", ThemePalette.font_poster if showcase_mode else ThemePalette.font_display)
-	_name_lbl.add_theme_font_size_override("font_size", 23 if showcase_mode else 15)
+	_name_lbl.add_theme_font_override("font", ThemePalette.font_poster if showcase_mode else ThemePalette.font_card_title)
+	_name_lbl.add_theme_font_size_override("font_size", 23 if showcase_mode else 13)
 	_name_lbl.add_theme_color_override("font_color", Color("#FFF6DA") if (is_foil or _rarity == "epic") else ThemePalette.BONE_WHITE)
 	_name_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.96))
 	_name_lbl.add_theme_constant_override("shadow_offset_x", 0)
@@ -875,11 +878,11 @@ func _format_card_body() -> String:
 func _rarity_border_color() -> Color:
 	match _rarity:
 		"epic":
-			return Color("#FF3B6B").lerp(_accent, 0.35)
+			return ThemePalette.RARITY_COLORS["epic"].lerp(_accent, 0.25)
 		"rare":
-			return Color("#F2B84B").lerp(_accent, 0.25)
+			return ThemePalette.SIGNAL_AMBER.lerp(_accent, 0.25)
 		"uncommon":
-			return Color("#00E5C3").lerp(_accent, 0.4)
+			return ThemePalette.RARITY_COLORS["uncommon"].lerp(_accent, 0.30)
 		_:
 			return ThemePalette.LINE_BRIGHT
 
@@ -924,8 +927,8 @@ func _draw_static_frame() -> void:
 		c.draw_rect(Rect2(4.0, 4.0, w - 8.0, h - 8.0), Color("#FFE299", 0.38), false, 1.0)
 		c.draw_rect(Rect2(w * 0.36, seam_y - 1.0, w * 0.42, 2.0), Color("#FFE299", 0.68), true)
 	elif _rarity == "epic":
-		var gold := Color("#FFE8A6")
-		var conduit := ThemePalette.SIGNAL_CYAN if is_foil else Color("#FF3B6B")
+		var gold := Color("#E8D9B5")
+		var conduit := ThemePalette.SIGNAL_CYAN if is_foil else ThemePalette.RARITY_COLORS["epic"]
 		var rail_top := 32.0 if showcase_mode else 24.0
 		var rail_bot := seam_y - 5.0
 		c.draw_line(Vector2(4.0, rail_top), Vector2(4.0, rail_bot), conduit, 2.2)

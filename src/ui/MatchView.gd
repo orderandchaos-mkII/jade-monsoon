@@ -10,7 +10,8 @@ signal exit_to_packs()
 var view: Dictionary = {}
 var _selected_hand_idx: int = -1
 var _selected_army_id: String = ""
-var _pending_mode: String = "" # "", "deploy", "tech", "move", "spy", "sabotage", "assassinate", "defoliate"
+var _selected_cargo_idx: int = 0
+var _pending_mode: String = "" # "", "deploy", "tech", "move", "unload", "spy", "sabotage", "assassinate", "defoliate"
 var _combat_dismissed_id: String = ""
 
 # HUD widgets
@@ -20,6 +21,8 @@ var _round_max_lbl: Label
 var _vp_me_lbl: Label
 var _vp_opp_lbl: Label
 var _vp_goal_lbl: Label
+var _vp_rate_lbl: Label
+var _vp_pad: MarginContainer
 var _vp_bar_host: Control
 var _clock_lbl: Label
 var _phase_pill_panel: PanelContainer
@@ -27,6 +30,8 @@ var _phase_pill_lbl: Label
 var _phase_sub_lbl: Label
 var _banner_lbl: Label
 var _res_chip_lbls: Dictionary = {}
+var _res_inc_lbls: Dictionary = {}
+var _res_cell_panels: Dictionary = {}
 var _ap_rail_host: Control
 var _ap_lbl: Label
 var _ap_max_lbl: Label
@@ -64,6 +69,8 @@ var _feature_box: VBoxContainer
 var _force_scroll: ScrollContainer
 var _force_box: VBoxContainer
 var _context_actions: VBoxContainer
+var _inspected_hex_key: String = ""
+var _bribe_enclave_btn: Button = null
 var _log_count_lbl: Label
 var _log_rtl: RichTextLabel
 var _toast_panel: PanelContainer
@@ -97,6 +104,8 @@ var _battle_order_sub: Label
 
 var _combat_modal: Control
 var _combat_top_bar: ColorRect
+var _combat_role_pill: PanelContainer
+var _combat_role_pill_lbl: Label
 var _combat_title: Label
 var _combat_hex_lbl: Label
 var _combat_stepper_host: HBoxContainer
@@ -104,21 +113,34 @@ var _combat_directive_panel: PanelContainer
 var _combat_directive_pill: PanelContainer
 var _combat_directive_pill_lbl: Label
 var _combat_directive_lbl: Label
+var _combat_att_panel: PanelContainer
 var _combat_att_panel_box: VBoxContainer
+var _combat_dice_box: VBoxContainer
+var _combat_stack_panel: PanelContainer
 var _combat_stack_hdr_lbl: Label
 var _combat_stack_count_lbl: Label
 var _combat_stack_box: VBoxContainer
+var _combat_log_count_lbl: Label
+var _combat_log_box: VBoxContainer
+var _combat_def_panel: PanelContainer
 var _combat_def_panel_box: VBoxContainer
-var _combat_feed_lbl: Label
 var _combat_btns_box: HBoxContainer
 var _combat_cta_host: HBoxContainer
+var _combat_fate_btn: Button = null
+var _combat_counter_btn: Button = null
+var _combat_cta_btn: Button = null
+var _combat_last_roll_sig: String = ""
 
 var _gameover_modal: Control
 var _gameover_top_bar: ColorRect
 var _gameover_badge: Label
 var _gameover_title: Label
+var _gameover_stat_rnd: Label
+var _gameover_stat_vp: Label
+var _gameover_stat_scrip: Label
 var _gameover_body: RichTextLabel
 var _inspect_modal: CardInspectModal
+var _tutorial_overlay: TutorialOverlay
 
 
 func _ready() -> void:
@@ -224,14 +246,16 @@ func _build_ui() -> void:
 
 	top_left.add_child(_make_full_vsep(ThemePalette.LINE_CRISP))
 
-	# Module 2: VP Extraction Race Gauge + Precision Chess Clock (172px)
+	# Module 2: VP Extraction Race Gauge + Precision Chess Clock (182px)
 	var vp_pad := MarginContainer.new()
-	vp_pad.custom_minimum_size = Vector2(172, 0)
+	vp_pad.custom_minimum_size = Vector2(182, 0)
+	vp_pad.mouse_filter = Control.MOUSE_FILTER_STOP
 	vp_pad.add_theme_constant_override("margin_left", 10)
 	vp_pad.add_theme_constant_override("margin_right", 10)
 	vp_pad.add_theme_constant_override("margin_top", 4)
 	vp_pad.add_theme_constant_override("margin_bottom", 4)
 	top_left.add_child(vp_pad)
+	_vp_pad = vp_pad
 
 	var vp_vb := VBoxContainer.new()
 	vp_vb.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -245,9 +269,14 @@ func _build_ui() -> void:
 
 	var vp_tag := Label.new()
 	vp_tag.text = "VP"
-	vp_tag.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ThemePalette.style_expanded_label(vp_tag, 8, ThemePalette.TEXT_MUTED)
+	ThemePalette.style_mono_label(vp_tag, 8, ThemePalette.INDUSTRIAL_WHITE, true)
 	vp_top.add_child(vp_tag)
+
+	_vp_rate_lbl = Label.new()
+	_vp_rate_lbl.text = "+0/R"
+	_vp_rate_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ThemePalette.style_mono_label(_vp_rate_lbl, 8, ThemePalette.TEXT_MUTED, true)
+	vp_top.add_child(_vp_rate_lbl)
 
 	_vp_me_lbl = Label.new()
 	_vp_me_lbl.text = "00"
@@ -366,42 +395,57 @@ func _build_ui() -> void:
 	res_hb.add_theme_constant_override("separation", 4)
 	res_pad.add_child(res_hb)
 	_res_chip_lbls.clear()
+	_res_inc_lbls.clear()
+	_res_cell_panels.clear()
 	for rk in ["manpower", "alloy", "juice", "resin"]:
 		var rcol: Color = ThemePalette.RESOURCE_COLORS[rk]
 		var rcell := PanelContainer.new()
-		rcell.custom_minimum_size = Vector2(61, 46)
+		rcell.custom_minimum_size = Vector2(67, 46)
+		rcell.mouse_filter = Control.MOUSE_FILTER_STOP
 		var rsb := StyleBoxFlat.new()
 		rsb.bg_color = Color(0.042, 0.058, 0.072, 0.96)
 		rsb.border_color = rcol * Color(1, 1, 1, 0.42)
 		rsb.set_border_width_all(1)
 		rsb.border_width_top = 3
-		rsb.content_margin_left = 6
-		rsb.content_margin_right = 6
+		rsb.content_margin_left = 5
+		rsb.content_margin_right = 5
 		rsb.content_margin_top = 3
 		rsb.content_margin_bottom = 2
 		rcell.add_theme_stylebox_override("panel", rsb)
 		res_hb.add_child(rcell)
+		_res_cell_panels[rk] = rcell
 
 		var rvb := VBoxContainer.new()
 		rvb.alignment = BoxContainer.ALIGNMENT_CENTER
 		rvb.add_theme_constant_override("separation", 0)
+		rvb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		rcell.add_child(rvb)
 
 		var rhdr := HBoxContainer.new()
-		rhdr.add_theme_constant_override("separation", 4)
+		rhdr.add_theme_constant_override("separation", 3)
 		rhdr.alignment = BoxContainer.ALIGNMENT_CENTER
+		rhdr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		rvb.add_child(rhdr)
-		rhdr.add_child(GraphicChrome.make_resource_icon(rk, rcol, 10.0))
+		rhdr.add_child(GraphicChrome.make_resource_icon(rk, rcol, 9.0))
 		var rcode := Label.new()
 		rcode.text = str(ThemePalette.RESOURCE_SHORT[rk])
 		rcode.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		rcode.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		ThemePalette.style_mono_label(rcode, 8, rcol.lightened(0.14), true)
 		rhdr.add_child(rcode)
+
+		var rinc := Label.new()
+		rinc.text = "+0"
+		rinc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ThemePalette.style_mono_label(rinc, 8, ThemePalette.SIGNAL_VOLT, true)
+		_res_inc_lbls[rk] = rinc
+		rhdr.add_child(rinc)
 
 		var rval := Label.new()
 		rval.text = "00"
 		rval.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		ThemePalette.style_title_label(rval, 23, ThemePalette.BONE_WHITE)
+		rval.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ThemePalette.style_title_label(rval, 22, ThemePalette.BONE_WHITE)
 		rval.remove_theme_color_override("font_shadow_color")
 		_res_chip_lbls[rk] = rval
 		rvb.add_child(rval)
@@ -463,7 +507,7 @@ func _build_ui() -> void:
 	_end_turn_btn.text = "END PHASE  ▶"
 	_end_turn_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_end_turn_btn.custom_minimum_size = Vector2(0, 42)
-	ThemePalette.apply_solid_cta_button(_end_turn_btn, ThemePalette.SIGNAL_VOLT)
+	ThemePalette.apply_solid_cta_button(_end_turn_btn, ThemePalette.SIGNAL_ORANGE)
 	_end_turn_btn.add_theme_font_size_override("font_size", 19)
 	_end_turn_btn.pressed.connect(func():
 		NoirAudio.play_sfx("click")
@@ -489,9 +533,9 @@ func _build_ui() -> void:
 	quit_btn.add_theme_stylebox_override("pressed", q_hov)
 	quit_btn.add_theme_font_override("font", ThemePalette.font_condensed)
 	quit_btn.add_theme_font_size_override("font_size", 15)
-	quit_btn.add_theme_color_override("font_color", ThemePalette.SIGNAL_RED.lightened(0.25))
-	quit_btn.add_theme_color_override("font_hover_color", Color.WHITE)
-	quit_btn.add_theme_color_override("font_pressed_color", Color.WHITE)
+	quit_btn.add_theme_color_override("font_color", ThemePalette.SIGNAL_RED.lightened(0.15))
+	quit_btn.add_theme_color_override("font_hover_color", ThemePalette.BG_CARBON)
+	quit_btn.add_theme_color_override("font_pressed_color", ThemePalette.BG_CARBON)
 	quit_btn.pressed.connect(func():
 		if view.get("phase", "") == "game_over":
 			NetworkManager.disconnect_session()
@@ -605,7 +649,7 @@ func _build_ui() -> void:
 	var recenter := Button.new()
 	recenter.text = "FIT VIEW"
 	recenter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ThemePalette.apply_button_theme(recenter, ThemePalette.SIGNAL_CYAN)
+	ThemePalette.apply_button_theme(recenter, ThemePalette.INDUSTRIAL_WHITE)
 	recenter.add_theme_font_size_override("font_size", 10)
 	recenter.pressed.connect(func(): _board.center_board())
 	cam_hb.add_child(recenter)
@@ -630,7 +674,7 @@ func _build_ui() -> void:
 	_ai_speed_btn.text = "AI 1X"
 	_ai_speed_btn.tooltip_text = "Toggle AI move playback speed (1x Cinematic / 2x Fast)"
 	_ai_speed_btn.custom_minimum_size = Vector2(54, 0)
-	ThemePalette.apply_button_theme(_ai_speed_btn, ThemePalette.SIGNAL_AMBER)
+	ThemePalette.apply_button_theme(_ai_speed_btn, ThemePalette.LINE_BRIGHT)
 	_ai_speed_btn.add_theme_font_size_override("font_size", 10)
 	_ai_speed_btn.pressed.connect(func():
 		NoirAudio.play_sfx("click")
@@ -687,7 +731,7 @@ func _build_ui() -> void:
 
 	var coord_pill := PanelContainer.new()
 	var cp_sb := StyleBoxFlat.new()
-	cp_sb.bg_color = ThemePalette.SIGNAL_AMBER
+	cp_sb.bg_color = ThemePalette.INDUSTRIAL_WHITE
 	cp_sb.content_margin_left = 5
 	cp_sb.content_margin_right = 5
 	cp_sb.content_margin_top = 1
@@ -772,7 +816,7 @@ func _build_ui() -> void:
 	side_vb.add_child(_context_actions)
 
 	# --- MODULE C: STRUCTURED TELEMETRY FEED ---
-	side_vb.add_child(GraphicChrome.make_hatch_divider(ThemePalette.SIGNAL_CYAN, 5.0))
+	side_vb.add_child(GraphicChrome.make_hatch_divider(ThemePalette.INDUSTRIAL_WHITE, 5.0))
 
 	var log_hdr_hb := HBoxContainer.new()
 	log_hdr_hb.add_theme_constant_override("separation", 6)
@@ -781,7 +825,7 @@ func _build_ui() -> void:
 
 	var log_hdr := Label.new()
 	log_hdr.text = "TELEMETRY // FEED"
-	ThemePalette.style_expanded_label(log_hdr, 8, ThemePalette.SIGNAL_CYAN)
+	ThemePalette.style_expanded_label(log_hdr, 8, ThemePalette.INDUSTRIAL_WHITE)
 	log_hdr_hb.add_child(log_hdr)
 
 	_log_count_lbl = Label.new()
@@ -791,7 +835,7 @@ func _build_ui() -> void:
 	ThemePalette.style_mono_label(_log_count_lbl, 8, ThemePalette.TEXT_MUTED)
 	log_hdr_hb.add_child(_log_count_lbl)
 
-	log_hdr_hb.add_child(GraphicChrome.make_signal_barcode("TELEM_FEED_JM", ThemePalette.SIGNAL_CYAN * Color(1, 1, 1, 0.58), 42.0, 10.0))
+	log_hdr_hb.add_child(GraphicChrome.make_signal_barcode("TELEM_FEED_JM", ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.55), 42.0, 10.0))
 
 	var log_frame := PanelContainer.new()
 	log_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -867,8 +911,8 @@ func _build_ui() -> void:
 	var tc_pill := PanelContainer.new()
 	var tcp_sb := StyleBoxFlat.new()
 	tcp_sb.bg_color = ThemePalette.SIGNAL_VOLT
-	tcp_sb.content_margin_left = 5
-	tcp_sb.content_margin_right = 5
+	tcp_sb.content_margin_left = 6
+	tcp_sb.content_margin_right = 6
 	tcp_sb.content_margin_top = 0
 	tcp_sb.content_margin_bottom = 0
 	tc_pill.add_theme_stylebox_override("panel", tcp_sb)
@@ -878,7 +922,7 @@ func _build_ui() -> void:
 	_tray_count_lbl = Label.new()
 	_tray_count_lbl.text = "00"
 	_tray_count_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ThemePalette.style_mono_label(_tray_count_lbl, 9, ThemePalette.BG_CARBON, true)
+	ThemePalette.style_header_label(_tray_count_lbl, 13, ThemePalette.BG_CARBON)
 	tc_pill.add_child(_tray_count_lbl)
 
 	var tray_tag := Label.new()
@@ -921,12 +965,12 @@ func _build_ui() -> void:
 	# UNBROKEN 1px VERTICAL ARCHITECTURAL SPINE
 	bot_hb.add_child(_make_full_vsep(ThemePalette.LINE_BRIGHT))
 
-	# 3B. RIGHT: 312px WARDECK COMMAND MODULE (ZERO Duplicate Deck Count — Houses Draw & Tactic Synthesis!)
+	# 3B. RIGHT: 312px WARDECK COMMAND MODULE (neutral forged steel frame!)
 	var dock_panel := PanelContainer.new()
 	dock_panel.custom_minimum_size = Vector2(RIGHT_COL_W, 0)
 	var dp_sb := StyleBoxFlat.new()
 	dp_sb.bg_color = ThemePalette.BG_PANEL
-	dp_sb.border_color = ThemePalette.SIGNAL_CYAN
+	dp_sb.border_color = ThemePalette.LINE_BRIGHT
 	dp_sb.border_width_top = 2
 	dp_sb.set_content_margin_all(10)
 	dock_panel.add_theme_stylebox_override("panel", dp_sb)
@@ -944,7 +988,7 @@ func _build_ui() -> void:
 
 	var dh_l := Label.new()
 	dh_l.text = "WARDECK"
-	ThemePalette.style_expanded_label(dh_l, 9, ThemePalette.SIGNAL_CYAN)
+	ThemePalette.style_expanded_label(dh_l, 9, ThemePalette.INDUSTRIAL_WHITE)
 	d_hdr.add_child(dh_l)
 
 	_coalition_pips_box = HBoxContainer.new()
@@ -1032,7 +1076,7 @@ func _build_ui() -> void:
 	_deck_stack_btn.position = Vector2.ZERO
 	_deck_stack_btn.size = Vector2(92, 134)
 	_deck_stack_btn.flat = true
-	_deck_stack_btn.tooltip_text = "Draw 1 Card from Wardeck (1 AP)"
+	_deck_stack_btn.tooltip_text = "DRAW 1 EXTRA CARD (1 AP — MAX %d/TURN)\nPulls the top card of your Wardeck into your hand.\n(You also draw %d free cards automatically at the end of every round.)" % [MatchEngine.MAX_AP_DRAWS_PER_TURN, MatchEngine.ROUND_DRAW_COUNT]
 	_deck_stack_btn.pressed.connect(func():
 		NoirAudio.play_sfx("click")
 		NetworkManager.send_match_action({"type": "DRAW_CARD"})
@@ -1042,8 +1086,9 @@ func _build_ui() -> void:
 	# Fused DRAW · 1AP Tactile Button directly below the physical deck pile
 	_draw_btn = Button.new()
 	_draw_btn.text = "DRAW  ·  1AP"
+	_draw_btn.tooltip_text = "DRAW 1 EXTRA CARD (1 AP — MAX %d/TURN)\nPulls the top card of your Wardeck into your hand.\n(You also draw %d free cards automatically at the end of every round.)" % [MatchEngine.MAX_AP_DRAWS_PER_TURN, MatchEngine.ROUND_DRAW_COUNT]
 	_draw_btn.custom_minimum_size = Vector2(0, 28)
-	ThemePalette.apply_button_theme(_draw_btn, ThemePalette.SIGNAL_CYAN)
+	ThemePalette.apply_button_theme(_draw_btn, ThemePalette.INDUSTRIAL_WHITE)
 	_draw_btn.add_theme_font_size_override("font_size", 11)
 	_draw_btn.pressed.connect(func():
 		NoirAudio.play_sfx("click")
@@ -1088,7 +1133,7 @@ func _build_ui() -> void:
 	dock_rvb.add_child(stats_hb)
 
 	_discard_stat_lbl = _add_dock_stat_cell(stats_hb, "DISCARD", "00", ThemePalette.TEXT_MUTED)
-	_forces_stat_lbl = _add_dock_stat_cell(stats_hb, "FORCES", "00", ThemePalette.SIGNAL_CYAN)
+	_forces_stat_lbl = _add_dock_stat_cell(stats_hb, "FORCES", "00", ThemePalette.INDUSTRIAL_WHITE)
 
 	var dock_sp := Control.new()
 	dock_sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1098,6 +1143,7 @@ func _build_ui() -> void:
 	_tactic_dev_btn = Button.new()
 	_tactic_dev_btn.custom_minimum_size = Vector2(0, 44)
 	_tactic_dev_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_tactic_dev_btn.tooltip_text = "DEVELOP TACTIC (1 AP · 1 Resin)\nSearches your Wardeck for the next Tactic or Event card and puts it straight into your hand.\nRequires a Tactician Hero, War College facility, or Solari Bastion HQ."
 	ThemePalette.apply_button_theme(_tactic_dev_btn, ThemePalette.SIGNAL_AMBER)
 	_tactic_dev_btn.pressed.connect(func():
 		NoirAudio.play_sfx("click")
@@ -1146,6 +1192,16 @@ func _build_ui() -> void:
 	_build_gameover_modal()
 	_inspect_modal = CardInspectModal.new()
 	add_child(_inspect_modal)
+	_tutorial_overlay = TutorialOverlay.new()
+	_tutorial_overlay.restart_requested.connect(func():
+		var sp := NetworkManager.tutorial.script_path if NetworkManager.tutorial != null else TutorialController.DEFAULT_SCRIPT_PATH
+		NetworkManager.start_tutorial(sp)
+	)
+	_tutorial_overlay.exit_requested.connect(func():
+		NetworkManager.disconnect_session()
+		exit_to_menu.emit()
+	)
+	add_child(_tutorial_overlay)
 
 
 func _build_bid_modal() -> void:
@@ -1178,11 +1234,11 @@ func _build_bid_modal() -> void:
 	frame_root.clip_contents = true
 	panel.add_child(frame_root)
 
-	# 4px Top Volt Structural Bar
+	# 4px Top Signal Orange Structural Bar
 	var top_bar := ColorRect.new()
 	top_bar.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	top_bar.offset_bottom = 4
-	top_bar.color = ThemePalette.SIGNAL_VOLT
+	top_bar.color = ThemePalette.SIGNAL_ORANGE
 	top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	frame_root.add_child(top_bar)
 
@@ -1217,7 +1273,7 @@ func _build_bid_modal() -> void:
 
 	var r_pill := PanelContainer.new()
 	var rp_sb := StyleBoxFlat.new()
-	rp_sb.bg_color = ThemePalette.SIGNAL_VOLT
+	rp_sb.bg_color = ThemePalette.SIGNAL_ORANGE
 	rp_sb.content_margin_left = 7
 	rp_sb.content_margin_right = 7
 	rp_sb.content_margin_top = 2
@@ -1236,30 +1292,29 @@ func _build_bid_modal() -> void:
 	ThemePalette.style_mono_label(proto_l, 9, ThemePalette.TEXT_MUTED)
 	rib.add_child(proto_l)
 
-	rib.add_child(GraphicChrome.make_signal_barcode("INITIATIVE_BID_JM", ThemePalette.BONE_WHITE * Color(1, 1, 1, 0.7), 64.0, 15.0))
+	rib.add_child(GraphicChrome.make_signal_barcode("INITIATIVE_BID_JM", ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.72), 60.0, 18.0))
+	rib.add_child(GraphicChrome.make_data_matrix("INIT_BID_SL24", ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.85), 20.0))
 
-	# 2. Monumental Title + Heavy 2px Bone Rule
+	# 2. Monumental Title + Calibrated Micro-Ruler Strip (SL24 motif!)
 	var title_vb := VBoxContainer.new()
-	title_vb.add_theme_constant_override("separation", 4)
+	title_vb.add_theme_constant_override("separation", 3)
 	vb.add_child(title_vb)
 
 	var title_l := Label.new()
 	title_l.text = "SECRET INITIATIVE BIDDING"
-	ThemePalette.style_title_label(title_l, 34, ThemePalette.BONE_WHITE)
+	ThemePalette.style_title_label(title_l, 34, ThemePalette.INDUSTRIAL_WHITE)
+	title_l.remove_theme_color_override("font_shadow_color")
 	title_vb.add_child(title_l)
 
-	var heavy_r := ColorRect.new()
-	heavy_r.custom_minimum_size = Vector2(0, 2)
-	heavy_r.color = ThemePalette.BONE_WHITE
-	title_vb.add_child(heavy_r)
+	title_vb.add_child(GraphicChrome.make_ruler_strip(ThemePalette.SIGNAL_ORANGE, 9.0, 0.50, true))
 
 	# 3. Crisp 3-Chip Scannable Rules Strip (Zero Prose Wall!)
 	var chips_hb := HBoxContainer.new()
 	chips_hb.add_theme_constant_override("separation", 6)
 	vb.add_child(chips_hb)
 	chips_hb.add_child(_make_bid_rule_chip("WINNER", "FIRST · 10 AP", ThemePalette.SIGNAL_VOLT))
-	chips_hb.add_child(_make_bid_rule_chip("RUNNER-UP", "SECOND · 7 AP", ThemePalette.SIGNAL_CYAN))
-	chips_hb.add_child(_make_bid_rule_chip("COST", "SPENT WIN OR LOSE", ThemePalette.SIGNAL_RED))
+	chips_hb.add_child(_make_bid_rule_chip("RUNNER-UP", "SECOND · 7 AP", ThemePalette.INDUSTRIAL_WHITE))
+	chips_hb.add_child(_make_bid_rule_chip("DIE COST", "1·1·2·2·3 RES (SPENT)", ThemePalette.SIGNAL_ORANGE))
 
 	# 4. Live Tactile 8-Slot Initiative Dice Pool Meter (Segmented Telemetry Meter)
 	var meter_panel := PanelContainer.new()
@@ -1407,7 +1462,7 @@ func _build_bid_modal() -> void:
 	_bid_submit_btn.text = "LOCK SECRET BID  //  04 DICE"
 	_bid_submit_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_bid_submit_btn.custom_minimum_size = Vector2(0, 38)
-	ThemePalette.apply_solid_cta_button(_bid_submit_btn, ThemePalette.SIGNAL_VOLT)
+	ThemePalette.apply_solid_cta_button(_bid_submit_btn, ThemePalette.SIGNAL_ORANGE)
 	_bid_submit_btn.add_theme_font_size_override("font_size", 17)
 	_bid_submit_btn.pressed.connect(func():
 		NoirAudio.play_sfx("deploy")
@@ -1467,18 +1522,20 @@ func _draw_bid_dice_meter() -> void:
 			c.draw_rect(rect, ThemePalette.BONE_WHITE, true)
 			c.draw_string(fd, Vector2(rx, h - 7.0), "%02d" % (i + 1), HORIZONTAL_ALIGNMENT_CENTER, int(sw), 14, ThemePalette.BG_CARBON)
 		elif i < _bid_total_dice:
-			# Bonus purchased die: blazing Acid Volt block
-			c.draw_rect(rect, ThemePalette.SIGNAL_VOLT, true)
+			# Bonus purchased die: Pure Signal Orange slab with crisp Jet Carbon ink!
+			c.draw_rect(rect, ThemePalette.SIGNAL_ORANGE, true)
 			c.draw_string(fd, Vector2(rx, h - 7.0), "+%d" % (i - _bid_base_dice + 1), HORIZONTAL_ALIGNMENT_CENTER, int(sw), 14, ThemePalette.BG_CARBON)
 		else:
-			# Unallocated capacity slot
+			# Unallocated capacity slot showing exact escalating resource cost for that die!
+			var bonus_slot := i - _bid_base_dice
+			var slot_cost: int = int(MatchEngine.INITIATIVE_DIE_COSTS[mini(maxi(0, bonus_slot), MatchEngine.INITIATIVE_DIE_COSTS.size() - 1)])
 			c.draw_rect(rect, Color(0.03, 0.04, 0.05, 0.9), true)
 			c.draw_rect(rect, ThemePalette.LINE_CRISP, false, 1.0)
-			c.draw_string(fd, Vector2(rx, h - 7.0), "%02d" % (i + 1), HORIZONTAL_ALIGNMENT_CENTER, int(sw), 12, ThemePalette.TEXT_FAINT)
+			c.draw_string(fd, Vector2(rx, h - 7.0), "%dR" % slot_cost, HORIZONTAL_ALIGNMENT_CENTER, int(sw), 11, ThemePalette.TEXT_FAINT)
 
 	# Monumental right-aligned tabular ratio readout (04/08)
 	var rx_end := w - readout_w
-	c.draw_string(fp, Vector2(rx_end, h - 2.0), "%02d/%02d" % [_bid_total_dice, max_d], HORIZONTAL_ALIGNMENT_RIGHT, int(readout_w), 28, ThemePalette.SIGNAL_VOLT if _bid_total_dice > _bid_base_dice else ThemePalette.BONE_WHITE)
+	c.draw_string(fp, Vector2(rx_end, h - 2.0), "%02d/%02d" % [_bid_total_dice, max_d], HORIZONTAL_ALIGNMENT_RIGHT, int(readout_w), 28, ThemePalette.SIGNAL_ORANGE if _bid_total_dice > _bid_base_dice else ThemePalette.INDUSTRIAL_WHITE)
 
 
 func _draw_bid_stock_bar(rk: String, ctrl: Control, col: Color) -> void:
@@ -1499,7 +1556,7 @@ func _draw_bid_stock_bar(rk: String, ctrl: Control, col: Color) -> void:
 		var rx := float(i) * (sw + gap)
 		var rect := Rect2(rx, 1.0, sw, h - 2.0)
 		if i < bid:
-			ctrl.draw_rect(rect, ThemePalette.SIGNAL_VOLT, true)
+			ctrl.draw_rect(rect, ThemePalette.SIGNAL_ORANGE, true)
 		else:
 			ctrl.draw_rect(rect, col * Color(1, 1, 1, 0.32), true)
 
@@ -1523,12 +1580,13 @@ func _build_battle_order_modal() -> void:
 	_battle_order_modal.add_child(wrap)
 
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(560, 320)
+	panel.custom_minimum_size = Vector2(720, 356)
 	panel.add_theme_stylebox_override("panel", ThemePalette.make_panel_style(ThemePalette.BG_CARBON, ThemePalette.LINE_BRIGHT, 1, 0, 0))
 	wrap.add_child(panel)
 
 	var root := Control.new()
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.clip_contents = true
 	panel.add_child(root)
 
 	var bar := ColorRect.new()
@@ -1561,6 +1619,8 @@ func _build_battle_order_modal() -> void:
 
 	_battle_order_sub = Label.new()
 	_battle_order_sub.text = "Choose which contested sector resolves on the Combat Stack first."
+	_battle_order_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_battle_order_sub.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ThemePalette.style_grotesk_label(_battle_order_sub, 11, ThemePalette.TEXT_MUTED)
 	vb.add_child(_battle_order_sub)
 
@@ -1570,8 +1630,12 @@ func _build_battle_order_modal() -> void:
 	vb.add_child(rule)
 
 	var sc := ScrollContainer.new()
+	sc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var sc_vbar := sc.get_v_scroll_bar()
+	if sc_vbar != null:
+		sc_vbar.custom_minimum_size = Vector2(5, 0)
 	vb.add_child(sc)
 
 	_battle_order_list = VBoxContainer.new()
@@ -1601,7 +1665,7 @@ func _build_combat_modal() -> void:
 	_combat_modal.add_child(wrap)
 
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(1168, 420)
+	panel.custom_minimum_size = Vector2(1204, 430)
 	panel.add_theme_stylebox_override("panel", ThemePalette.make_panel_style(ThemePalette.BG_CARBON, ThemePalette.LINE_BRIGHT, 1, 0, 0))
 	wrap.add_child(panel)
 
@@ -1613,50 +1677,65 @@ func _build_combat_modal() -> void:
 	_combat_top_bar = ColorRect.new()
 	_combat_top_bar.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	_combat_top_bar.offset_bottom = 4
-	_combat_top_bar.color = ThemePalette.SIGNAL_RED
+	_combat_top_bar.color = ThemePalette.SIGNAL_ORANGE
 	_combat_top_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	frame_root.add_child(_combat_top_bar)
 
 	var pad := MarginContainer.new()
 	pad.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	pad.add_theme_constant_override("margin_left", 16)
-	pad.add_theme_constant_override("margin_right", 16)
-	pad.add_theme_constant_override("margin_top", 12)
-	pad.add_theme_constant_override("margin_bottom", 10)
+	pad.add_theme_constant_override("margin_left", 14)
+	pad.add_theme_constant_override("margin_right", 14)
+	pad.add_theme_constant_override("margin_top", 10)
+	pad.add_theme_constant_override("margin_bottom", 8)
 	frame_root.add_child(pad)
 
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 7)
+	vb.add_theme_constant_override("separation", 6)
 	pad.add_child(vb)
 
-	# 1. TOP ENGAGEMENT HEADER + 4-STEP COMBAT PHASE TIMELINE
+	# 1. TOP ENGAGEMENT HEADER + ROLE BADGE + 4-STEP COMBAT PHASE TIMELINE
 	var hdr_hb := HBoxContainer.new()
-	hdr_hb.add_theme_constant_override("separation", 12)
+	hdr_hb.add_theme_constant_override("separation", 8)
 	hdr_hb.alignment = BoxContainer.ALIGNMENT_CENTER
 	vb.add_child(hdr_hb)
 
+	_combat_role_pill = PanelContainer.new()
+	var rp_sb := StyleBoxFlat.new()
+	rp_sb.bg_color = ThemePalette.INDUSTRIAL_WHITE
+	rp_sb.content_margin_left = 7
+	rp_sb.content_margin_right = 7
+	rp_sb.content_margin_top = 3
+	rp_sb.content_margin_bottom = 3
+	_combat_role_pill.add_theme_stylebox_override("panel", rp_sb)
+	hdr_hb.add_child(_combat_role_pill)
+
+	_combat_role_pill_lbl = Label.new()
+	_combat_role_pill_lbl.text = "YOU: ATTACKER"
+	ThemePalette.style_mono_label(_combat_role_pill_lbl, 8, ThemePalette.BG_CARBON, true)
+	_combat_role_pill.add_child(_combat_role_pill_lbl)
+
 	_combat_title = Label.new()
 	_combat_title.text = "TACTICAL ENGAGEMENT"
-	ThemePalette.style_title_label(_combat_title, 26, ThemePalette.BONE_WHITE)
+	ThemePalette.style_title_label(_combat_title, 22, ThemePalette.INDUSTRIAL_WHITE)
 	_combat_title.remove_theme_color_override("font_shadow_color")
 	hdr_hb.add_child(_combat_title)
 
 	var hex_pill := PanelContainer.new()
 	var hp_sb := StyleBoxFlat.new()
-	hp_sb.bg_color = Color(0.05, 0.068, 0.085, 0.96)
+	hp_sb.bg_color = ThemePalette.GRAPHITE_SURFACE
 	hp_sb.border_color = ThemePalette.LINE_CRISP
 	hp_sb.set_border_width_all(1)
 	hp_sb.border_width_left = 3
 	hp_sb.content_margin_left = 7
 	hp_sb.content_margin_right = 7
-	hp_sb.content_margin_top = 3
-	hp_sb.content_margin_bottom = 3
+	hp_sb.content_margin_top = 2
+	hp_sb.content_margin_bottom = 2
 	hex_pill.add_theme_stylebox_override("panel", hp_sb)
 	hdr_hb.add_child(hex_pill)
 
 	_combat_hex_lbl = Label.new()
 	_combat_hex_lbl.text = "HEX [--]  ·  SECTOR"
-	ThemePalette.style_mono_label(_combat_hex_lbl, 9, ThemePalette.SIGNAL_AMBER, true)
+	ThemePalette.style_mono_label(_combat_hex_lbl, 8, ThemePalette.INDUSTRIAL_WHITE, true)
 	hex_pill.add_child(_combat_hex_lbl)
 
 	var hdr_sp := Control.new()
@@ -1668,30 +1747,30 @@ func _build_combat_modal() -> void:
 	_combat_stepper_host.alignment = BoxContainer.ALIGNMENT_END
 	hdr_hb.add_child(_combat_stepper_host)
 
-	hdr_hb.add_child(GraphicChrome.make_signal_barcode("COMBAT_STACK_JM", ThemePalette.SIGNAL_RED * Color(1, 1, 1, 0.72), 48.0, 14.0))
+	hdr_hb.add_child(GraphicChrome.make_data_matrix("COMBAT_STACK", ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.85), 18.0))
 
-	# 2. DYNAMIC PRIORITY & COUNTER DIRECTIVE BANNER (Unmistakable 1-line guidance!)
+	# 2. DYNAMIC PLAIN-ENGLISH PRIORITY & OPPONENT-ACTION BANNER
 	_combat_directive_panel = PanelContainer.new()
 	var dir_sb := StyleBoxFlat.new()
-	dir_sb.bg_color = Color(0.06, 0.03, 0.04, 0.96)
-	dir_sb.border_color = ThemePalette.SIGNAL_AMBER
+	dir_sb.bg_color = ThemePalette.GRAPHITE_SURFACE
+	dir_sb.border_color = ThemePalette.SIGNAL_ORANGE
 	dir_sb.set_border_width_all(1)
 	dir_sb.border_width_left = 4
 	dir_sb.content_margin_left = 8
 	dir_sb.content_margin_right = 10
-	dir_sb.content_margin_top = 5
-	dir_sb.content_margin_bottom = 5
+	dir_sb.content_margin_top = 4
+	dir_sb.content_margin_bottom = 4
 	_combat_directive_panel.add_theme_stylebox_override("panel", dir_sb)
 	vb.add_child(_combat_directive_panel)
 
 	var dir_hb := HBoxContainer.new()
-	dir_hb.add_theme_constant_override("separation", 10)
+	dir_hb.add_theme_constant_override("separation", 9)
 	dir_hb.alignment = BoxContainer.ALIGNMENT_CENTER
 	_combat_directive_panel.add_child(dir_hb)
 
 	_combat_directive_pill = PanelContainer.new()
 	var dp_sb := StyleBoxFlat.new()
-	dp_sb.bg_color = ThemePalette.SIGNAL_VOLT
+	dp_sb.bg_color = ThemePalette.SIGNAL_ORANGE
 	dp_sb.content_margin_left = 7
 	dp_sb.content_margin_right = 7
 	dp_sb.content_margin_top = 2
@@ -1700,47 +1779,65 @@ func _build_combat_modal() -> void:
 	dir_hb.add_child(_combat_directive_pill)
 
 	_combat_directive_pill_lbl = Label.new()
-	_combat_directive_pill_lbl.text = "▶ YOUR PRIORITY"
-	ThemePalette.style_mono_label(_combat_directive_pill_lbl, 9, ThemePalette.BG_CARBON, true)
+	_combat_directive_pill_lbl.text = "▶ YOUR TURN"
+	ThemePalette.style_mono_label(_combat_directive_pill_lbl, 8, ThemePalette.BG_CARBON, true)
 	_combat_directive_pill.add_child(_combat_directive_pill_lbl)
 
 	_combat_directive_lbl = Label.new()
-	_combat_directive_lbl.text = "REVIEW FORCES & PLAY EVENTS OR PASS PRIORITY."
+	_combat_directive_lbl.text = "REVIEW FORCES & CLICK ROLL DICE."
 	_combat_directive_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_combat_directive_lbl.clip_text = true
 	_combat_directive_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	ThemePalette.style_mono_label(_combat_directive_lbl, 10, ThemePalette.BONE_WHITE, true)
+	ThemePalette.style_mono_label(_combat_directive_lbl, 9, ThemePalette.INDUSTRIAL_WHITE, true)
 	dir_hb.add_child(_combat_directive_lbl)
 
-	# 3. 3-COLUMN TACTICAL ARENA: ATTACKER (290px) | HERO LIFO COMBAT STACK (536px) | DEFENDER (290px)
+	# 3. 3-COLUMN TACTICAL BATTLE ARENA: ATTACKER (344px) | DICE + STACK + BATTLE LOG (472px) | DEFENDER (344px)
 	var sides := HBoxContainer.new()
 	sides.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	sides.add_theme_constant_override("separation", 10)
+	sides.add_theme_constant_override("separation", 8)
 	vb.add_child(sides)
 
-	# 3A. Left Column: ATTACKER FORCE PANEL
-	var att_panel := PanelContainer.new()
-	att_panel.custom_minimum_size = Vector2(290, 0)
-	var att_sb := ThemePalette.make_panel_style(Color(0.038, 0.048, 0.062, 0.96), ThemePalette.SIGNAL_AMBER * Color(1, 1, 1, 0.58), 1, 0, 8)
+	# 3A. Left Column: ATTACKER FORCE CARDS
+	_combat_att_panel = PanelContainer.new()
+	_combat_att_panel.custom_minimum_size = Vector2(344, 0)
+	var att_sb := ThemePalette.make_panel_style(ThemePalette.BG_PANEL, ThemePalette.LINE_CRISP, 1, 0, 7)
 	att_sb.border_width_top = 3
-	att_panel.add_theme_stylebox_override("panel", att_sb)
-	sides.add_child(att_panel)
+	_combat_att_panel.add_theme_stylebox_override("panel", att_sb)
+	sides.add_child(_combat_att_panel)
 
 	_combat_att_panel_box = VBoxContainer.new()
 	_combat_att_panel_box.add_theme_constant_override("separation", 5)
-	att_panel.add_child(_combat_att_panel_box)
+	_combat_att_panel.add_child(_combat_att_panel_box)
 
-	# 3B. Center Column: LIVE LIFO COMBAT STACK + RESOLVED HISTORY
-	var stack_panel := PanelContainer.new()
-	stack_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var st_sb := ThemePalette.make_panel_style(Color(0.022, 0.030, 0.042, 0.98), Color("#FF3B6B") * Color(1, 1, 1, 0.72), 1, 0, 8)
-	st_sb.border_width_top = 3
-	stack_panel.add_theme_stylebox_override("panel", st_sb)
-	sides.add_child(stack_panel)
+	# 3B. Center Column: DICE TRAY + CLASH CALCULATOR + ACTIVE STACK + FULL BATTLE LOG
+	var center_vb := VBoxContainer.new()
+	center_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	center_vb.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	center_vb.add_theme_constant_override("separation", 6)
+	sides.add_child(center_vb)
+
+	# 3B-1. LIVE DICE TRAY & CLASH CALCULATOR (Always prominent!)
+	var dice_panel := PanelContainer.new()
+	var dice_sb := ThemePalette.make_panel_style(Color(0.045, 0.048, 0.052, 0.99), ThemePalette.LINE_BRIGHT, 1, 0, 7)
+	dice_sb.border_width_top = 3
+	dice_sb.border_color = ThemePalette.SIGNAL_ORANGE
+	dice_panel.add_theme_stylebox_override("panel", dice_sb)
+	center_vb.add_child(dice_panel)
+
+	_combat_dice_box = VBoxContainer.new()
+	_combat_dice_box.add_theme_constant_override("separation", 5)
+	dice_panel.add_child(_combat_dice_box)
+
+	# 3B-2. ACTIVE COMBAT STACK & PLAYED CARDS (Visible whenever cards are on stack or played!)
+	_combat_stack_panel = PanelContainer.new()
+	var st_sb := ThemePalette.make_panel_style(ThemePalette.BG_PANEL, ThemePalette.SIGNAL_ORANGE * Color(1, 1, 1, 0.72), 1, 0, 6)
+	st_sb.border_width_left = 3
+	_combat_stack_panel.add_theme_stylebox_override("panel", st_sb)
+	center_vb.add_child(_combat_stack_panel)
 
 	var st_vb := VBoxContainer.new()
-	st_vb.add_theme_constant_override("separation", 5)
-	stack_panel.add_child(st_vb)
+	st_vb.add_theme_constant_override("separation", 4)
+	_combat_stack_panel.add_child(st_vb)
 
 	var st_hdr_hb := HBoxContainer.new()
 	st_hdr_hb.add_theme_constant_override("separation", 6)
@@ -1748,13 +1845,13 @@ func _build_combat_modal() -> void:
 	st_vb.add_child(st_hdr_hb)
 
 	_combat_stack_hdr_lbl = Label.new()
-	_combat_stack_hdr_lbl.text = "COMBAT STACK  //  LAST-IN, FIRST-OUT"
-	ThemePalette.style_expanded_label(_combat_stack_hdr_lbl, 8, Color("#FF3B6B"), true)
+	_combat_stack_hdr_lbl.text = "CARDS ON STACK"
+	ThemePalette.style_expanded_label(_combat_stack_hdr_lbl, 8, ThemePalette.SIGNAL_ORANGE, true)
 	st_hdr_hb.add_child(_combat_stack_hdr_lbl)
 
 	var cnt_pill := PanelContainer.new()
 	var cnt_sb := StyleBoxFlat.new()
-	cnt_sb.bg_color = Color("#FF3B6B")
+	cnt_sb.bg_color = ThemePalette.SIGNAL_ORANGE
 	cnt_sb.content_margin_left = 5
 	cnt_sb.content_margin_right = 5
 	cnt_sb.content_margin_top = 1
@@ -1764,18 +1861,21 @@ func _build_combat_modal() -> void:
 
 	_combat_stack_count_lbl = Label.new()
 	_combat_stack_count_lbl.text = "00"
-	ThemePalette.style_mono_label(_combat_stack_count_lbl, 8, Color.WHITE, true)
+	ThemePalette.style_mono_label(_combat_stack_count_lbl, 8, ThemePalette.BG_CARBON, true)
 	cnt_pill.add_child(_combat_stack_count_lbl)
 
 	var lifo_hint := Label.new()
-	lifo_hint.text = "TOP RESOLVES FIRST ▲"
+	lifo_hint.name = "CombatStackHint"
+	lifo_hint.text = "TOP RESOLVES FIRST ▲  ·  CLICK CARD TO INSPECT"
 	lifo_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lifo_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	ThemePalette.style_mono_label(lifo_hint, 8, ThemePalette.TEXT_MUTED, true)
+	ThemePalette.style_mono_label(lifo_hint, 7, ThemePalette.TEXT_MUTED, true)
 	st_hdr_hb.add_child(lifo_hint)
 
 	var st_scroll := ScrollContainer.new()
-	st_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	st_scroll.name = "CombatStackScroll"
+	st_scroll.custom_minimum_size = Vector2(0, 52)
+	st_scroll.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	st_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	var st_vbar := st_scroll.get_v_scroll_bar()
 	if st_vbar != null:
@@ -1784,42 +1884,69 @@ func _build_combat_modal() -> void:
 
 	_combat_stack_box = VBoxContainer.new()
 	_combat_stack_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_combat_stack_box.add_theme_constant_override("separation", 5)
+	_combat_stack_box.add_theme_constant_override("separation", 4)
 	st_scroll.add_child(_combat_stack_box)
 
-	var feed_panel := PanelContainer.new()
-	feed_panel.add_theme_stylebox_override("panel", ThemePalette.make_panel_style(ThemePalette.BG_VOID, ThemePalette.LINE_FAINT, 1, 0, 5))
-	st_vb.add_child(feed_panel)
+	# 3B-3. FULL SCROLLABLE BATTLE LOG (Every opponent move, roll, and casualty!)
+	var log_panel := PanelContainer.new()
+	log_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	log_panel.add_theme_stylebox_override("panel", ThemePalette.make_panel_style(ThemePalette.BG_VOID, ThemePalette.LINE_CRISP, 1, 0, 6))
+	center_vb.add_child(log_panel)
 
-	_combat_feed_lbl = Label.new()
-	_combat_feed_lbl.text = "COMBAT TELEMETRY READY."
-	_combat_feed_lbl.clip_text = true
-	_combat_feed_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	ThemePalette.style_mono_label(_combat_feed_lbl, 8, ThemePalette.TEXT_MUTED)
-	feed_panel.add_child(_combat_feed_lbl)
+	var log_vb := VBoxContainer.new()
+	log_vb.add_theme_constant_override("separation", 4)
+	log_panel.add_child(log_vb)
 
-	# 3C. Right Column: DEFENDER FORCE PANEL
-	var def_panel := PanelContainer.new()
-	def_panel.custom_minimum_size = Vector2(290, 0)
-	var def_sb := ThemePalette.make_panel_style(Color(0.038, 0.048, 0.062, 0.96), ThemePalette.SIGNAL_CYAN * Color(1, 1, 1, 0.58), 1, 0, 8)
+	var log_hdr := HBoxContainer.new()
+	log_hdr.add_theme_constant_override("separation", 6)
+	log_vb.add_child(log_hdr)
+
+	var lh_t := Label.new()
+	lh_t.text = "BATTLE TIMELINE  //  PLAY-BY-PLAY"
+	lh_t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ThemePalette.style_mono_label(lh_t, 8, ThemePalette.TEXT_MUTED, true)
+	log_hdr.add_child(lh_t)
+
+	_combat_log_count_lbl = Label.new()
+	_combat_log_count_lbl.text = "00 EVT"
+	ThemePalette.style_mono_label(_combat_log_count_lbl, 8, ThemePalette.TEXT_FAINT, true)
+	log_hdr.add_child(_combat_log_count_lbl)
+
+	var log_scroll := ScrollContainer.new()
+	log_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	log_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var lg_vbar := log_scroll.get_v_scroll_bar()
+	if lg_vbar != null:
+		lg_vbar.custom_minimum_size = Vector2(4, 0)
+	log_vb.add_child(log_scroll)
+
+	_combat_log_box = VBoxContainer.new()
+	_combat_log_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_combat_log_box.add_theme_constant_override("separation", 3)
+	log_scroll.add_child(_combat_log_box)
+
+	# 3C. Right Column: DEFENDER FORCE CARDS
+	_combat_def_panel = PanelContainer.new()
+	_combat_def_panel.custom_minimum_size = Vector2(344, 0)
+	var def_sb := ThemePalette.make_panel_style(ThemePalette.BG_PANEL, ThemePalette.LINE_CRISP, 1, 0, 7)
 	def_sb.border_width_top = 3
-	def_panel.add_theme_stylebox_override("panel", def_sb)
-	sides.add_child(def_panel)
+	_combat_def_panel.add_theme_stylebox_override("panel", def_sb)
+	sides.add_child(_combat_def_panel)
 
 	_combat_def_panel_box = VBoxContainer.new()
 	_combat_def_panel_box.add_theme_constant_override("separation", 5)
-	def_panel.add_child(_combat_def_panel_box)
+	_combat_def_panel.add_child(_combat_def_panel_box)
 
 	# 4. BOTTOM QUICK-CAST RESPONSE BAR (Playable Counters / Fate / Events + Right Explicit CTA!)
 	var bot_row := HBoxContainer.new()
-	bot_row.custom_minimum_size = Vector2(0, 52)
+	bot_row.custom_minimum_size = Vector2(0, 48)
 	bot_row.add_theme_constant_override("separation", 10)
 	bot_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	vb.add_child(bot_row)
 
 	var btns_scroll := ScrollContainer.new()
 	btns_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btns_scroll.custom_minimum_size = Vector2(0, 52)
+	btns_scroll.custom_minimum_size = Vector2(0, 48)
 	btns_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	var b_hbar := btns_scroll.get_h_scroll_bar()
 	if b_hbar != null:
@@ -1854,8 +1981,10 @@ func _build_gameover_modal() -> void:
 	_gameover_modal.add_child(wrap)
 
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(580, 390)
-	panel.add_theme_stylebox_override("panel", ThemePalette.make_panel_style(ThemePalette.BG_CARBON, ThemePalette.LINE_BRIGHT, 1, 0, 0))
+	panel.custom_minimum_size = Vector2(616, 434)
+	var go_psb := ThemePalette.make_panel_style(ThemePalette.BG_CARBON, ThemePalette.LINE_BRIGHT, 1, 0, 0)
+	go_psb.border_width_bottom = 3
+	panel.add_theme_stylebox_override("panel", go_psb)
 	wrap.add_child(panel)
 
 	var frame_root := Control.new()
@@ -1890,23 +2019,35 @@ func _build_gameover_modal() -> void:
 	_gameover_badge.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ThemePalette.style_expanded_label(_gameover_badge, 9, ThemePalette.SIGNAL_CYAN)
 	rib.add_child(_gameover_badge)
-	rib.add_child(GraphicChrome.make_signal_barcode("DEBRIEF_JM", ThemePalette.BONE_WHITE * Color(1, 1, 1, 0.7), 64.0, 15.0))
+	rib.add_child(GraphicChrome.make_signal_barcode("DEBRIEF_JM", ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.72), 60.0, 18.0))
+	rib.add_child(GraphicChrome.make_data_matrix("JM_DEBRIEF", ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.88), 22.0))
 
 	_gameover_title = Label.new()
 	_gameover_title.text = "SECTOR SECURED"
-	ThemePalette.style_title_label(_gameover_title, 44, ThemePalette.SIGNAL_VOLT)
+	ThemePalette.style_title_label(_gameover_title, 46, ThemePalette.SIGNAL_VOLT)
+	_gameover_title.remove_theme_color_override("font_shadow_color")
 	vb.add_child(_gameover_title)
 
-	var rule := ColorRect.new()
-	rule.custom_minimum_size = Vector2(0, 2)
-	rule.color = ThemePalette.BONE_WHITE
-	vb.add_child(rule)
+	vb.add_child(GraphicChrome.make_ruler_strip(ThemePalette.SIGNAL_ORANGE, 9.0, 0.50, true))
+
+	# 3-Column XCR1 Monumental Metric Strip (ROUNDS | FINAL VP | SCRIP PAYOUT)
+	var go_stats := HBoxContainer.new()
+	go_stats.add_theme_constant_override("separation", 6)
+	vb.add_child(go_stats)
+	_gameover_stat_rnd = _add_recon_stat_cell(go_stats, "01 // ROUNDS", "00", ThemePalette.INDUSTRIAL_WHITE)
+	_gameover_stat_vp = _add_recon_stat_cell(go_stats, "02 // FINAL VP", "00–00", ThemePalette.SIGNAL_VOLT)
+	_gameover_stat_scrip = _add_recon_stat_cell(go_stats, "03 // SCRIP PAYOUT", "+000", ThemePalette.SIGNAL_ORANGE)
+
+	var body_panel := PanelContainer.new()
+	body_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body_panel.add_theme_stylebox_override("panel", ThemePalette.make_panel_style(Color(0.025, 0.034, 0.044, 0.96), ThemePalette.LINE_CRISP, 1, 0, 10))
+	vb.add_child(body_panel)
 
 	_gameover_body = RichTextLabel.new()
 	_gameover_body.bbcode_enabled = true
 	_gameover_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_gameover_body.add_theme_font_size_override("normal_font_size", 13)
-	vb.add_child(_gameover_body)
+	_gameover_body.add_theme_font_size_override("normal_font_size", 12)
+	body_panel.add_child(_gameover_body)
 
 	var btn_hb := HBoxContainer.new()
 	btn_hb.add_theme_constant_override("separation", 10)
@@ -1916,7 +2057,7 @@ func _build_gameover_modal() -> void:
 	packs_b.text = "SUPPLY REQUISITION"
 	packs_b.custom_minimum_size = Vector2(0, 42)
 	packs_b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ThemePalette.apply_solid_cta_button(packs_b, ThemePalette.SIGNAL_VOLT)
+	ThemePalette.apply_solid_cta_button(packs_b, ThemePalette.SIGNAL_ORANGE)
 	packs_b.add_theme_font_size_override("font_size", 16)
 	packs_b.pressed.connect(func():
 		NetworkManager.disconnect_session()
@@ -1963,9 +2104,30 @@ func apply_view(new_view: Dictionary) -> void:
 	var my_vp: int = int(me["vp"])
 	var opp_vp: int = int(opp["vp"])
 	var tgt_vp: int = int(view["vp_target"])
+	var my_vp_rate: int = int(me.get("vp_per_round", 0))
+	var opp_vp_rate: int = int(opp.get("vp_per_round", 0))
+	var my_groves_cnt: int = int(me.get("groves_held", my_vp_rate))
+	var opp_groves_cnt: int = int(opp.get("groves_held", opp_vp_rate))
 	_vp_me_lbl.text = "%02d" % my_vp
 	_vp_opp_lbl.text = "%02d" % opp_vp
 	_vp_goal_lbl.text = "/%02d" % tgt_vp
+	if _vp_rate_lbl != null:
+		if my_vp_rate > 0:
+			_vp_rate_lbl.text = "+%d/R" % my_vp_rate
+			_vp_rate_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_VOLT)
+		elif opp_vp_rate > 0:
+			_vp_rate_lbl.text = "-%d/R" % opp_vp_rate
+			_vp_rate_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_RED)
+		elif my_groves_cnt > 0 and my_groves_cnt == opp_groves_cnt:
+			_vp_rate_lbl.text = "TIED"
+			_vp_rate_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_AMBER)
+		else:
+			_vp_rate_lbl.text = "+0/R"
+			_vp_rate_lbl.add_theme_color_override("font_color", ThemePalette.TEXT_FAINT)
+	if _vp_pad != null:
+		_vp_pad.tooltip_text = "MAJORITY VP EXTRACTION — First to %d VP wins!\n• You: %d VP (%d Groves held → +%d VP/round)\n• Opponent: %d VP (%d Groves held → +%d VP/round)\nMajority Rule: Only the player holding MORE ★ Resin Groves at Upkeep scores the difference (e.g. 3–2 = +1 VP, 4–1 = +3 VP, 2–2 tie = 0 VP)!" % [
+			tgt_vp, my_vp, my_groves_cnt, my_vp_rate, opp_vp, opp_groves_cnt, opp_vp_rate
+		]
 	for ch in _vp_bar_host.get_children():
 		ch.queue_free()
 	var vp_bar := GraphicChrome.make_vp_race_bar(my_vp, opp_vp, tgt_vp)
@@ -1973,13 +2135,33 @@ func apply_view(new_view: Dictionary) -> void:
 	_vp_bar_host.add_child(vp_bar)
 	_update_clock_display()
 
-	# Industrial 4-Resource Array
+	# Industrial 4-Resource Array (+ live per-round HQ + Collector income breakdown!)
 	var res: Dictionary = me["resources"]
+	var inc_info: Dictionary = me.get("income", {})
+	var inc_tot: Dictionary = inc_info.get("total", {})
+	var inc_hq: Dictionary = inc_info.get("hq", {})
+	var inc_col: Dictionary = inc_info.get("collectors", {})
+	var act_cols: int = int(inc_info.get("active_collectors", 0))
+	var dis_cols: int = int(inc_info.get("disabled_collectors", 0))
 	for rk in _res_chip_lbls.keys():
 		var rlbl: Label = _res_chip_lbls[rk]
 		var ramt: int = int(res.get(rk, 0))
+		var rrate: int = int(inc_tot.get(rk, 0))
+		var hq_r: int = int(inc_hq.get(rk, 0))
+		var col_r: int = int(inc_col.get(rk, 0))
 		rlbl.text = "%02d" % ramt
 		rlbl.add_theme_color_override("font_color", ThemePalette.BONE_WHITE if ramt > 0 else ThemePalette.TEXT_FAINT)
+		if _res_inc_lbls.has(rk):
+			var ilbl: Label = _res_inc_lbls[rk]
+			ilbl.text = "+%d" % rrate
+			ilbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_VOLT if col_r > 0 else ThemePalette.TEXT_MUTED)
+		if _res_cell_panels.has(rk):
+			var rpanel: PanelContainer = _res_cell_panels[rk]
+			var rname := str(rk).capitalize()
+			var dis_note := "\n• Offline Collectors: %d (sabotaged)" % dis_cols if dis_cols > 0 else ""
+			rpanel.tooltip_text = "%s: %d  (+%d / round at Upkeep)\n• HQ Base Production: +%d / round\n• Active Collectors (%d): +%d / round%s\nTip: Deploy Collector facilities on supplied resource hexes to harvest Node Yield + 1 every round, or play 0-AP Supply Drop cards for instant bursts." % [
+				rname.to_upper(), ramt, rrate, hq_r, act_cols, col_r, dis_note
+			]
 
 	# Tactical Industrial 2x5 AP Reactor
 	var cur_ap: int = int(me["ap"])
@@ -2003,19 +2185,19 @@ func apply_view(new_view: Dictionary) -> void:
 		_banner_lbl.text = "SECRET INITIATIVE BIDDING"
 		_banner_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_AMBER)
 	elif phase == "combat_order":
-		pp_sb.bg_color = ThemePalette.SIGNAL_RED
+		pp_sb.bg_color = ThemePalette.SIGNAL_ORANGE
 		_phase_pill_lbl.text = "COMBAT PHASE"
-		_phase_pill_lbl.add_theme_color_override("font_color", Color.WHITE)
+		_phase_pill_lbl.add_theme_color_override("font_color", ThemePalette.BG_CARBON)
 		_phase_sub_lbl.text = "%d CONTESTED SECTORS  //  PICK ORDER" % contested_cnt
 		_banner_lbl.text = "SELECT ENGAGEMENT ORDER"
-		_banner_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_RED)
+		_banner_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_ORANGE)
 	elif phase == "combat_priority" or phase == "combat_resolved":
-		pp_sb.bg_color = ThemePalette.SIGNAL_RED
+		pp_sb.bg_color = ThemePalette.SIGNAL_ORANGE
 		_phase_pill_lbl.text = "COMBAT STACK" if phase == "combat_priority" else "RESOLVED"
-		_phase_pill_lbl.add_theme_color_override("font_color", Color.WHITE)
+		_phase_pill_lbl.add_theme_color_override("font_color", ThemePalette.BG_CARBON)
 		_phase_sub_lbl.text = "POST-TURN RESOLUTION  //  PRIORITY"
 		_banner_lbl.text = "TACTICAL ENGAGEMENT"
-		_banner_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_RED)
+		_banner_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_ORANGE)
 	elif phase == "game_over":
 		pp_sb.bg_color = ThemePalette.SIGNAL_VOLT
 		_phase_pill_lbl.text = "COMPLETE"
@@ -2024,7 +2206,7 @@ func apply_view(new_view: Dictionary) -> void:
 		_banner_lbl.text = "MATCH COMPLETE"
 		_banner_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_VOLT)
 	elif my_turn:
-		pp_sb.bg_color = ThemePalette.SIGNAL_VOLT
+		pp_sb.bg_color = ThemePalette.SIGNAL_ORANGE
 		_phase_pill_lbl.text = "ACTIVE"
 		_phase_pill_lbl.add_theme_color_override("font_color", ThemePalette.BG_CARBON)
 		if contested_cnt > 0:
@@ -2042,7 +2224,16 @@ func apply_view(new_view: Dictionary) -> void:
 		_banner_lbl.add_theme_color_override("font_color", ThemePalette.AMBER_LIGHT)
 	_phase_pill_panel.add_theme_stylebox_override("panel", pp_sb)
 
-	_draw_btn.disabled = not my_turn or cur_ap < 1 or int(me.get("deck_count", 0)) <= 0 or me["hand"].size() >= int(me.get("hand_limit", 8))
+	var ap_draws_used: int = int(me.get("ap_draws_this_round", 0))
+	var ap_draws_rem: int = maxi(0, MatchEngine.MAX_AP_DRAWS_PER_TURN - ap_draws_used)
+	var deck_empty: bool = int(me.get("deck_count", 0)) <= 0
+	_draw_btn.disabled = not my_turn or cur_ap < 1 or ap_draws_rem <= 0 or deck_empty or me["hand"].size() >= int(me.get("hand_limit", 8))
+	if deck_empty:
+		_draw_btn.text = "DECK EMPTY"
+	elif ap_draws_rem <= 0:
+		_draw_btn.text = "DRAW 0/%d" % MatchEngine.MAX_AP_DRAWS_PER_TURN
+	else:
+		_draw_btn.text = "DRAW · 1AP" if MatchEngine.MAX_AP_DRAWS_PER_TURN == 1 else ("DRAW 1AP (%d)" % ap_draws_rem)
 	var has_doctrine: bool = _client_has_tactic_doctrine(viewer)
 	_tactic_dev_btn.disabled = not my_turn or not has_doctrine or cur_ap < 1 or int(res.get("resin", 0)) < 1 or me["hand"].size() >= int(me.get("hand_limit", 8))
 	if not has_doctrine:
@@ -2109,6 +2300,8 @@ func apply_view(new_view: Dictionary) -> void:
 		_show_gameover_modal()
 	else:
 		_gameover_modal.visible = false
+
+	_refresh_tutorial_overlay()
 
 
 func _refresh_tactic_btn_ink() -> void:
@@ -2201,10 +2394,10 @@ func _rebuild_hand(hand: Array) -> void:
 						cbadge = "POST"
 					elif in_combat_prio and not is_my_combat_prio:
 						cbadge = "WAIT"
-		elif ct == "tactic" or (ct == "event" and timing != "action_or_pre" and timing != "action_op"):
+		elif ct == "tactic" or (ct == "event" and timing != "action_or_pre" and timing != "action_op" and not MatchEngine.is_smoke_cover_card(c)):
 			pstate = "combat"
 		elif my_turn:
-			var ap_need: int = int(c.get("ap_cost", 0 if timing == "action_or_pre" else 1))
+			var ap_need: int = int(c.get("ap_cost", 0 if (timing == "action_or_pre" or MatchEngine.is_smoke_cover_card(c)) else 1))
 			var can_pay: bool = cur_ap >= ap_need
 			for rk in ["manpower", "alloy", "juice", "resin"]:
 				var req: int = int(cost.get(rk, 0))
@@ -2232,14 +2425,14 @@ func _rebuild_hand(hand: Array) -> void:
 		if _tray_hint_lbl != null:
 			_tray_hint_lbl.text = "[LMB] CAST ONTO STACK (0 AP)   ·   [RMB] 3D INSPECT"
 		if is_my_combat_prio and combat_counter_ready_cnt > 0 and not top_enemy_target.is_empty():
-			_tray_status_lbl.text = "⚡ COUNTER ARMED — CLICK A CRIMSON CARD BELOW TO CANCEL [%s] (0 AP)" % str(top_enemy_target.get("title", "ENEMY CARD"))
-			_tray_status_lbl.add_theme_color_override("font_color", Color("#FF5C87"))
+			_tray_status_lbl.text = "⚡ COUNTER ARMED — CLICK A SIGNAL CARD BELOW TO CANCEL [%s] (0 AP)" % str(top_enemy_target.get("title", "ENEMY CARD"))
+			_tray_status_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_ORANGE)
 		elif is_my_combat_prio and combat_play_ready_cnt > 0:
 			_tray_status_lbl.text = "▶ %02d PLAYABLE NOW — CLICK ANY HIGHLIGHTED CARD BELOW TO CAST ONTO STACK (0 AP)" % combat_play_ready_cnt
-			_tray_status_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_VOLT)
+			_tray_status_lbl.add_theme_color_override("font_color", ThemePalette.INDUSTRIAL_WHITE)
 		elif is_my_combat_prio and combat_counter_wait_cnt > 0:
 			_tray_status_lbl.text = "◆ COUNTER CARD HELD — PASS PRIORITY ABOVE; IT LIGHTS UP IF ENEMY CASTS"
-			_tray_status_lbl.add_theme_color_override("font_color", Color("#FF8AA8"))
+			_tray_status_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_ORANGE)
 		elif is_my_combat_prio:
 			_tray_status_lbl.text = "NO PLAYABLE HAND CARDS THIS WINDOW — SPEND FATE OR PASS PRIORITY ABOVE"
 			_tray_status_lbl.add_theme_color_override("font_color", ThemePalette.TEXT_MUTED)
@@ -2334,7 +2527,15 @@ func _draw_hand_tray_bg() -> void:
 	c.draw_line(Vector2(0.0, 22.0), Vector2(w, 22.0), ThemePalette.LINE_CRISP, 1.0)
 	# Precision Swiss architectural bottom index rail cleanly beneath every card!
 	var rail_y := h - 13.0
-	c.draw_line(Vector2(14.0, rail_y), Vector2(w - 14.0, rail_y), ThemePalette.LINE_FAINT, 1.0)
+	c.draw_line(Vector2(14.0, rail_y), Vector2(w - 14.0, rail_y), ThemePalette.LINE_CRISP, 1.0)
+	# Subtle calibrated Swiss ruler ticks along tray floor edge
+	var tx := 18.0
+	var tidx := 0
+	while tx < w - 18.0:
+		var tlen := 4.0 if (tidx % 5 == 0) else 2.0
+		c.draw_line(Vector2(tx, rail_y), Vector2(tx, rail_y + tlen), Color(1, 1, 1, 0.14), 1.0)
+		tx += 12.0
+		tidx += 1
 	for i in range(_hand_card_centers.size()):
 		var cx: float = _hand_card_centers[i]
 		var is_sel: bool = (i == _selected_hand_idx)
@@ -2343,16 +2544,16 @@ func _draw_hand_tray_bg() -> void:
 		var is_cmb_i: bool = (pstate_i == "combat_play_ready")
 		# Soft grounded shadow cast behind card onto tray floor
 		c.draw_rect(Rect2(cx - 66.0, 28.0, 132.0, h - 42.0), Color(0.0, 0.0, 0.0, 0.36), true)
-		var rail_col := Color("#FF3B6B") if is_ctr_i else ThemePalette.SIGNAL_VOLT
+		var rail_col := ThemePalette.SIGNAL_ORANGE if is_ctr_i else ThemePalette.INDUSTRIAL_WHITE
 		if is_sel or is_ctr_i or is_cmb_i:
 			# Blazing Crimson (Counter) or Acid Volt (Ready/Selected) launch rail directly beneath card!
 			c.draw_rect(Rect2(cx - 66.0, rail_y - 1.5, 132.0, 3.0), rail_col, true)
 			c.draw_rect(Rect2(cx - 22.0, 22.0, 44.0, 2.5), rail_col, true)
 		else:
-			c.draw_rect(Rect2(cx - 16.0, rail_y - 0.5, 32.0, 2.0), ThemePalette.LINE_BRIGHT * Color(1, 1, 1, 0.50), true)
-		# Crisp visible Swiss slot index stamp directly beneath each card (01..08)
-		var stamp_col := rail_col if (is_sel or is_ctr_i or is_cmb_i) else ThemePalette.TEXT_FAINT
-		c.draw_string(fm, Vector2(cx - 14.0, h - 3.0), "%02d" % (i + 1), HORIZONTAL_ALIGNMENT_CENTER, 28, 8, stamp_col)
+			c.draw_rect(Rect2(cx - 18.0, rail_y - 0.5, 36.0, 2.0), ThemePalette.LINE_BRIGHT * Color(1, 1, 1, 0.65), true)
+		# Crisp readable Swiss slot index stamp directly beneath each card (01..08)
+		var stamp_col := rail_col if (is_sel or is_ctr_i or is_cmb_i) else ThemePalette.TEXT_MUTED
+		c.draw_string(fm, Vector2(cx - 14.0, h - 2.5), "%02d" % (i + 1), HORIZONTAL_ALIGNMENT_CENTER, 28, 9, stamp_col)
 
 
 func _draw_hand_cap_meter() -> void:
@@ -2395,11 +2596,33 @@ func _clear_selection() -> void:
 	if _toast_panel != null:
 		_toast_panel.visible = false
 		_toast_timer = 0.0
+	_refresh_tutorial_overlay()
 
 
 func _on_hand_card_clicked(card: Dictionary, idx: int) -> void:
 	var viewer := int(view.get("viewer", 0))
 	var phase := str(view.get("phase", ""))
+
+	# Strict Tutorial UI Lock: only allow clicking the highlighted card when the tutorial requires a card!
+	if NetworkManager.is_tutorial_active():
+		var tst := NetworkManager.tutorial.get_current_step()
+		var tallow: Dictionary = tst.get("allowed", {})
+		var rtype := str(tallow.get("type", ""))
+		var rcid := str(tallow.get("card_id", ""))
+		if (rtype == "DEPLOY_CARD" or rtype == "PLAY_SUPPLY_DROP") and phase == "action":
+			if str(card.get("id", "")) != rcid:
+				NoirAudio.play_sfx("error")
+				_show_toast(str(tst.get("reject_hint", "Click the highlighted card in your hand.")))
+				return
+		elif rtype == "COMBAT_RESPONSE" and str(tallow.get("choice", "")) == "card" and phase == "combat_priority":
+			if str(card.get("id", "")) != rcid:
+				NoirAudio.play_sfx("error")
+				_show_toast(str(tst.get("reject_hint", "Click the highlighted combat card.")))
+				return
+		else:
+			NoirAudio.play_sfx("error")
+			_show_toast(str(tst.get("reject_hint", "Follow the highlighted tutorial move.")))
+			return
 
 	# DIRECT COMBAT STACK CASTING FROM HAND!
 	if phase == "combat_priority":
@@ -2475,16 +2698,24 @@ func _on_hand_card_clicked(card: Dictionary, idx: int) -> void:
 			_board.deploy_highlights[hq_key_op] = true
 		_show_toast("CLICK CARD AGAIN OR CLICK HQ TO EXECUTE OPERATION [%s] (%d AP)." % [str(card["name"]), int(card.get("ap_cost", 1))])
 	elif ct == "tactic" or ct == "event":
-		_pending_mode = ""
-		var cname_up := str(card["name"]).to_upper()
-		if timing == "counter":
-			_show_toast("HOLD [%s] FOR COMBAT — LIGHTS UP AUTOMATICALLY WHEN AN ENEMY CASTS ON THE STACK (0 AP)." % cname_up)
-		elif timing == "pre_combat":
-			_show_toast("HOLD [%s] FOR COMBAT — PLAYS IN PRE-COMBAT BEFORE ENGAGEMENT DICE ROLL (0 AP)." % cname_up)
-		elif timing == "any_stack":
-			_show_toast("HOLD [%s] FOR COMBAT — PLAYS IN ANY COMBAT STACK WINDOW (0 AP)." % cname_up)
+		if MatchEngine.is_smoke_cover_card(card):
+			_pending_mode = "smoke_card"
+			for tk_sc in view["map"]["tiles"].keys():
+				var ts_c: Dictionary = view["map"]["tiles"][tk_sc]
+				if str(ts_c.get("fog", "unexplored")) != "unexplored" and not MatchEngine.is_tile_smoked(ts_c):
+					_board.covert_highlights[tk_sc] = true
+			_show_toast("CLICK ANY HIGHLIGHTED HEX TO DROP SMOKE COVER (0AP · BLOCKS RNG 2+) — OR HOLD FOR COMBAT EXTRACTION.")
 		else:
-			_show_toast("HOLD [%s] FOR COMBAT — PLAYS AFTER ENGAGEMENT DICE ROLL TO SHIFT DAMAGE (0 AP)." % cname_up)
+			_pending_mode = ""
+			var cname_up := str(card["name"]).to_upper()
+			if timing == "counter":
+				_show_toast("HOLD [%s] FOR COMBAT — LIGHTS UP AUTOMATICALLY WHEN AN ENEMY CASTS ON THE STACK (0 AP)." % cname_up)
+			elif timing == "pre_combat":
+				_show_toast("HOLD [%s] FOR COMBAT — PLAYS IN PRE-COMBAT BEFORE ENGAGEMENT DICE ROLL (0 AP)." % cname_up)
+			elif timing == "any_stack":
+				_show_toast("HOLD [%s] FOR COMBAT — PLAYS IN ANY COMBAT STACK WINDOW (0 AP)." % cname_up)
+			else:
+				_show_toast("HOLD [%s] FOR COMBAT — PLAYS AFTER ENGAGEMENT DICE ROLL TO SHIFT DAMAGE (0 AP)." % cname_up)
 	elif ct == "tech":
 		_pending_mode = "tech"
 		for aid in view["armies"].keys():
@@ -2495,10 +2726,18 @@ func _on_hand_card_clicked(card: Dictionary, idx: int) -> void:
 	else:
 		_pending_mode = "deploy"
 		_highlight_deploy_hexes(card)
-		_show_toast("Select a highlighted TEAL hex to deploy [%s]." % str(card["name"]))
+		if ct == "facility" and MatchEngine.is_fob_kind(str(card.get("facility_kind", ""))):
+			if _board.deploy_highlights.is_empty():
+				_show_toast("NO ADVANCED UNIT IN FIELD — ADVANCE A UNIT 2+ HEXES FROM HQ TO BUILD [%s] 1 HEX AWAY." % str(card["name"]).to_upper())
+				_pending_mode = ""
+			else:
+				_show_toast("SELECT A HIGHLIGHTED HEX (1 HEX FROM AN ADVANCED UNIT) TO BUILD [%s]." % str(card["name"]).to_upper())
+		else:
+			_show_toast("Select a highlighted hex to deploy [%s]." % str(card["name"]))
 
 	_board.queue_redraw()
 	_rebuild_hand(view["players"][viewer]["hand"])
+	_refresh_tutorial_overlay()
 
 
 func _highlight_deploy_hexes(card: Dictionary) -> void:
@@ -2515,18 +2754,22 @@ func _highlight_deploy_hexes(card: Dictionary) -> void:
 		if _find_view_army_at(k, 1 - viewer) != "":
 			continue
 		if ct == "facility":
-			if supplied.has(k) and t.get("facility", {}).is_empty():
-				if str(card.get("facility_kind", "")) != "collector" or not t.get("resource", {}).is_empty():
+			var fk_c := str(card.get("facility_kind", ""))
+			if MatchEngine.is_fob_kind(fk_c):
+				if MatchEngine.is_valid_fob_hex_in_state(view, viewer, k):
+					_board.deploy_highlights[k] = true
+			elif supplied.has(k) and t.get("facility", {}).is_empty():
+				if fk_c != "collector" or not t.get("resource", {}).is_empty():
 					_board.deploy_highlights[k] = true
 		else:
 			var fac: Dictionary = t.get("facility", {})
 			var fk_h := str(fac.get("facility_kind", ""))
 			var is_base := not fac.is_empty() and int(fac.get("owner", -1)) == viewer and (str(fac.get("card_type", "")) == "hq" or fk_h == "firebase" or fk_h == "outpost")
-			var is_mob := false
-			if ct == "unit" and int(card.get("tier", 1)) <= 2 and supplied.has(k):
-				var maid := _find_view_army_at(k, viewer)
-				if maid != "" and _army_has_ability(view["armies"][maid], "mobile_spawn"):
-					is_mob = true
+			var ex_aid := _find_view_army_at(k, viewer)
+			var can_embark_here := false
+			if ex_aid != "" and MatchEngine.is_troop_card(card) and supplied.has(k):
+				if MatchEngine.get_cargo_free_slots(view["armies"][ex_aid]) > 0:
+					can_embark_here = true
 			var is_ion_v: bool = str(view.get("weather", "")) == "ion_storm"
 			var has_orb_v := false
 			var hq_t: Dictionary = tiles.get(str(view["players"][viewer].get("hq_key", "")), {}).get("facility", {})
@@ -2547,8 +2790,25 @@ func _highlight_deploy_hexes(card: Dictionary) -> void:
 					if not nf.is_empty() and int(nf.get("owner", -1)) == viewer and (str(nf.get("card_type", "")) == "hq" or nfk == "firebase" or nfk == "outpost"):
 						adj_base = true
 						break
-			if is_base or is_mob or is_drop or adj_base:
-				_board.deploy_highlights[k] = true
+			if is_base or can_embark_here or is_drop or adj_base:
+				if ex_aid == "":
+					_board.deploy_highlights[k] = true
+				else:
+					var ex_ar: Dictionary = view["armies"][ex_aid]
+					if ct == "hero" and ex_ar.get("hero", {}).is_empty():
+						_board.deploy_highlights[k] = true
+					elif ct == "unit" and ex_ar.get("units", []).is_empty() and not ex_ar.get("hero", {}).is_empty():
+						_board.deploy_highlights[k] = true
+					elif can_embark_here:
+						_board.embark_highlights[k] = true
+		if NetworkManager.is_tutorial_active():
+			var tst_d := NetworkManager.tutorial.get_current_step()
+			var req_tk := str(tst_d.get("allowed", {}).get("target_key", ""))
+			if req_tk != "" and _board.deploy_highlights.has(req_tk):
+				_board.deploy_highlights.clear()
+				_board.embark_highlights.clear()
+				_board.deploy_highlights[req_tk] = true
+	_refresh_tutorial_overlay()
 
 
 func _on_hex_clicked(tile_key: String, button_index: int) -> void:
@@ -2561,6 +2821,50 @@ func _on_hex_clicked(tile_key: String, button_index: int) -> void:
 		_clear_selection()
 		_rebuild_hand(view["players"][viewer]["hand"])
 		return
+
+	# Strict Tutorial UI Lock on Hex Clicks (still lets player inspect enemy/friendly hex info!)
+	if NetworkManager.is_tutorial_active() and my_turn:
+		var tst_h := NetworkManager.tutorial.get_current_step()
+		var hall: Dictionary = tst_h.get("allowed", {})
+		var htype := str(hall.get("type", ""))
+		if htype == "DEPLOY_CARD":
+			var req_tk := str(hall.get("target_key", ""))
+			if _pending_mode != "deploy" or tile_key != req_tk:
+				_refresh_inspector(tile_key)
+				NoirAudio.play_sfx("error")
+				_show_toast(str(tst_h.get("reject_hint", "Select the highlighted card, then click the highlighted hex.")))
+				return
+		elif htype == "PLAY_SUPPLY_DROP":
+			var hq_sd := str(view["players"][viewer].get("hq_key", ""))
+			if _pending_mode != "supply_drop" or tile_key != hq_sd:
+				_refresh_inspector(tile_key)
+				NoirAudio.play_sfx("error")
+				_show_toast(str(tst_h.get("reject_hint", "Click the highlighted Supply Drop twice or click your HQ.")))
+				return
+		elif htype == "BRIBE_ENCLAVE":
+			var req_bk := str(hall.get("target_key", ""))
+			if tile_key != req_bk:
+				_refresh_inspector(tile_key)
+				NoirAudio.play_sfx("error")
+				_show_toast(str(tst_h.get("reject_hint", "Click the highlighted Enclave hex, then click [BRIBE ENCLAVE].")))
+				return
+		elif htype == "MOVE_ARMY":
+			var req_fk := str(hall.get("from_key", ""))
+			var req_tk2 := str(hall.get("target_key", ""))
+			if _pending_mode == "move" and tile_key == req_tk2:
+				pass # Legal tutorial move target!
+			elif tile_key == req_fk:
+				pass # Legal tutorial army selection!
+			else:
+				_refresh_inspector(tile_key)
+				NoirAudio.play_sfx("error")
+				_show_toast(str(tst_h.get("reject_hint", "Click the highlighted hex to continue training.")))
+				return
+		else:
+			_refresh_inspector(tile_key)
+			NoirAudio.play_sfx("error")
+			_show_toast(str(tst_h.get("reject_hint", "Follow the highlighted tutorial move.")))
+			return
 
 	# Execute Pending Mode
 	if my_turn and _pending_mode == "supply_drop" and _board.deploy_highlights.has(tile_key):
@@ -2584,11 +2888,19 @@ func _on_hex_clicked(tile_key: String, button_index: int) -> void:
 		NetworkManager.send_match_action({"type": "SILO_BOMBARD", "from_key": fk_silo, "target_key": tile_key})
 		return
 
-	if my_turn and _pending_mode == "deploy" and _board.deploy_highlights.has(tile_key):
+	if my_turn and _pending_mode == "deploy" and (_board.deploy_highlights.has(tile_key) or _board.embark_highlights.has(tile_key)):
 		NoirAudio.play_sfx("deploy")
 		var cidx := _selected_hand_idx
 		_clear_selection()
 		NetworkManager.send_match_action({"type": "DEPLOY_CARD", "card_index": cidx, "target_key": tile_key})
+		return
+
+	if my_turn and _pending_mode == "unload" and _board.unload_highlights.has(tile_key):
+		NoirAudio.play_sfx("deploy")
+		var carrier_id := _selected_army_id
+		var cg_idx := _selected_cargo_idx
+		_clear_selection()
+		NetworkManager.send_match_action({"type": "UNLOAD_CARGO", "army_id": carrier_id, "cargo_index": cg_idx, "target_key": tile_key})
 		return
 
 	if my_turn and _pending_mode == "tech" and _board.deploy_highlights.has(tile_key):
@@ -2615,29 +2927,82 @@ func _on_hex_clicked(tile_key: String, button_index: int) -> void:
 		NetworkManager.send_match_action({"type": "DEFOLIATE_HEX", "army_id": aid, "target_key": tile_key})
 		return
 
-	if my_turn and _pending_mode == "move" and (_board.move_highlights.has(tile_key) or _board.attack_highlights.has(tile_key)):
-		NoirAudio.play_sfx("combat" if _board.attack_highlights.has(tile_key) else "move")
-		var aid := _selected_army_id
+	if my_turn and _pending_mode == "smoke" and _board.covert_highlights.has(tile_key):
+		NoirAudio.play_sfx("deploy")
+		var aid_sm := _selected_army_id
 		_clear_selection()
-		NetworkManager.send_match_action({"type": "MOVE_ARMY", "army_id": aid, "target_key": tile_key})
+		NetworkManager.send_match_action({"type": "SMOKE_HEX", "army_id": aid_sm, "target_key": tile_key})
 		return
 
-	# Otherwise select hex & highlight friendly army movement if present
+	if my_turn and _pending_mode == "smoke_card" and _board.covert_highlights.has(tile_key):
+		NoirAudio.play_sfx("deploy")
+		var cidx_sm := _selected_hand_idx
+		_clear_selection()
+		NetworkManager.send_match_action({"type": "SMOKE_HEX", "card_index": cidx_sm, "target_key": tile_key})
+		return
+
+	if my_turn and _pending_mode == "move" and (_board.move_highlights.has(tile_key) or _board.embark_highlights.has(tile_key) or _board.attack_highlights.has(tile_key)):
+		var is_atk_click := _board.attack_highlights.has(tile_key)
+		NoirAudio.play_sfx("combat" if is_atk_click else "move")
+		var aid := _selected_army_id
+		_clear_selection()
+		var act_type := "MOVE_ARMY" if (not is_atk_click or NetworkManager.is_tutorial_active()) else "STAGE_ATTACK"
+		NetworkManager.send_match_action({"type": act_type, "army_id": aid, "target_key": tile_key})
+		return
+
+	# Helpful LOS / Min-Range / Anti-Air feedback if player clicks a hostile hex inside weapon range that was blocked!
+	if my_turn and _pending_mode == "move" and _selected_army_id != "" and view["armies"].has(_selected_army_id):
+		var sel_a: Dictionary = view["armies"][_selected_army_id]
+		var ea_blk_id := _find_view_army_at(tile_key, 1 - viewer)
+		var tb_blk: Dictionary = view["map"]["tiles"][tile_key]
+		var has_hostile_blk: bool = ea_blk_id != "" or (not tb_blk.get("facility", {}).is_empty() and int(tb_blk["facility"].get("owner", -1)) == (1 - viewer)) or (not tb_blk.get("enclave", {}).is_empty())
+		var dist_blk := HexMath.distance(Vector2i(int(sel_a["x"]), int(sel_a["y"])), HexMath.parse_key(tile_key))
+		if has_hostile_blk and dist_blk > 0 and dist_blk <= MatchEngine.get_army_attack_range(sel_a):
+			var abk_blk := MatchEngine.build_visible_armies_by_key(view["armies"])
+			var tgt_blk: Dictionary = view["armies"][ea_blk_id] if ea_blk_id != "" else {}
+			var los_blk := MatchEngine.check_attack_los(view["map"]["tiles"], abk_blk, sel_a, tile_key, tgt_blk)
+			if not bool(los_blk["ok"]):
+				NoirAudio.play_sfx("error")
+				_show_toast(str(los_blk["reason"]).to_upper())
+				return
+
+	# Otherwise select hex & highlight friendly unit movement / embark / adjacent attack targets!
 	_clear_selection()
 	_rebuild_hand(view["players"][viewer]["hand"])
 	_refresh_inspector(tile_key)
 
 	var my_aid := _find_view_army_at(tile_key, viewer)
+	if my_aid == "" and NetworkManager.is_tutorial_active():
+		_refresh_tutorial_overlay()
 	if my_turn and my_aid != "":
 		var my_army: Dictionary = view["armies"][my_aid]
+		var has_cargo: bool = not my_army.get("cargo", []).is_empty()
 		if str(my_army.get("committed_to", "")) != "":
-			_show_toast("GARRISON COMMITTED TO ASSAULT ON [%s] — RESOLVES IN COMBAT PHASE." % str(my_army["committed_to"]))
-		elif bool(my_army.get("moved_this_round", false)):
-			_show_toast("THIS GARRISON ALREADY MARCHED THIS ROUND.")
+			if has_cargo:
+				_show_toast("ATTACKING [%s] — YOU CAN STILL UNLOAD EMBARKED TROOPS (0 AP) FROM THE INSPECTOR!" % str(my_army["committed_to"]))
+			else:
+				_show_toast("UNIT COMMITTED TO ATTACKING [%s] — RESOLVES IN COMBAT PHASE." % str(my_army["committed_to"]))
 		else:
 			_selected_army_id = my_aid
 			_pending_mode = "move"
 			_highlight_army_moves(my_aid)
+			if _board.move_highlights.is_empty() and _board.embark_highlights.is_empty() and _board.attack_highlights.is_empty():
+				if bool(my_army.get("moved_this_round", false)):
+					_show_toast("ALREADY MOVED — NO ENEMIES IN ATTACK RANGE.")
+			if NetworkManager.is_tutorial_active():
+				var tst_m := NetworkManager.tutorial.get_current_step()
+				var req_mt := str(tst_m.get("allowed", {}).get("target_key", ""))
+				if req_mt != "":
+					var was_att := _board.attack_highlights.has(req_mt)
+					_board.move_highlights.clear()
+					_board.embark_highlights.clear()
+					_board.attack_highlights.clear()
+					if was_att:
+						_board.attack_highlights[req_mt] = true
+					else:
+						_board.move_highlights[req_mt] = true
+					_board.queue_redraw()
+			_refresh_tutorial_overlay()
 
 
 func _highlight_army_moves(army_id: String) -> void:
@@ -2647,48 +3012,115 @@ func _highlight_army_moves(army_id: String) -> void:
 	var enemy := 1 - viewer
 	var army: Dictionary = view["armies"][army_id]
 	var start := Vector2i(int(army["x"]), int(army["y"]))
+	var width := int(view["map"]["width"])
+	var height := int(view["map"]["height"])
+	var tiles: Dictionary = view["map"]["tiles"]
+
+	# 1. Hostile Attack Targets + Weapon Range Envelope (respects LOS, 1-row bypass, Artillery min range 2 & no Aircraft!)
+	var max_rng := MatchEngine.get_army_attack_range(army)
+	var direct_rng := MatchEngine.get_army_direct_range(army)
+	var indirect_rng := MatchEngine.get_army_indirect_range(army)
+	var min_vis_rng := MatchEngine.ARTILLERY_MIN_RANGE if (direct_rng == 0 and indirect_rng > 0) else 1
+	var vis_keys_v: Dictionary = view.get("visible_keys", {})
+	var abk_v := MatchEngine.build_visible_armies_by_key(view["armies"])
+	var att_is_fly := MatchEngine.is_flying_army(army)
+	if str(army.get("committed_to", "")) == "" and not bool(army.get("smoked_this_round", false)) and not bool(army.get("cloaked_this_round", false)) and int(view["players"][viewer].get("ap", 0)) >= 1:
+		if max_rng >= 2 and min_vis_rng <= 1:
+			_board.range_highlights[HexMath.key(start)] = true
+		for pos in HexMath.hexes_in_radius(start, max_rng, width, height):
+			var dist := HexMath.distance(start, pos)
+			if dist <= 0 or dist > max_rng:
+				continue
+			var tk := HexMath.key(pos)
+			if max_rng >= 2 and dist >= min_vis_rng:
+				_board.range_highlights[tk] = true
+			var t: Dictionary = tiles[tk]
+			var ea_id := _find_view_army_at(tk, enemy)
+			var has_ea: bool = ea_id != ""
+			var has_ef: bool = not t.get("facility", {}).is_empty() and int(t["facility"].get("owner", -1)) == enemy
+			var has_enc: bool = not t.get("enclave", {}).is_empty()
+			if dist >= 2:
+				# Standoff fire requires active spotter visibility (detected army or currently visible facility/enclave)
+				has_ef = has_ef and vis_keys_v.has(tk)
+				has_enc = has_enc and vis_keys_v.has(tk)
+			if has_ea or has_ef or has_enc:
+				var tgt_a_v: Dictionary = view["armies"][ea_id] if has_ea else {}
+				var los_v := MatchEngine.check_attack_los(tiles, abk_v, army, tk, tgt_a_v)
+				if not bool(los_v["ok"]):
+					continue
+				var tgt_f_v: Dictionary = t["facility"] if has_ef else {}
+				var tgt_e_v: Dictionary = t["enclave"] if has_enc else {}
+				var is_out := MatchEngine.defender_is_outranged(tgt_a_v, tgt_f_v, tgt_e_v, dist, att_is_fly)
+				_board.attack_highlights[tk] = {"distance": dist, "outranged": is_out}
+
+	# 2. Movement & Embark Destinations (only if unit hasn't already moved/unloaded this round)
+	if bool(army.get("moved_this_round", false)) or bool(army.get("unloaded_this_round", false)) or str(army.get("committed_to", "")) != "":
+		_board.queue_redraw()
+		return
 
 	var min_move := 99
-	var all_air := true
 	var is_deep_scout := true
 	var has_spearhead := false
 	for u in army["units"]:
 		min_move = mini(min_move, int(u.get("move", 1)))
 		var uabs: Array = u.get("abilities", [])
-		if not uabs.has("airlift"):
-			all_air = false
-		if str(u.get("subtype", "")) != "recon" and int(u.get("stealth", 0)) < 3:
+		var usub := str(u.get("subtype", ""))
+		if usub != "recon" and usub != "spy" and int(u.get("stealth", 0)) < 3:
 			is_deep_scout = false
 		if uabs.has("siege") or uabs.has("breakthrough") or uabs.has("mobile_spawn"):
 			has_spearhead = true
 	if not army["hero"].is_empty():
-		min_move = mini(min_move, int(army["hero"].get("move", 2)))
+		if army["units"].is_empty():
+			min_move = mini(min_move, int(army["hero"].get("move", 2)))
 		var habs: Array = army["hero"].get("abilities", [])
-		if not habs.has("airlift"):
-			all_air = false
-		if int(army["hero"].get("stealth", 0)) < 3:
+		var hsub := str(army["hero"].get("subtype", ""))
+		if hsub != "recon" and hsub != "spy" and int(army["hero"].get("stealth", 0)) < 3:
 			is_deep_scout = false
 		if habs.has("siege") or habs.has("breakthrough") or habs.has("mobile_spawn"):
 			has_spearhead = true
 	if min_move == 99 or min_move <= 0:
+		_board.queue_redraw()
 		return
+	if min_move >= 3:
+		has_spearhead = true
 
-	var enemy_keys: Dictionary = {}
+	var squall_g: bool = str(view.get("weather", "")) == "monsoon_squall"
+	var all_air: bool = (not squall_g) and MatchEngine.is_flying_army(army)
+	var enemy_by_k: Dictionary = {}
+	var no_pass: Dictionary = {}
+	var no_stop: Dictionary = {}
+
 	for a in view["armies"].values():
+		var ak := HexMath.key(Vector2i(int(a["x"]), int(a["y"])))
 		if int(a["owner"]) == enemy:
-			enemy_keys[HexMath.key(Vector2i(int(a["x"]), int(a["y"])))] = true
-	for k in view["map"]["tiles"].keys():
-		var t: Dictionary = view["map"]["tiles"][k]
-		if not t.get("enclave", {}).is_empty():
-			enemy_keys[k] = true
-		elif not t.get("facility", {}).is_empty() and int(t["facility"].get("owner", -1)) == enemy:
-			enemy_keys[k] = true
+			enemy_by_k[ak] = a
+			no_stop[ak] = true
+		elif str(a["id"]) != army_id:
+			var mover_solo_h: bool = army.get("units", []).is_empty() and not army.get("hero", {}).is_empty()
+			var dest_solo_h: bool = a.get("units", []).is_empty() and not a.get("hero", {}).is_empty()
+			var can_pair: bool = (mover_solo_h and a.get("hero", {}).is_empty()) or (dest_solo_h and army.get("hero", {}).is_empty() and army.get("units", []).size() == 1)
+			var can_embark: bool = MatchEngine.can_army_embark_into(army, a)
+			if not can_pair and not can_embark:
+				no_stop[ak] = true
 
-	var reach := HexMath.compute_reachable(start, min_move, all_air, view["map"]["tiles"], int(view["map"]["width"]), int(view["map"]["height"]), {}, enemy_keys)
+	for k in tiles.keys():
+		var t2: Dictionary = tiles[k]
+		var has_enc2: bool = not t2.get("enclave", {}).is_empty()
+		var has_ef2: bool = not t2.get("facility", {}).is_empty() and int(t2["facility"].get("owner", -1)) == enemy
+		var has_ea2: bool = enemy_by_k.has(k)
+		if has_ea2 or has_ef2 or has_enc2:
+			no_stop[k] = true
+			if all_air:
+				if MatchEngine.hex_blocks_air_overflight(t2, enemy_by_k.get(k, {})):
+					no_pass[k] = true
+			else:
+				no_pass[k] = true
+
+	var reach := HexMath.compute_reachable(start, min_move, all_air, tiles, width, height, {}, no_pass, false, no_stop)
 	var supplied := _board.supplied_hexes
-	var max_expedition := 2 if (is_deep_scout or has_spearhead) else 1
+	var max_expedition := 3 if has_spearhead else 1
 	for k in reach.keys():
-		var in_sup := all_air or supplied.has(k)
+		var in_sup := all_air or is_deep_scout or supplied.has(k)
 		if not in_sup:
 			for sk in supplied.keys():
 				if HexMath.distance(HexMath.parse_key(k), HexMath.parse_key(sk)) <= max_expedition:
@@ -2696,14 +3128,17 @@ func _highlight_army_moves(army_id: String) -> void:
 					break
 		if not in_sup:
 			continue
-		if enemy_keys.has(k):
-			_board.attack_highlights[k] = true
+		var faid := _find_view_army_at(k, viewer)
+		if faid != "" and faid != army_id and MatchEngine.can_army_embark_into(army, view["armies"][faid]):
+			_board.embark_highlights[k] = true
 		else:
 			_board.move_highlights[k] = true
 	_board.queue_redraw()
 
 
 func _refresh_inspector(tile_key: String) -> void:
+	_inspected_hex_key = tile_key
+	_bribe_enclave_btn = null
 	for ch in _context_actions.get_children():
 		ch.queue_free()
 	for ch in _feature_box.get_children():
@@ -2746,19 +3181,49 @@ func _refresh_inspector(tile_key: String) -> void:
 	_ter_mov_lbl.add_theme_color_override("font_color", ThemePalette.BONE_WHITE if mov_c > 0 else ThemePalette.TEXT_FAINT)
 
 	# Dynamic Feature Strips (Grove / Resource Node / Facility / Neutral Enclave)
+	var fac: Dictionary = t.get("facility", {})
 	if bool(t.get("is_grove", false)):
-		var own := int(t.get("owner", -1))
-		var otxt := "UNCLAIMED" if own < 0 else ("YOURS +1VP" if own == viewer else "HOSTILE")
-		var ocol: Color = ThemePalette.SIGNAL_VOLT if own == viewer else (ThemePalette.SIGNAL_RED if own >= 0 else ThemePalette.SIGNAL_CYAN)
-		_feature_box.add_child(_make_feature_strip("★ AMBER-RESIN GROVE", otxt, ocol))
+		var g_own := int(t.get("grove_scoring_owner", t.get("owner", -1)))
+		var g_con := bool(t.get("grove_contested", false))
+		var otxt := "UNHELD · HOLD FOR +1VP"
+		var ocol: Color = ThemePalette.SIGNAL_CYAN
+		if g_con:
+			otxt = "CONTESTED (0 VP)"
+			ocol = ThemePalette.SIGNAL_AMBER
+		elif g_own == viewer:
+			otxt = "SCORING +1 VP/R"
+			ocol = ThemePalette.SIGNAL_VOLT
+		elif g_own >= 0:
+			otxt = "ENEMY +1 VP/R"
+			ocol = ThemePalette.SIGNAL_RED
+		_feature_box.add_child(_make_feature_strip("★ RESIN GROVE", otxt, ocol))
+
+	if MatchEngine.is_tile_smoked(t):
+		_feature_box.add_child(_make_feature_strip("SMOKE SCREEN", "BLOCKS RNG 2+ · +2 STL · 1 TURN", Color(0.82, 0.88, 0.92)))
 
 	var res: Dictionary = t.get("resource", {})
 	if not res.is_empty():
 		var rk := str(res.get("type", "resin"))
+		var ry := int(res.get("yield", 1))
 		var rcol: Color = ThemePalette.RESOURCE_COLORS.get(rk, ThemePalette.SIGNAL_AMBER)
-		_feature_box.add_child(_make_feature_strip("%s NODE" % rk.to_upper(), "+%d / RND" % int(res.get("yield", 1)), rcol, rk))
+		var is_col_here: bool = (not fac.is_empty()) and str(fac.get("facility_kind", "")) == "collector"
+		var r_badge := ""
+		var r_strip_col := rcol
+		if is_col_here:
+			if int(fac.get("disabled_rounds", 0)) > 0:
+				r_badge = "COLLECTOR OFFLINE"
+				r_strip_col = ThemePalette.SIGNAL_RED
+			else:
+				var h_yd := ry + (1 if fac.get("abilities", []).has("harvest_bonus") else 0)
+				r_badge = "HARVESTING +%d/R" % h_yd
+				r_strip_col = ThemePalette.SIGNAL_VOLT if int(fac.get("owner", -1)) == viewer else ThemePalette.SIGNAL_RED
+		elif is_sup:
+			r_badge = "BUILD COLLECTOR (+%d/R)" % (ry + 1)
+		else:
+			r_badge = "YIELD %d · NEEDS SUPPLY" % ry
+			r_strip_col = ThemePalette.TEXT_MUTED
+		_feature_box.add_child(_make_feature_strip("%s NODE" % rk.to_upper(), r_badge, r_strip_col, rk))
 
-	var fac: Dictionary = t.get("facility", {})
 	if not fac.is_empty():
 		var is_mine_f: bool = int(fac.get("owner", -1)) == viewer
 		var dis: String = " [OFFLINE %dR]" % int(fac.get("disabled_rounds", 0)) if int(fac.get("disabled_rounds", 0)) > 0 else ""
@@ -2787,25 +3252,37 @@ func _refresh_inspector(tile_key: String) -> void:
 						NetworkManager.send_match_action({"type": "CONVERT_RESOURCE", "from": rf_c, "to": rt_c})
 					))
 			elif fkind_i == "silo" and not bool(fac.get("fired_this_round", false)):
-				_context_actions.add_child(_make_order_button("SILO BARRAGE", "1AP · 1JU", ThemePalette.SIGNAL_AMBER, func():
+				_context_actions.add_child(_make_order_button("BALLISTIC BARRAGE", "1AP · 1JU · RNG %d-%d" % [MatchEngine.ARTILLERY_MIN_RANGE, MatchEngine.SILO_BOMBARD_RANGE], ThemePalette.SIGNAL_AMBER, func():
 					_selected_army_id = tile_key
 					_pending_mode = "silo_bombard"
 					_board.clear_highlights()
 					var sp_s := HexMath.parse_key(tile_key)
+					var vis_sb: Dictionary = view.get("visible_keys", {})
+					var enemy_sb := 1 - viewer
 					for tk_b in view["map"]["tiles"].keys():
-						if HexMath.distance(sp_s, HexMath.parse_key(tk_b)) <= 3 and tk_b != tile_key:
-							_board.covert_highlights[tk_b] = true
+						var dist_sb := HexMath.distance(sp_s, HexMath.parse_key(tk_b))
+						if dist_sb >= MatchEngine.ARTILLERY_MIN_RANGE and dist_sb <= MatchEngine.SILO_BOMBARD_RANGE:
+							_board.range_highlights[tk_b] = true
+							var tb_d: Dictionary = view["map"]["tiles"][tk_b]
+							if MatchEngine.is_tile_smoked(view["map"]["tiles"][tile_key]) or MatchEngine.is_tile_smoked(tb_d):
+								continue
+							var eaid_sb := _find_view_army_at(tk_b, enemy_sb)
+							var has_det_e: bool = eaid_sb != "" and not MatchEngine.is_flying_army(view["armies"][eaid_sb])
+							var has_vis_f: bool = vis_sb.has(tk_b) and not tb_d.get("facility", {}).is_empty() and int(tb_d["facility"].get("owner", -1)) == enemy_sb
+							if has_det_e or has_vis_f:
+								_board.covert_highlights[tk_b] = true
 					_board.queue_redraw()
-					_show_toast("Select hostile hex within range 3 for Silo Bombardment.")
+					_show_toast("Select spotted ground target within range %d-%d for Ballistic Silo Barrage (cannot target Aircraft)." % [MatchEngine.ARTILLERY_MIN_RANGE, MatchEngine.SILO_BOMBARD_RANGE])
 				))
 
 	var enc: Dictionary = t.get("enclave", {})
 	if not enc.is_empty():
 		_feature_box.add_child(_make_feature_strip("ENCLAVE: %s" % str(enc["name"]).to_upper(), CardDB.format_cost(enc["bribe_cost"]), ThemePalette.SIGNAL_AMBER))
 		if my_turn:
-			_context_actions.add_child(_make_order_button("BRIBE ENCLAVE", "1AP · %s" % CardDB.format_cost(enc["bribe_cost"]), ThemePalette.SIGNAL_AMBER, func():
+			_bribe_enclave_btn = _make_order_button("BRIBE ENCLAVE", "1AP · %s" % CardDB.format_cost(enc["bribe_cost"]), ThemePalette.SIGNAL_AMBER, func():
 				NetworkManager.send_match_action({"type": "BRIBE_ENCLAVE", "target_key": tile_key})
-			))
+			)
+			_context_actions.add_child(_bribe_enclave_btn)
 
 	# Spy Intel Bonus Display
 	if int(view.get("spy_intel_rounds", 0)) > 0:
@@ -2813,7 +3290,7 @@ func _refresh_inspector(tile_key: String) -> void:
 		var hnames: Array[String] = []
 		for hc in opp.get("hand", []):
 			hnames.append(str(hc["name"]))
-		_feature_box.add_child(_make_feature_strip("SPY WIRETAP (%dR)" % int(view["spy_intel_rounds"]), "%d CARDS" % hnames.size(), Color("#FF3B6B")))
+		_feature_box.add_child(_make_feature_strip("SPY WIRETAP (%dR)" % int(view["spy_intel_rounds"]), "%d CARDS" % hnames.size(), ThemePalette.SIGNAL_ORANGE))
 
 	# Structured Garrison / Force Dossier
 	var found_army := false
@@ -2866,8 +3343,18 @@ func _refresh_inspector(tile_key: String) -> void:
 			for ui in range(units_arr.size()):
 				_force_box.add_child(_make_unit_strip_card(units_arr[ui], acol))
 
+			var cargo_arr: Array = a.get("cargo", [])
+			var cap_t := MatchEngine.get_transport_capacity(a)
+			if cap_t > 0:
+				var cg_hdr := Label.new()
+				cg_hdr.text = "APC CARGO BAY (%d/%d) — UNLOAD TO ATTACK" % [cargo_arr.size(), cap_t]
+				ThemePalette.style_mono_label(cg_hdr, 7, ThemePalette.SIGNAL_AMBER, true)
+				_force_box.add_child(cg_hdr)
+				for cu in cargo_arr:
+					_force_box.add_child(_make_unit_strip_card(cu, ThemePalette.SIGNAL_AMBER))
+
 			# Cap Garrison scroll height smoothly so Telemetry Feed & Wardeck Dock ALWAYS remain visible!
-			var est_h: int = 24 + (68 if has_hero_card else 0) + units_arr.size() * 44
+			var est_h: int = 24 + (68 if has_hero_card else 0) + (units_arr.size() + cargo_arr.size()) * 44 + (16 if cap_t > 0 else 0)
 			_force_scroll.custom_minimum_size = Vector2(0, mini(142, est_h))
 
 			if mine and my_turn:
@@ -2914,11 +3401,24 @@ func _client_has_tactic_doctrine(viewer: int) -> bool:
 
 
 func _add_army_action_buttons(army_id: String, army: Dictionary) -> void:
+	# Free 0-AP APC / Transport Chopper Unload Buttons (works even after moving OR while attacking!)
+	var cargo_list: Array = army.get("cargo", [])
+	for ci in range(cargo_list.size()):
+		var ent_c: Dictionary = cargo_list[ci]
+		var c_idx := ci
+		_context_actions.add_child(_make_order_button(
+			"▲ UNLOAD %s" % str(ent_c.get("name", "TROOPS")).to_upper().substr(0, 16),
+			"0 AP · DROP",
+			ThemePalette.SIGNAL_AMBER,
+			func(): _enter_unload_mode(army_id, army, c_idx)
+		))
+
 	var stl: bool = bool(army.get("stealthed", false))
-	if stl or _army_can_stealth(army):
+	var viewer_st := int(view.get("viewer", 0))
+	if stl or MatchEngine.can_army_enter_stealth(view, viewer_st, army):
 		_context_actions.add_child(_make_order_button(
 			"BREAK STEALTH" if stl else "ENTER STEALTH",
-			"0 AP",
+			"0 AP" if stl else "1 AP · NEXT RND AMBUSH",
 			ThemePalette.SIGNAL_CYAN,
 			func(): NetworkManager.send_match_action({"type": "TOGGLE_STEALTH", "army_id": army_id})
 		))
@@ -2926,13 +3426,49 @@ func _add_army_action_buttons(army_id: String, army: Dictionary) -> void:
 	for op in ["spy", "sabotage", "assassinate", "defoliate"]:
 		if _army_has_ability(army, op):
 			var op_id: String = op
-			var col: Color = Color("#FF3B6B") if op != "defoliate" else ThemePalette.SIGNAL_AMBER
+			var col: Color = ThemePalette.SIGNAL_ORANGE if op != "defoliate" else ThemePalette.SIGNAL_AMBER
 			_context_actions.add_child(_make_order_button(
 				"%s TARGET" % op.to_upper(),
 				"1AP · 1JU",
 				col,
 				func(): _enter_targeted_op(army_id, army, op_id)
 			))
+
+	if MatchEngine.army_can_smoke(army) and str(army.get("committed_to", "")) == "" and not bool(army.get("smoked_this_round", false)):
+		var sm_rng := MatchEngine.get_army_attack_range(army)
+		_context_actions.add_child(_make_order_button(
+			"SMOKE SHELL",
+			"1AP · RNG %d" % sm_rng,
+			Color(0.82, 0.88, 0.92),
+			func(): _enter_smoke_mode(army_id, army)
+		))
+
+
+func _enter_unload_mode(army_id: String, army: Dictionary, cargo_idx: int) -> void:
+	_clear_selection()
+	_selected_army_id = army_id
+	_selected_cargo_idx = cargo_idx
+	_pending_mode = "unload"
+	var viewer := int(view["viewer"])
+	var enemy := 1 - viewer
+	var cpos := Vector2i(int(army["x"]), int(army["y"]))
+	var tiles: Dictionary = view["map"]["tiles"]
+	for nb in HexMath.neighbors(cpos, int(view["map"]["width"]), int(view["map"]["height"])):
+		var nk := HexMath.key(nb)
+		var t: Dictionary = tiles[nk]
+		if _find_view_army_at(nk, viewer) != "" or _find_view_army_at(nk, enemy) != "":
+			continue
+		if not t.get("enclave", {}).is_empty():
+			continue
+		if not t.get("facility", {}).is_empty() and int(t["facility"].get("owner", -1)) == enemy:
+			continue
+		_board.unload_highlights[nk] = true
+	if _board.unload_highlights.is_empty():
+		_show_toast("NO FREE ADJACENT HEX TO UNLOAD TROOPS.")
+		_clear_selection()
+	else:
+		_show_toast("CLICK ANY [▲ DROP] HEX TO UNLOAD TROOPS (0 AP — READY TO ATTACK!).")
+	_board.queue_redraw()
 
 
 func _enter_targeted_op(army_id: String, army: Dictionary, op_id: String) -> void:
@@ -2944,6 +3480,23 @@ func _enter_targeted_op(army_id: String, army: Dictionary, op_id: String) -> voi
 		_board.covert_highlights[HexMath.key(p)] = true
 	_board.queue_redraw()
 	_show_toast("Select a MAGENTA hex within range 2 for %s." % op_id.to_upper())
+
+
+func _enter_smoke_mode(army_id: String, army: Dictionary) -> void:
+	_selected_army_id = army_id
+	_pending_mode = "smoke"
+	_board.clear_highlights()
+	var origin := Vector2i(int(army["x"]), int(army["y"]))
+	var sm_rng := MatchEngine.get_army_attack_range(army)
+	var tiles: Dictionary = view["map"]["tiles"]
+	_board.range_highlights[HexMath.key(origin)] = true
+	for p in HexMath.hexes_in_radius(origin, sm_rng, int(view["map"]["width"]), int(view["map"]["height"])):
+		var pk := HexMath.key(p)
+		_board.range_highlights[pk] = true
+		if p != origin and not MatchEngine.is_tile_smoked(tiles[pk]):
+			_board.covert_highlights[pk] = true
+	_board.queue_redraw()
+	_show_toast("Select any highlighted hex within range %d to fire a Smoke Shell (1AP · 0JU · blocks Range 2+ fire)." % sm_rng)
 
 
 func _army_has_ability(army: Dictionary, ab: String) -> bool:
@@ -2962,7 +3515,7 @@ func _try_increment_bid(rk: String) -> void:
 	var me: Dictionary = view["players"][viewer]
 	var base := 4 if me["factions"].size() == 1 else 3
 	var sum := int(_bid_vals["manpower"]) + int(_bid_vals["alloy"]) + int(_bid_vals["juice"]) + int(_bid_vals["resin"])
-	if base + sum >= MatchEngine.MAX_INITIATIVE_DICE:
+	if sum >= MatchEngine.initiative_max_spend(base):
 		return
 	if int(_bid_vals[rk]) + 1 <= int(me["resources"][rk]):
 		_bid_vals[rk] = int(_bid_vals[rk]) + 1
@@ -2973,11 +3526,15 @@ func _refresh_bid_modal() -> void:
 	var viewer := int(view["viewer"])
 	var me: Dictionary = view["players"][viewer]
 	var base := 4 if me["factions"].size() == 1 else 3
-	var extra := 0
+	var spent := 0
 	var submitted := bool(me.get("bid_submitted", false))
 
 	for rk in ["manpower", "alloy", "juice", "resin"]:
-		extra += int(_bid_vals[rk])
+		spent += int(_bid_vals[rk])
+
+	var prog := MatchEngine.initiative_bid_progress(spent, base)
+	var extra := int(prog["bonus_dice"])
+	var max_spend := int(prog["max_spend"])
 
 	_bid_base_dice = base
 	_bid_total_dice = mini(MatchEngine.MAX_INITIATIVE_DICE, base + extra)
@@ -2989,25 +3546,35 @@ func _refresh_bid_modal() -> void:
 		var rcol: Color = ThemePalette.RESOURCE_COLORS[rk]
 		var vl: Label = _bid_card_val_lbls[rk]
 		vl.text = "%02d" % b
-		vl.add_theme_color_override("font_color", ThemePalette.SIGNAL_VOLT if b > 0 else ThemePalette.TEXT_FAINT)
+		vl.add_theme_color_override("font_color", ThemePalette.SIGNAL_ORANGE if b > 0 else ThemePalette.TEXT_FAINT)
 		var al: Label = _bid_card_avail_lbls[rk]
 		al.text = "STK %02d" % avail
 		al.add_theme_color_override("font_color", rcol.lightened(0.15) if avail > 0 else ThemePalette.TEXT_FAINT)
 		var mb: Button = _bid_card_minus[rk]
 		mb.disabled = submitted or b <= 0
 		var pb: Button = _bid_card_plus[rk]
-		pb.disabled = submitted or b >= avail or _bid_total_dice >= MatchEngine.MAX_INITIATIVE_DICE
+		pb.disabled = submitted or b >= avail or spent >= max_spend
 		var bar: Control = _bid_card_bars[rk]
 		bar.queue_redraw()
 
-	_bid_reset_btn.disabled = submitted or extra == 0
+	_bid_reset_btn.disabled = submitted or spent == 0
 	_bid_submit_btn.disabled = submitted
+	_refresh_tutorial_overlay()
 	if submitted:
 		_bid_summary_lbl.text = "SEALED BID TRANSMITTED  //  AWAITING OPPONENT"
+		_bid_summary_lbl.add_theme_color_override("font_color", ThemePalette.TEXT_MUTED)
 		_bid_submit_btn.text = "BID LOCKED  //  %02d DICE" % _bid_total_dice
 	else:
-		_bid_summary_lbl.text = "INITIATIVE DICE POOL  //  %02d BASE + %02d BID  (MAX %02d)" % [base, extra, MatchEngine.MAX_INITIATIVE_DICE]
-		_bid_submit_btn.text = "LOCK SECRET BID  //  %02d DICE" % _bid_total_dice
+		if bool(prog["at_cap"]):
+			_bid_summary_lbl.text = "INITIATIVE POOL  //  %02d BASE + %02d BID (MAX %02d)  ·  SPENT %d RES" % [base, extra, MatchEngine.MAX_INITIATIVE_DICE, spent]
+			_bid_summary_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_VOLT)
+		elif int(prog["partial"]) > 0:
+			_bid_summary_lbl.text = "%02d BASE + %02d BID  ·  SPENT %d RES  ·  ADD +%d MORE RES FOR NEXT DIE!" % [base, extra, spent, int(prog["needed_for_next"])]
+			_bid_summary_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_AMBER)
+		else:
+			_bid_summary_lbl.text = "%02d BASE + %02d BID (MAX %02d)  ·  SPENT %d RES  ·  NEXT DIE: %d RES" % [base, extra, MatchEngine.MAX_INITIATIVE_DICE, spent, int(prog["next_cost"])]
+			_bid_summary_lbl.add_theme_color_override("font_color", ThemePalette.TEXT_MUTED)
+		_bid_submit_btn.text = "LOCK SECRET BID  //  %02d DICE (%d RES)" % [_bid_total_dice, spent] if spent > 0 else ("LOCK SECRET BID  //  %02d DICE" % _bid_total_dice)
 	_bid_dice_meter.queue_redraw()
 	_bid_wm_ctrl.queue_redraw()
 
@@ -3068,6 +3635,7 @@ func _refresh_battle_order_modal() -> void:
 		var flanks: int = b.get("attacker_army_ids", []).size()
 
 		var row := PanelContainer.new()
+		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var rsb := StyleBoxFlat.new()
 		rsb.bg_color = Color(0.04, 0.055, 0.07, 0.96)
 		rsb.border_color = ThemePalette.SIGNAL_RED * Color(1, 1, 1, 0.65)
@@ -3078,28 +3646,39 @@ func _refresh_battle_order_modal() -> void:
 		_battle_order_list.add_child(row)
 
 		var hb := HBoxContainer.new()
+		hb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		hb.alignment = BoxContainer.ALIGNMENT_CENTER
-		hb.add_theme_constant_override("separation", 10)
+		hb.add_theme_constant_override("separation", 12)
 		row.add_child(hb)
 
 		var ivb := VBoxContainer.new()
 		ivb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ivb.clip_contents = true
 		ivb.add_theme_constant_override("separation", 2)
 		hb.add_child(ivb)
 
 		var h1 := Label.new()
 		h1.text = "HEX [%s]  //  %s%s" % [tk, ter, "  ·  ★ GROVE" if bool(tile.get("is_grove", false)) else ""]
+		h1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h1.clip_text = true
+		h1.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		ThemePalette.style_header_label(h1, 16, ThemePalette.BONE_WHITE)
 		ivb.add_child(h1)
 
 		var h2 := Label.new()
 		h2.text = "%s (%d FLANK%s)  VS  %s" % [att_n.to_upper(), flanks, "S" if flanks > 1 else "", def_n.to_upper()]
+		h2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h2.clip_text = true
+		h2.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		h2.tooltip_text = h2.text
 		ThemePalette.style_mono_label(h2, 9, ThemePalette.TEXT_MUTED)
 		ivb.add_child(h2)
 
 		var pick_b := Button.new()
 		pick_b.text = "RESOLVE NEXT  ▶"
-		pick_b.custom_minimum_size = Vector2(146, 36)
+		pick_b.custom_minimum_size = Vector2(158, 38)
+		pick_b.size_flags_horizontal = Control.SIZE_SHRINK_END
+		pick_b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		pick_b.disabled = not my_pick
 		ThemePalette.apply_solid_cta_button(pick_b, ThemePalette.SIGNAL_VOLT)
 		pick_b.add_theme_font_size_override("font_size", 14)
@@ -3116,16 +3695,20 @@ func _refresh_combat_modal() -> void:
 	var phase := str(view.get("phase", ""))
 	if phase == "game_over" or (phase != "combat_priority" and phase != "combat_resolved"):
 		_combat_modal.visible = false
+		_combat_last_roll_sig = ""
 		return
 	var combat: Dictionary = view.get("combat", {})
 	if combat.is_empty():
 		_combat_modal.visible = false
+		_combat_last_roll_sig = ""
 		return
 
 	_combat_modal.visible = true
 	var viewer := int(view["viewer"])
 	var att_idx := int(combat["attacker_idx"])
 	var def_idx := int(combat["defender_idx"])
+	var you_are_att := (att_idx == viewer)
+	var you_are_def := (not bool(combat.get("is_neutral", false))) and (def_idx == viewer)
 	var att_name := str(view["players"][att_idx]["name"])
 	var def_name := "NEUTRAL ENCLAVE" if bool(combat["is_neutral"]) else str(view["players"][def_idx]["name"])
 	var stage := str(combat.get("stage", "pre_combat"))
@@ -3163,78 +3746,101 @@ func _refresh_combat_modal() -> void:
 	var is_top_enemy: bool = (not top_item.is_empty()) and str(top_item.get("side", "")) != prio_side
 	var is_top_fate: bool = (not top_item.is_empty()) and str(top_item.get("kind", "")) == "fate"
 
-	# 1. Header Title, Hex/Terrain Pill & 4-Step Phase Timeline
+	# 1. Header Role Badge, Title, Hex/Terrain Pill & 4-Step Phase Timeline
+	var rp_sb: StyleBoxFlat = _combat_role_pill.get_theme_stylebox("panel").duplicate()
+	rp_sb.bg_color = ThemePalette.SIGNAL_VOLT if you_are_att else ThemePalette.SIGNAL_CYAN
+	_combat_role_pill.add_theme_stylebox_override("panel", rp_sb)
+	_combat_role_pill_lbl.text = "YOU: ATTACKER" if you_are_att else "YOU: DEFENDER"
+	_combat_role_pill_lbl.add_theme_color_override("font_color", ThemePalette.BG_CARBON)
+
 	var rem_battles: int = view.get("contested_battles", []).size()
 	var ter_key := str(combat.get("terrain", "clearing"))
 	var def_mod := HexMath.terrain_defense_mod(ter_key)
 	var ter_str := "%s%s" % [ter_key.to_upper(), (" (+%d DEF)" % def_mod) if def_mod > 0 else ""]
-	var queue_str := ("   ·   +%d QUEUED" % rem_battles) if rem_battles > 0 else ""
-	_combat_title.text = "%s  VS  %s" % [att_name.to_upper(), def_name.to_upper()]
-	_combat_hex_lbl.text = "HEX [%s]  ·  %s%s" % [str(combat["target_key"]), ter_str, queue_str]
+	var queue_str := ("  ·  +%d MORE" % rem_battles) if rem_battles > 0 else ""
+	_combat_title.text = "ENGAGEMENT // HEX [%s]" % str(combat["target_key"])
+	_combat_hex_lbl.text = "%s%s" % [ter_str, queue_str]
 	_render_combat_stepper(stage, is_active)
 
-	# 2. Top Accent Bar & Dynamic Priority / Counter Directive Banner
+	# Side frame highlights: YOUR side = Electric Volt top bar, ENEMY side = Swiss Vermilion top bar
+	var att_psb: StyleBoxFlat = _combat_att_panel.get_theme_stylebox("panel").duplicate()
+	att_psb.border_color = ThemePalette.SIGNAL_VOLT if you_are_att else ThemePalette.SIGNAL_RED
+	_combat_att_panel.add_theme_stylebox_override("panel", att_psb)
+	var def_psb: StyleBoxFlat = _combat_def_panel.get_theme_stylebox("panel").duplicate()
+	def_psb.border_color = ThemePalette.SIGNAL_VOLT if you_are_def else ThemePalette.SIGNAL_RED
+	_combat_def_panel.add_theme_stylebox_override("panel", def_psb)
+
+	# 2. Top Accent Bar & Plain-English Directive Banner (always surfaces opponent's last action!)
+	var last_ev := str(combat.get("last_event_summary", ""))
+	var last_side := str(combat.get("last_event_side", ""))
+	var last_was_opp := (last_side == "attacker" and not you_are_att) or (last_side == "defender" and not you_are_def)
+	var opp_prefix := (last_ev + "   |   ") if (last_was_opp and last_ev != "") else ""
+
 	var dir_col := ThemePalette.SIGNAL_VOLT
-	var dir_bg := Color(0.038, 0.052, 0.042, 0.96)
-	var pill_txt := "▶ YOUR PRIORITY"
+	var dir_bg := ThemePalette.GRAPHITE_SURFACE
+	var pill_txt := "▶ YOUR TURN"
 	var pill_ink := ThemePalette.BG_CARBON
 	var dir_txt := ""
+	var att_won := bool(combat.get("attacker_won", false))
+	var you_won := (att_won and you_are_att) or ((not att_won) and you_are_def)
 
 	if not is_active:
-		dir_col = ThemePalette.SIGNAL_VOLT
-		dir_bg = Color(0.032, 0.056, 0.038, 0.96)
-		pill_txt = "✓ RESOLVED"
-		if bool(combat.get("attacker_won", false)):
-			dir_txt = "VICTORY — %s SECURES HEX [%s]!" % [att_name.to_upper(), str(combat["target_key"])]
+		dir_col = ThemePalette.SIGNAL_VOLT if you_won else ThemePalette.SIGNAL_RED
+		dir_bg = Color(0.055, 0.082, 0.052, 0.98) if you_won else Color(0.11, 0.036, 0.036, 0.98)
+		pill_txt = "✓ HEX SECURED" if (att_won and you_are_att) else ("✓ DEFENSE HELD" if you_won else ("◆ REPELLED" if you_are_att else "✕ HEX LOST"))
+		if att_won:
+			dir_txt = "%s SECURED HEX [%s]! Review rolled dice & casualties below, then click CONTINUE MATCH." % [att_name.to_upper(), str(combat["target_key"])]
 		else:
-			dir_txt = "DEFENSE HOLDS — %s FALLS BACK TO [%s]." % [att_name.to_upper(), str(combat.get("from_key", ""))]
+			dir_txt = "%s HELD HEX [%s] — %s falls back to [%s]. Click CONTINUE MATCH when ready." % [def_name.to_upper(), str(combat["target_key"]), att_name.to_upper(), str(combat.get("from_key", ""))]
 	elif not is_my_prio:
 		dir_col = ThemePalette.SIGNAL_AMBER
-		dir_bg = Color(0.056, 0.044, 0.025, 0.96)
-		pill_txt = "OPPONENT PRIORITY"
-		dir_txt = "WAITING FOR %s TO RESPOND OR PASS ON THE COMBAT STACK..." % (def_name if prio_side == "defender" else att_name).to_upper()
+		dir_bg = Color(0.08, 0.06, 0.025, 0.96)
+		pill_txt = "OPPONENT TURN"
+		dir_txt = "WATCHING %s DECIDE WHETHER TO PLAY A CARD OR PASS..." % (def_name if prio_side == "defender" else att_name).to_upper()
 	elif has_counter_opp:
-		dir_col = Color("#FF3B6B")
-		dir_bg = Color(0.11, 0.025, 0.048, 0.98)
-		pill_txt = "⚡ COUNTER WINDOW"
-		pill_ink = Color.WHITE
-		dir_txt = "OPPONENT CAST [%s] — CLICK YOUR COUNTER CARD BELOW OR IN HAND TO CANCEL IT, OR LET IT RESOLVE!" % str(top_enemy_target.get("title", "CARD"))
+		dir_col = ThemePalette.SIGNAL_RED
+		dir_bg = Color(0.13, 0.038, 0.038, 0.98)
+		pill_txt = "⚡ COUNTER!"
+		dir_txt = "OPPONENT PLAYED [%s] — CLICK YOUR COUNTER CARD BELOW TO CANCEL IT, OR CLICK [LET IT RESOLVE]." % str(top_enemy_target.get("title", "CARD"))
 	elif is_top_enemy and is_top_fate:
 		dir_col = ThemePalette.SIGNAL_AMBER
-		dir_bg = Color(0.07, 0.048, 0.024, 0.96)
+		dir_bg = Color(0.08, 0.056, 0.024, 0.96)
 		pill_txt = "★ ENEMY FATE"
-		dir_txt = "OPPONENT COMMITTED HERO FATE (UNCOUNTERABLE) — PLAY A COMBAT TACTIC OR LET IT REROLL."
+		dir_txt = "OPPONENT SPENT HERO FATE TO REROLL MISSES — PLAY A COMBAT TACTIC OR CLICK [LET IT REROLL]."
 	elif not top_enemy_target.is_empty():
-		dir_col = ThemePalette.SIGNAL_AMBER
-		dir_bg = Color(0.07, 0.048, 0.024, 0.96)
-		pill_txt = "⚡ ENEMY ON STACK"
-		dir_txt = "OPPONENT CAST [%s] — CHAIN A RESPONSE ON TOP OF THE STACK, OR LET IT RESOLVE." % str(top_enemy_target.get("title", "CARD"))
+		dir_col = ThemePalette.SIGNAL_RED
+		dir_bg = Color(0.10, 0.038, 0.038, 0.96)
+		pill_txt = "⚡ ENEMY CARD"
+		dir_txt = "OPPONENT PLAYED [%s] — CHAIN A CARD BELOW OR CLICK [LET IT RESOLVE]." % str(top_enemy_target.get("title", "CARD"))
 	elif is_top_enemy:
-		dir_col = ThemePalette.SIGNAL_AMBER
-		dir_bg = Color(0.07, 0.048, 0.024, 0.96)
-		pill_txt = "⚡ ENEMY ON STACK"
-		dir_txt = "OPPONENT PLAYED [%s] (UNCOUNTERABLE) — CHAIN A RESPONSE OR LET IT RESOLVE." % str(top_item.get("title", "CARD"))
+		dir_col = ThemePalette.SIGNAL_RED
+		dir_bg = Color(0.10, 0.038, 0.038, 0.96)
+		pill_txt = "⚡ ENEMY CARD"
+		dir_txt = "OPPONENT PLAYED [%s] (UNCOUNTERABLE) — CHAIN A RESPONSE OR CLICK [LET IT RESOLVE]." % str(top_item.get("title", "CARD"))
 	elif not stack.is_empty():
-		dir_col = ThemePalette.SIGNAL_CYAN
-		dir_bg = Color(0.025, 0.058, 0.068, 0.96)
-		pill_txt = "▶ YOUR PRIORITY"
-		dir_txt = "YOUR [%s] IS ON TOP OF STACK — CHAIN ANOTHER CARD OR RESOLVE IT." % str(top_item.get("title", "CARD"))
+		dir_col = ThemePalette.SIGNAL_VOLT
+		dir_bg = ThemePalette.GRAPHITE_SURFACE
+		pill_txt = "▶ YOUR CARD"
+		dir_txt = "YOUR [%s] IS ON THE STACK — CHAIN ANOTHER CARD OR CLICK [RESOLVE]." % str(top_item.get("title", "CARD"))
 	elif stage == "pre_combat":
 		dir_col = ThemePalette.SIGNAL_VOLT
-		dir_bg = Color(0.042, 0.058, 0.032, 0.96)
-		pill_txt = "▶ PRE-COMBAT"
+		dir_bg = ThemePalette.GRAPHITE_SURFACE
+		pill_txt = "01 PRE-COMBAT"
+		var other_p := bool(combat.get("attacker_passed", false)) if prio_side == "defender" else bool(combat.get("defender_passed", false))
+		var action_hint := "CLICK [ROLL DICE] TO FIGHT" if other_p else "CLICK [PASS / ROLL] TO LET OPPONENT RESPOND & ROLL DICE"
 		if not playable_others.is_empty():
-			dir_txt = "BEFORE DICE ROLL — CLICK ANY HIGHLIGHTED CARD IN HAND OR BELOW (0 AP), OR PASS TO ROLL DICE."
-		elif held_waiting_counters > 0:
-			dir_txt = "COUNTER ARMED IN HAND — PASS PRIORITY; IF OPPONENT CASTS A CARD, YOU CAN COUNTER IT!"
+			dir_txt = "%sPLAY A PRE-COMBAT CARD BELOW (0 AP), OR %s." % [opp_prefix, action_hint]
 		else:
-			dir_txt = "REVIEW FORCES — PASS PRIORITY TO ROLL ENGAGEMENT DICE."
+			dir_txt = "%sCOMPARE ARMIES & DICE POOLS (CLICK ANY ENEMY CARD TO INSPECT), THEN %s." % [opp_prefix, action_hint]
 	else:
-		dir_col = ThemePalette.SIGNAL_RED
-		dir_bg = Color(0.085, 0.028, 0.034, 0.96)
-		pill_txt = "▶ DAMAGE STACK"
-		pill_ink = Color.WHITE
-		dir_txt = "DAMAGE PREVIEWED — SPEND HERO FATE OR PLAY A COMBAT TACTIC (0 AP), OR PASS TO APPLY CASUALTIES."
+		dir_col = ThemePalette.SIGNAL_AMBER
+		dir_bg = Color(0.09, 0.06, 0.024, 0.96)
+		pill_txt = "03 DAMAGE"
+		var dmg_d := int(combat.get("tentative_att_damage", 0))
+		var dmg_a := int(combat.get("tentative_def_damage", 0))
+		var my_fate := int(combat["def_fate"]) if prio_side == "defender" else int(combat["att_fate"])
+		var opt_str := "SPEND HERO FATE TO REROLL MISSES / PLAY A TACTIC, OR " if (my_fate > 0 or not playable_others.is_empty()) else ""
+		dir_txt = "%sDICE ROLLED (DEF -%d DMG · ATT -%d DMG) — %sCLICK [APPLY DAMAGE] TO LOCK IN CASUALTIES." % [opp_prefix, dmg_d, dmg_a, opt_str]
 
 	_combat_top_bar.color = dir_col
 	var dsb: StyleBoxFlat = _combat_directive_panel.get_theme_stylebox("panel").duplicate()
@@ -3248,29 +3854,38 @@ func _refresh_combat_modal() -> void:
 	_combat_directive_pill_lbl.add_theme_color_override("font_color", pill_ink)
 	_combat_directive_lbl.text = dir_txt
 
-	# 3. Structured Attacker & Defender Force Cards + Center LIFO Combat Stack
-	_render_combat_force_panel(
-		_combat_att_panel_box, true, att_name, att_idx == viewer,
-		combat["att_front"], combat["att_back"], combat["att_hero"],
-		combat["att_roll"], int(combat["att_fate"]), int(combat["att_overstack"]),
-		int(combat["tentative_def_damage"]), stage, combat.get("att_stats", {}), 0
-	)
-	_render_combat_force_panel(
-		_combat_def_panel_box, false, def_name, def_idx == viewer,
-		combat["def_front"], combat["def_back"], combat["def_hero"],
-		combat["def_roll"], int(combat["def_fate"]), int(combat["def_overstack"]),
-		int(combat["tentative_att_damage"]), stage, combat.get("def_stats", {}), def_mod
-	)
-	_render_combat_stack(stack, resolved_stack, stage, is_active, prio_side, has_counter_opp, held_waiting_counters, viewer, att_idx)
+	# Compute live projected casualties during Post-Roll so every unit card previews exact incoming HP loss / KIA!
+	var preview_map: Dictionary = CombatResolver.preview_casualties(combat) if stage == "post_roll" else {}
+	var att_hp_after: Dictionary = preview_map.get("att_hp_after", {})
+	var def_hp_after: Dictionary = preview_map.get("def_hp_after", {})
 
-	var plog: Array = combat.get("phase_log", [])
-	_combat_feed_lbl.text = ("LAST: " + str(plog[plog.size() - 1])) if not plog.is_empty() else "COMBAT TELEMETRY READY."
+	# 3. Render Left Attacker Cards, Center Dice Arena + Stack + Battle Log, Right Defender Cards
+	_render_combat_force_panel(
+		_combat_att_panel_box, true, att_name, you_are_att,
+		combat["att_front"], combat["att_back"], combat["att_hero"],
+		combat.get("att_lost_entities", []),
+		combat["att_roll"], int(combat["att_fate"]), int(combat["att_overstack"]),
+		int(combat["tentative_def_damage"]), stage, combat.get("att_stats", {}), 0, att_hp_after
+	)
+	_render_combat_force_panel(
+		_combat_def_panel_box, false, def_name, you_are_def,
+		combat["def_front"], combat["def_back"], combat["def_hero"],
+		combat.get("def_lost_entities", []),
+		combat["def_roll"], int(combat["def_fate"]), int(combat["def_overstack"]),
+		int(combat["tentative_att_damage"]), stage, combat.get("def_stats", {}), def_mod, def_hp_after
+	)
+	_render_combat_dice_arena(combat, stage, is_active, you_are_att, you_are_def, att_name, def_name)
+	_render_combat_stack(stack, resolved_stack, stage, is_active, has_counter_opp, viewer, att_idx)
+	_render_combat_battle_log(combat.get("phase_log", []))
 
 	# 4. Bottom Quick-Cast Action Strip (Playable Counters / Fate / Events) + Explicit Consequence CTA
 	for ch in _combat_btns_box.get_children():
 		ch.queue_free()
 	for ch in _combat_cta_host.get_children():
 		ch.queue_free()
+	_combat_fate_btn = null
+	_combat_counter_btn = null
+	_combat_cta_btn = null
 
 	if not is_active:
 		var status_l := Label.new()
@@ -3281,42 +3896,43 @@ func _refresh_combat_modal() -> void:
 			loss_parts.append("ATT LOST: %s" % ", ".join(aloss))
 		if not dloss.is_empty():
 			loss_parts.append("DEF LOST: %s" % ", ".join(dloss))
-		status_l.text = "  ·  ".join(loss_parts) if not loss_parts.is_empty() else "NO CASUALTIES SUSTAINED."
-		ThemePalette.style_mono_label(status_l, 10, ThemePalette.TEXT_MUTED, true)
+		status_l.text = "  ·  ".join(loss_parts) if not loss_parts.is_empty() else "NO UNITS DESTROYED IN THIS CLASH."
+		ThemePalette.style_mono_label(status_l, 9, ThemePalette.INDUSTRIAL_WHITE if not loss_parts.is_empty() else ThemePalette.TEXT_MUTED, true)
 		_combat_btns_box.add_child(status_l)
 
 		var next_t := ("NEXT BATTLE (%d LEFT)  ▶" % rem_battles) if rem_battles > 0 else "CONTINUE MATCH  ▶"
 		var next_s := "OPEN NEXT CONTESTED HEX" if rem_battles > 0 else "RETURN TO TACTICAL MAP"
-		var close_b := _make_combat_cta_btn(next_t, next_s, ThemePalette.SIGNAL_VOLT, ThemePalette.BG_CARBON)
+		var close_b := _make_combat_cta_btn(next_t, next_s, ThemePalette.SIGNAL_ORANGE, ThemePalette.BG_CARBON)
 		close_b.pressed.connect(func():
 			NoirAudio.play_sfx("click")
 			NetworkManager.send_match_action({"type": "CONTINUE_COMBAT"})
 		)
+		_combat_cta_btn = close_b
 		_combat_cta_host.add_child(close_b)
 		return
 
 	if not is_my_prio:
 		var wait_p := PanelContainer.new()
-		wait_p.add_theme_stylebox_override("panel", ThemePalette.make_panel_style(Color(0.05, 0.04, 0.025, 0.92), ThemePalette.SIGNAL_AMBER * Color(1, 1, 1, 0.5), 1, 0, 10))
+		wait_p.add_theme_stylebox_override("panel", ThemePalette.make_panel_style(Color(0.06, 0.04, 0.025, 0.94), ThemePalette.SIGNAL_ORANGE * Color(1, 1, 1, 0.55), 1, 0, 9))
 		var wait_l := Label.new()
-		wait_l.text = "OPPONENT HOLDS PRIORITY (%s)  ·  EVALUATING STACK..." % prio_side.to_upper()
-		ThemePalette.style_mono_label(wait_l, 10, ThemePalette.SIGNAL_AMBER, true)
+		wait_l.text = "OPPONENT (%s) IS CHOOSING A RESPONSE..." % (def_name if prio_side == "defender" else att_name).to_upper()
+		ThemePalette.style_mono_label(wait_l, 9, ThemePalette.SIGNAL_ORANGE, true)
 		wait_p.add_child(wait_l)
 		_combat_btns_box.add_child(wait_p)
 		return
 
-	# A. PLAYABLE COUNTER CARDS FIRST (Highest Visual Priority — Blazing Crimson!)
+	# A. PLAYABLE COUNTER CARDS FIRST
 	var tgt_name := str(top_enemy_target.get("title", "ENEMY CARD"))
 	for entry in playable_counters:
 		var c: Dictionary = entry["card"]
 		var cidx: int = int(entry["idx"])
 		var is_hijack := str(c.get("effect", {}).get("type", "")) == "hijack_top"
-		var sub := ("HIJACK → %s" if is_hijack else "COUNTER → %s") % tgt_name
+		var sub := ("HIJACK → %s" if is_hijack else "CANCEL → %s") % tgt_name
 		var cb := _make_combat_quick_btn(
 			"⚡ " + str(c.get("name", "COUNTER")).to_upper(),
 			CardDB.format_cost(c.get("cost", {})),
 			sub,
-			Color("#FF3B6B"),
+			ThemePalette.SIGNAL_ORANGE,
 			true
 		)
 		cb.tooltip_text = CombatResolver.describe_card_effect(c)
@@ -3324,22 +3940,38 @@ func _refresh_combat_modal() -> void:
 			NoirAudio.play_sfx("alert")
 			NetworkManager.send_match_action({"type": "COMBAT_RESPONSE", "choice": "card", "card_index": cidx})
 		)
+		if _combat_counter_btn == null:
+			_combat_counter_btn = cb
 		_combat_btns_box.add_child(cb)
 
-	# B. HERO FATE REROLL (Window 2)
+	# B. HERO FATE REROLL (Window 2 — Reroll up to 3 missed/blank dice!)
 	var fate_avail := int(combat["def_fate"]) if prio_side == "defender" else int(combat["att_fate"])
 	if stage == "post_roll" and fate_avail > 0:
+		var is_def_p := (prio_side == "defender")
+		var my_roll: Dictionary = combat["def_roll"] if is_def_p else combat["att_roll"]
+		var surge_on_p := bool(combat.get("att_stats", {}).get("surge_active", false))
+		var misses := 0
+		for rv in my_roll.get("rolls", []):
+			if is_def_p:
+				if CombatResolver.defense_face_kind(int(rv)) == "blank":
+					misses += 1
+			else:
+				var fk := CombatResolver.attack_face_kind(int(rv))
+				if fk == "miss" or (fk == "surge" and not surge_on_p):
+					misses += 1
 		var fb := _make_combat_quick_btn(
-			"★ HERO FATE (%d LEFT)" % fate_avail,
+			"★ SPEND HERO FATE (%d)" % fate_avail,
 			"FREE",
-			"REROLL UP TO 3 BLANK DICE",
+			("REROLL %d BLANK DICE (—)" % mini(3, misses)) if misses > 0 else "NO BLANKS TO REROLL",
 			ThemePalette.SIGNAL_AMBER,
 			false
 		)
+		fb.disabled = (misses <= 0)
 		fb.pressed.connect(func():
 			NoirAudio.play_sfx("alert")
 			NetworkManager.send_match_action({"type": "COMBAT_RESPONSE", "choice": "fate"})
 		)
+		_combat_fate_btn = fb
 		_combat_btns_box.add_child(fb)
 
 	# C. OTHER PLAYABLE EVENTS / DROPS / TACTICS
@@ -3347,7 +3979,7 @@ func _refresh_combat_modal() -> void:
 		var c2: Dictionary = entry["card"]
 		var cidx2: int = int(entry["idx"])
 		var tm2 := str(c2.get("timing", "post_roll"))
-		var col2 := ThemePalette.SIGNAL_CYAN if tm2 == "action_or_pre" else (ThemePalette.SIGNAL_VOLT if tm2 == "pre_combat" else ThemePalette.SIGNAL_RED)
+		var col2 := ThemePalette.INDUSTRIAL_WHITE if tm2 in ["action_or_pre", "pre_combat"] else ThemePalette.SIGNAL_ORANGE
 		var tb := _make_combat_quick_btn(
 			"▶ " + str(c2.get("name", "CARD")).to_upper(),
 			CardDB.format_cost(c2.get("cost", {})),
@@ -3362,18 +3994,18 @@ func _refresh_combat_modal() -> void:
 		)
 		_combat_btns_box.add_child(tb)
 
-	# D. INFORMATIVE STANDBY CHIP WHEN HOLDING COUNTER(S) WITH NO ENEMY CARD ON STACK YET
+	# D. INFORMATIVE STANDBY CHIP WHEN HOLDING COUNTER(S) OR NO PLAYABLE CARDS
 	if held_waiting_counters > 0 and playable_counters.is_empty():
 		var hp_chip := PanelContainer.new()
 		var hcsb := StyleBoxFlat.new()
-		hcsb.bg_color = Color(0.06, 0.025, 0.04, 0.92)
-		hcsb.border_color = Color("#FF3B6B") * Color(1, 1, 1, 0.55)
+		hcsb.bg_color = Color(0.075, 0.038, 0.024, 0.94)
+		hcsb.border_color = ThemePalette.SIGNAL_ORANGE * Color(1, 1, 1, 0.65)
 		hcsb.set_border_width_all(1)
 		hcsb.border_width_left = 3
 		hcsb.content_margin_left = 10
 		hcsb.content_margin_right = 10
-		hcsb.content_margin_top = 6
-		hcsb.content_margin_bottom = 6
+		hcsb.content_margin_top = 5
+		hcsb.content_margin_bottom = 5
 		hp_chip.add_theme_stylebox_override("panel", hcsb)
 		var hcvb := VBoxContainer.new()
 		hcvb.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -3381,24 +4013,29 @@ func _refresh_combat_modal() -> void:
 		hp_chip.add_child(hcvb)
 		var hl1 := Label.new()
 		hl1.text = "◆ %d COUNTER CARD%s ARMED IN HAND" % [held_waiting_counters, "S" if held_waiting_counters > 1 else ""]
-		ThemePalette.style_mono_label(hl1, 9, Color("#FF7A9E"), true)
+		ThemePalette.style_mono_label(hl1, 9, ThemePalette.SIGNAL_ORANGE, true)
 		hcvb.add_child(hl1)
 		var hl2 := Label.new()
-		hl2.text = "UNLOCKS AUTOMATICALLY IF OPPONENT CASTS ONTO STACK"
+		hl2.text = "LIGHTS UP AUTOMATICALLY IF OPPONENT PLAYS A CARD"
 		ThemePalette.style_mono_label(hl2, 8, ThemePalette.TEXT_MUTED)
 		hcvb.add_child(hl2)
 		_combat_btns_box.add_child(hp_chip)
+	elif _combat_btns_box.get_child_count() == 0:
+		var tip_l := Label.new()
+		tip_l.text = "CLICK ANY FRIENDLY OR ENEMY UNIT CARD ABOVE TO INSPECT ITS FULL 3D DOSSIER."
+		ThemePalette.style_mono_label(tip_l, 8, ThemePalette.TEXT_MUTED)
+		_combat_btns_box.add_child(tip_l)
 
-	# E. EXPLICIT RIGHT-SIDE PRIMARY PASS / RESOLVE CTA
+	# E. EXPLICIT RIGHT-SIDE PRIMARY PASS / ROLL / APPLY DAMAGE CTA
 	var other_passed := bool(combat.get("attacker_passed", false)) if prio_side == "defender" else bool(combat.get("defender_passed", false))
 	var cta_title := "PASS PRIORITY"
 	var cta_sub := "OPPONENT ACTS NEXT"
-	var cta_col := ThemePalette.SIGNAL_VOLT
+	var cta_col := ThemePalette.INDUSTRIAL_WHITE
 	var cta_ink := ThemePalette.BG_CARBON
 	if not top_enemy_target.is_empty():
 		cta_title = "LET IT RESOLVE"
-		cta_sub = "SKIP COUNTER · RESOLVE TOP"
-		cta_col = ThemePalette.BONE_WHITE if has_counter_opp else ThemePalette.SIGNAL_VOLT
+		cta_sub = "SKIP COUNTER · RESOLVE ENEMY CARD"
+		cta_col = ThemePalette.INDUSTRIAL_WHITE
 	elif is_top_enemy and is_top_fate:
 		cta_title = "LET IT REROLL"
 		cta_sub = "RESOLVE ENEMY HERO FATE"
@@ -3408,29 +4045,123 @@ func _refresh_combat_modal() -> void:
 	elif not stack.is_empty():
 		cta_title = "RESOLVE STACK" if other_passed else "PASS PRIORITY"
 		cta_sub = "EXECUTE TOP CARD" if other_passed else "LET OPPONENT RESPOND"
+		cta_col = ThemePalette.SIGNAL_ORANGE if other_passed else ThemePalette.INDUSTRIAL_WHITE
 	elif stage == "pre_combat":
 		if other_passed:
 			cta_title = "ROLL DICE"
-			cta_sub = "ENTER ENGAGEMENT ROLL"
+			cta_sub = "ROLL BOTH ENGAGEMENT POOLS"
+			cta_col = ThemePalette.SIGNAL_ORANGE
 		else:
-			cta_title = "PASS PRIORITY"
-			cta_sub = "CAN COUNTER IF ENEMY CASTS"
+			cta_title = "PASS → ROLL"
+			cta_sub = "OPPONENT RESPONDS, THEN ROLL DICE"
+			cta_col = ThemePalette.SIGNAL_ORANGE
 	else:
 		if other_passed:
 			cta_title = "APPLY DAMAGE"
-			cta_sub = "FINALIZE CASUALTIES"
-			cta_col = ThemePalette.SIGNAL_RED
-			cta_ink = Color.WHITE
+			cta_sub = "LOCK IN CASUALTIES & FINISH"
+			cta_col = ThemePalette.SIGNAL_ORANGE
 		else:
-			cta_title = "PASS PRIORITY"
-			cta_sub = "OPPONENT ACTS NEXT"
+			cta_title = "PASS → APPLY"
+			cta_sub = "OPPONENT RESPONDS, THEN APPLY DMG"
+			cta_col = ThemePalette.SIGNAL_ORANGE
 
 	var pass_b := _make_combat_cta_btn(cta_title, cta_sub, cta_col, cta_ink)
 	pass_b.pressed.connect(func():
 		NoirAudio.play_sfx("click")
 		NetworkManager.send_match_action({"type": "COMBAT_RESPONSE", "choice": "pass"})
 	)
+	_combat_cta_btn = pass_b
 	_combat_cta_host.add_child(pass_b)
+
+
+func _refresh_tutorial_overlay() -> void:
+	if _tutorial_overlay == null:
+		return
+	if not NetworkManager.is_tutorial_active() or view.is_empty():
+		_tutorial_overlay.visible = false
+		if _board != null:
+			_board.set_tutorial_guide("", "", "", "")
+		return
+
+	var viewer := int(view.get("viewer", 0))
+	var phase := str(view.get("phase", ""))
+	var hand: Array = view["players"][viewer].get("hand", [])
+	var sel_cid := ""
+	if _selected_hand_idx >= 0 and _selected_hand_idx < hand.size():
+		sel_cid = str(hand[_selected_hand_idx].get("id", ""))
+	var sel_army_key := ""
+	if _selected_army_id != "" and view.get("armies", {}).has(_selected_army_id):
+		var a: Dictionary = view["armies"][_selected_army_id]
+		sel_army_key = HexMath.key(Vector2i(int(a["x"]), int(a["y"])))
+
+	var dir := NetworkManager.tutorial.compute_ui_directive(view, sel_cid, sel_army_key, _bid_vals, _inspected_hex_key)
+	if dir.is_empty():
+		_tutorial_overlay.visible = false
+		_board.set_tutorial_guide("", "", "", "")
+		return
+
+	var kind := str(dir.get("highlight_kind", ""))
+	var target_ctrl: Control = null
+	var active_hex := ""
+	var arrow_from := ""
+	var arrow_to := ""
+	var beacon_txt := ""
+
+	match kind:
+		"bid_plus":
+			var rk := str(dir.get("res_key", "manpower"))
+			target_ctrl = _bid_card_plus.get(rk, null) as Control
+		"bid_reset":
+			target_ctrl = _bid_reset_btn
+		"bid_submit":
+			target_ctrl = _bid_submit_btn
+		"hand_card":
+			var req_cid := str(dir.get("card_id", ""))
+			for cw in _hand_cards:
+				if str(cw.card_data.get("id", "")) == req_cid:
+					target_ctrl = cw
+					break
+		"supply_confirm":
+			var req_cid_sd := str(dir.get("card_id", ""))
+			for cw in _hand_cards:
+				if str(cw.card_data.get("id", "")) == req_cid_sd:
+					target_ctrl = cw
+					break
+			active_hex = str(dir.get("target_hex", ""))
+			beacon_txt = "OR CLICK HQ"
+		"draw_btn":
+			target_ctrl = _draw_btn
+		"hex_bribe":
+			active_hex = str(dir.get("target_hex", ""))
+			beacon_txt = "CLICK ENCLAVE"
+		"bribe_btn":
+			active_hex = str(dir.get("target_hex", ""))
+			beacon_txt = "ENCLAVE"
+			target_ctrl = _bribe_enclave_btn
+		"hex_target":
+			active_hex = str(dir.get("target_hex", ""))
+			beacon_txt = "DEPLOY HERE"
+		"hex_source":
+			active_hex = str(dir.get("from_hex", ""))
+			arrow_from = active_hex
+			arrow_to = str(dir.get("target_hex", ""))
+			beacon_txt = "CLICK ARMY"
+		"hex_move":
+			active_hex = str(dir.get("target_hex", ""))
+			arrow_from = str(dir.get("from_hex", ""))
+			arrow_to = active_hex
+			beacon_txt = "ASSAULT!" if _board.attack_highlights.has(active_hex) else "MARCH HERE"
+		"end_phase":
+			target_ctrl = _end_turn_btn
+		"combat_fate":
+			target_ctrl = _combat_fate_btn
+		"combat_counter":
+			target_ctrl = _combat_counter_btn
+		"combat_cta":
+			target_ctrl = _combat_cta_btn
+
+	_board.set_tutorial_guide(active_hex, arrow_from, arrow_to, beacon_txt)
+	_tutorial_overlay.apply_directive(dir, target_ctrl, phase)
 
 
 func _render_combat_stepper(stage: String, is_active: bool) -> void:
@@ -3440,10 +4171,10 @@ func _render_combat_stepper(stage: String, is_active: bool) -> void:
 	if is_active:
 		cur_step = 0 if stage == "pre_combat" else 2
 	var steps := [
-		{"num": "01", "lbl": "PRE-COMBAT", "col": ThemePalette.SIGNAL_AMBER},
-		{"num": "02", "lbl": "ROLL DICE", "col": ThemePalette.BONE_WHITE},
-		{"num": "03", "lbl": "DAMAGE STACK", "col": ThemePalette.SIGNAL_RED},
-		{"num": "04", "lbl": "RESOLVED", "col": ThemePalette.SIGNAL_VOLT},
+		{"num": "01", "lbl": "PRE-COMBAT", "col": ThemePalette.INDUSTRIAL_WHITE},
+		{"num": "02", "lbl": "ROLL DICE", "col": ThemePalette.INDUSTRIAL_WHITE},
+		{"num": "03", "lbl": "DAMAGE", "col": ThemePalette.SIGNAL_ORANGE},
+		{"num": "04", "lbl": "RESULT", "col": ThemePalette.INDUSTRIAL_WHITE},
 	]
 	for idx in range(steps.size()):
 		var st: Dictionary = steps[idx]
@@ -3455,10 +4186,10 @@ func _render_combat_stepper(stage: String, is_active: bool) -> void:
 			sb.bg_color = st["col"]
 			sb.border_color = st["col"]
 		elif is_done:
-			sb.bg_color = Color(0.05, 0.075, 0.06, 0.94)
-			sb.border_color = ThemePalette.SIGNAL_VOLT * Color(1, 1, 1, 0.45)
+			sb.bg_color = ThemePalette.GRAPHITE_SURFACE
+			sb.border_color = ThemePalette.LINE_BRIGHT
 		else:
-			sb.bg_color = Color(0.03, 0.04, 0.052, 0.85)
+			sb.bg_color = ThemePalette.BG_VOID
 			sb.border_color = ThemePalette.LINE_FAINT
 		sb.set_border_width_all(1)
 		sb.content_margin_left = 6
@@ -3468,22 +4199,22 @@ func _render_combat_stepper(stage: String, is_active: bool) -> void:
 		chip.add_theme_stylebox_override("panel", sb)
 		var l := Label.new()
 		l.text = ("%s %s" % ["✓" if is_done else str(st["num"]), str(st["lbl"])])
-		var ink := ThemePalette.BG_CARBON if (is_cur and st["col"] != ThemePalette.SIGNAL_RED) else (Color.WHITE if is_cur else (ThemePalette.SIGNAL_VOLT if is_done else ThemePalette.TEXT_FAINT))
-		ThemePalette.style_mono_label(l, 8, ink, true)
+		var ink := ThemePalette.BG_CARBON if is_cur else (ThemePalette.INDUSTRIAL_WHITE if is_done else ThemePalette.TEXT_FAINT)
+		ThemePalette.style_mono_label(l, 7, ink, true)
 		chip.add_child(l)
 		_combat_stepper_host.add_child(chip)
 		if idx < steps.size() - 1:
 			var arr := Label.new()
 			arr.text = "→"
-			ThemePalette.style_mono_label(arr, 8, ThemePalette.TEXT_FAINT)
+			ThemePalette.style_mono_label(arr, 7, ThemePalette.TEXT_FAINT)
 			_combat_stepper_host.add_child(arr)
 
 
 func _make_combat_quick_btn(title: String, cost_str: String, sub: String, accent: Color, is_counter: bool) -> Button:
 	var b := Button.new()
-	b.custom_minimum_size = Vector2(246 if is_counter else 214, 48)
+	b.custom_minimum_size = Vector2(240 if is_counter else 212, 46)
 	var norm := StyleBoxFlat.new()
-	norm.bg_color = Color(0.14, 0.03, 0.06, 0.98) if is_counter else Color(0.045, 0.062, 0.078, 0.96)
+	norm.bg_color = Color(0.14, 0.048, 0.024, 0.98) if is_counter else ThemePalette.GRAPHITE_SURFACE
 	norm.border_color = accent
 	norm.set_border_width_all(1 if not is_counter else 2)
 	norm.border_width_left = 4
@@ -3492,8 +4223,8 @@ func _make_combat_quick_btn(title: String, cost_str: String, sub: String, accent
 	norm.content_margin_top = 4
 	norm.content_margin_bottom = 4
 	var hov := norm.duplicate()
-	hov.bg_color = accent * Color(0.32, 0.32, 0.32, 1.0) + Color(0.04, 0.04, 0.05, 0.0)
-	hov.border_color = accent.lightened(0.25)
+	hov.bg_color = accent * Color(0.28, 0.28, 0.28, 1.0) + Color(0.05, 0.05, 0.06, 0.0)
+	hov.border_color = accent.lightened(0.20)
 	b.add_theme_stylebox_override("normal", norm)
 	b.add_theme_stylebox_override("hover", hov)
 	b.add_theme_stylebox_override("pressed", hov)
@@ -3502,14 +4233,14 @@ func _make_combat_quick_btn(title: String, cost_str: String, sub: String, accent
 	pad.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	pad.add_theme_constant_override("margin_left", 10)
 	pad.add_theme_constant_override("margin_right", 8)
-	pad.add_theme_constant_override("margin_top", 4)
-	pad.add_theme_constant_override("margin_bottom", 4)
+	pad.add_theme_constant_override("margin_top", 3)
+	pad.add_theme_constant_override("margin_bottom", 3)
 	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(pad)
 
 	var vb := VBoxContainer.new()
 	vb.alignment = BoxContainer.ALIGNMENT_CENTER
-	vb.add_theme_constant_override("separation", 2)
+	vb.add_theme_constant_override("separation", 1)
 	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pad.add_child(vb)
 
@@ -3524,13 +4255,13 @@ func _make_combat_quick_btn(title: String, cost_str: String, sub: String, accent
 	tl.clip_text = true
 	tl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	tl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ThemePalette.style_header_label(tl, 12, Color.WHITE if is_counter else ThemePalette.BONE_WHITE)
+	ThemePalette.style_header_label(tl, 12, ThemePalette.INDUSTRIAL_WHITE)
 	top_hb.add_child(tl)
 
 	var cl := Label.new()
 	cl.text = "[%s]" % cost_str
 	cl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ThemePalette.style_mono_label(cl, 8, accent.lightened(0.2), true)
+	ThemePalette.style_mono_label(cl, 8, accent, true)
 	top_hb.add_child(cl)
 
 	var sl := Label.new()
@@ -3538,14 +4269,14 @@ func _make_combat_quick_btn(title: String, cost_str: String, sub: String, accent
 	sl.clip_text = true
 	sl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	sl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ThemePalette.style_mono_label(sl, 8, Color("#FFB3C6") if is_counter else ThemePalette.TEXT_MUTED)
+	ThemePalette.style_mono_label(sl, 7, ThemePalette.SIGNAL_ORANGE if is_counter else ThemePalette.TEXT_MUTED, is_counter)
 	vb.add_child(sl)
 	return b
 
 
 func _make_combat_cta_btn(title: String, sub: String, bg_col: Color, ink_col: Color) -> Button:
 	var b := Button.new()
-	b.custom_minimum_size = Vector2(226, 48)
+	b.custom_minimum_size = Vector2(226, 46)
 	ThemePalette.apply_solid_cta_button(b, bg_col)
 	b.text = ""
 
@@ -3591,6 +4322,15 @@ func _make_combat_cta_btn(title: String, sub: String, bg_col: Color, ink_col: Co
 	return b
 
 
+func _inspect_combat_entity(ent: Dictionary) -> void:
+	if _inspect_modal == null or ent.is_empty():
+		return
+	var cid := str(ent.get("id", ent.get("card_id", "")))
+	var full_c := CardDB.get_card(cid) if cid != "" else {}
+	var card_to_show := full_c if not full_c.is_empty() else ent
+	_inspect_modal.show_card(card_to_show, bool(ent.get("is_foil", false)), false)
+
+
 func _render_combat_force_panel(
 	host: VBoxContainer,
 	is_attacker: bool,
@@ -3599,20 +4339,22 @@ func _render_combat_force_panel(
 	front: Array,
 	back: Array,
 	hero: Dictionary,
+	lost_entities: Array,
 	roll: Dictionary,
 	fate: int,
 	overstack: int,
 	dmg_taking: int,
 	stage: String,
 	stats: Dictionary,
-	cover_def: int
+	cover_def: int,
+	hp_after_map: Dictionary
 ) -> void:
 	for ch in host.get_children():
 		ch.queue_free()
 
-	var accent := ThemePalette.SIGNAL_AMBER if is_attacker else ThemePalette.SIGNAL_CYAN
+	var side_col := ThemePalette.SIGNAL_VOLT if is_you else ThemePalette.SIGNAL_RED
 
-	# Header Row: Side Tag + Name + Monumental Dice/Hits Readout
+	# Header Row: Side Slab + Commander Name + Click-to-Inspect cue
 	var hdr := HBoxContainer.new()
 	hdr.add_theme_constant_override("separation", 6)
 	hdr.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -3620,7 +4362,7 @@ func _render_combat_force_panel(
 
 	var side_p := PanelContainer.new()
 	var spsb := StyleBoxFlat.new()
-	spsb.bg_color = accent
+	spsb.bg_color = side_col
 	spsb.content_margin_left = 5
 	spsb.content_margin_right = 5
 	spsb.content_margin_top = 1
@@ -3629,25 +4371,30 @@ func _render_combat_force_panel(
 	hdr.add_child(side_p)
 
 	var side_l := Label.new()
-	side_l.text = "ATT" if is_attacker else "DEF"
+	side_l.text = "%s · %s" % ["ATT" if is_attacker else "DEF", "YOU" if is_you else "FOE"]
 	ThemePalette.style_mono_label(side_l, 8, ThemePalette.BG_CARBON, true)
 	side_p.add_child(side_l)
 
 	var nm_l := Label.new()
-	nm_l.text = "%s%s" % [commander_name.to_upper(), " (YOU)" if is_you else ""]
+	nm_l.text = commander_name.to_upper()
 	nm_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	nm_l.clip_text = true
 	nm_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	ThemePalette.style_header_label(nm_l, 14, ThemePalette.BONE_WHITE)
+	ThemePalette.style_header_label(nm_l, 13, ThemePalette.INDUSTRIAL_WHITE)
 	hdr.add_child(nm_l)
 
-	# Combat Pool / Roll Readout Strip
+	var insp_hint := Label.new()
+	insp_hint.text = "CLICK CARD"
+	ThemePalette.style_mono_label(insp_hint, 7, ThemePalette.TEXT_FAINT, true)
+	hdr.add_child(insp_hint)
+
+	# Combat Force Pool / Result Strip
 	var stat_bar := PanelContainer.new()
-	stat_bar.add_theme_stylebox_override("panel", ThemePalette.make_panel_style(Color(0.024, 0.034, 0.044, 0.96), ThemePalette.LINE_FAINT, 1, 0, 5))
+	stat_bar.add_theme_stylebox_override("panel", ThemePalette.make_panel_style(ThemePalette.BG_VOID, ThemePalette.LINE_FAINT, 1, 0, 5))
 	host.add_child(stat_bar)
 
 	var sb_hb := HBoxContainer.new()
-	sb_hb.add_theme_constant_override("separation", 8)
+	sb_hb.add_theme_constant_override("separation", 6)
 	sb_hb.alignment = BoxContainer.ALIGNMENT_CENTER
 	stat_bar.add_child(sb_hb)
 
@@ -3655,54 +4402,93 @@ func _render_combat_force_panel(
 	pool_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	if stage == "pre_combat":
 		var est := int(stats.get("atk_dice", 0)) if is_attacker else int(stats.get("def_dice", 0))
-		pool_l.text = "POOL: %02d DICE" % est
-		ThemePalette.style_title_label(pool_l, 18, ThemePalette.SIGNAL_VOLT)
+		var cap_tag := " (MAX 12)" if bool(stats.get("atk_capped" if is_attacker else "def_capped", false)) else ""
+		pool_l.text = "ROLLS %02d %s DICE%s" % [est, "ATK" if is_attacker else "DEF", cap_tag]
+		ThemePalette.style_title_label(pool_l, 15, side_col)
 	else:
-		pool_l.text = "%02d/%02d %s" % [int(roll.get("hits", 0)), int(roll.get("dice", 0)), "HITS" if is_attacker else "SAVES"]
-		ThemePalette.style_title_label(pool_l, 18, Color("#3EE08F"))
+		if is_attacker:
+			var cr := int(roll.get("crits", 0))
+			var sh := int(roll.get("std_hits", 0)) + int(roll.get("surge_hits", 0))
+			var parts_a: Array[String] = []
+			if cr > 0:
+				parts_a.append("%d ✦ CRIT" % cr)
+			if sh > 0 or parts_a.is_empty():
+				parts_a.append("%d ✕ HIT%s" % [sh, "" if sh == 1 else "S"])
+			pool_l.text = "  ·  ".join(parts_a)
+		else:
+			var bl := int(roll.get("total_blocks", 0))
+			var ct := int(roll.get("total_counters", 0))
+			var parts_d: Array[String] = []
+			if bl > 0 or ct == 0:
+				parts_d.append("%d SHD" % bl)
+			if ct > 0:
+				parts_d.append("%d ⚡ CTR" % ct)
+			pool_l.text = "  ·  ".join(parts_d)
+		ThemePalette.style_title_label(pool_l, 15, side_col)
 	pool_l.remove_theme_color_override("font_shadow_color")
 	sb_hb.add_child(pool_l)
 
 	if stage != "pre_combat":
 		var dmg_p := PanelContainer.new()
 		var dsb := StyleBoxFlat.new()
-		dsb.bg_color = ThemePalette.SIGNAL_RED if dmg_taking > 0 else Color(0.06, 0.12, 0.08, 0.95)
+		dsb.bg_color = ThemePalette.SIGNAL_RED if dmg_taking > 0 else ThemePalette.GRAPHITE_SURFACE
 		dsb.content_margin_left = 6
 		dsb.content_margin_right = 6
 		dsb.content_margin_top = 2
 		dsb.content_margin_bottom = 2
 		dmg_p.add_theme_stylebox_override("panel", dsb)
 		var dmg_l := Label.new()
-		dmg_l.text = ("TAKING -%d DMG" % dmg_taking) if dmg_taking > 0 else "0 DMG"
-		ThemePalette.style_mono_label(dmg_l, 8, Color.WHITE if dmg_taking > 0 else ThemePalette.SIGNAL_VOLT, true)
+		dmg_l.text = ("TAKING -%d DMG" % dmg_taking) if dmg_taking > 0 else "0 DMG TAKEN"
+		ThemePalette.style_mono_label(dmg_l, 8, Color.WHITE if dmg_taking > 0 else ThemePalette.TEXT_MUTED, true)
 		dmg_p.add_child(dmg_l)
 		sb_hb.add_child(dmg_p)
-	elif cover_def > 0 and not is_attacker:
-		var cv_l := Label.new()
-		cv_l.text = "+%d COVER" % cover_def
-		ThemePalette.style_mono_label(cv_l, 8, ThemePalette.SIGNAL_CYAN, true)
-		sb_hb.add_child(cv_l)
+	else:
+		var rule_p := Label.new()
+		if is_attacker:
+			rule_p.text = "◆ SURGE: ON" if bool(stats.get("surge_active", false)) else "✦ CRIT · ✕ HIT"
+			ThemePalette.style_mono_label(rule_p, 8, ThemePalette.SIGNAL_AMBER if bool(stats.get("surge_active", false)) else ThemePalette.TEXT_MUTED, true)
+		else:
+			rule_p.text = "SHD · ⚡ CTR"
+			ThemePalette.style_mono_label(rule_p, 8, ThemePalette.TEXT_MUTED, true)
+		sb_hb.add_child(rule_p)
 
-	# Micro-telemetry Badges (Fate / Overstack / Active Combat Modifiers)
+	# Literal Dice Source Sum Line (e.g. BARGE +3 · HALVORSEN +2 = 5 | STRIDERS +2 · RUINS +2 = 4)
+	var src_list: Array = stats.get("atk_sources" if is_attacker else "def_sources", [])
+	var src_parts: Array[String] = []
+	for s_item in src_list:
+		src_parts.append("%s +%d" % [str(s_item.get("short", "UNIT")), int(s_item.get("dice", 0))])
+	if not src_parts.is_empty():
+		var src_l := Label.new()
+		src_l.text = "  +  ".join(src_parts)
+		src_l.clip_text = true
+		src_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		ThemePalette.style_mono_label(src_l, 8, ThemePalette.INDUSTRIAL_WHITE, true)
+		host.add_child(src_l)
+
+	# Modifiers Telemetry Strip (Fate / Surge Doctrine / Overstack / Keywords)
 	var meta_parts: Array[String] = ["★ FATE %d" % fate]
+	if is_attacker and bool(stats.get("surge_active", false)):
+		meta_parts.append("◆ %s" % str(stats.get("surge_reason", "SURGE")))
 	if overstack > 0:
 		meta_parts.append("OVERSTACK -%d" % overstack)
-	if int(stats.get("flank_dice", 0)) > 0:
-		meta_parts.append("PINCER +%d" % int(stats["flank_dice"]))
 	if int(stats.get("apex_hits", 0)) > 0:
-		meta_parts.append("APEX +%d" % int(stats["apex_hits"]))
+		meta_parts.append("APEX +%d %s" % [int(stats["apex_hits"]), "✦" if is_attacker else "⚡"])
+	if int(stats.get("siege_hits", 0)) > 0:
+		meta_parts.append("SIEGE +%d ✦" % int(stats["siege_hits"]))
 	if bool(stats.get("has_sniper", false)):
 		meta_parts.append("SNIPER")
 	if bool(stats.get("has_heavy", false)):
-		meta_parts.append("HEAVY")
+		meta_parts.append("HEAVY -1 HIT")
+	if bool(stats.get("has_suppress", false)) and is_attacker:
+		meta_parts.append("SUPPRESS -1 ⚡")
 	var meta_l := Label.new()
 	meta_l.text = "  ·  ".join(meta_parts)
 	meta_l.clip_text = true
 	meta_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	ThemePalette.style_mono_label(meta_l, 8, ThemePalette.SIGNAL_RED if overstack > 0 else ThemePalette.TEXT_MUTED, true)
+	ThemePalette.style_mono_label(meta_l, 7, ThemePalette.SIGNAL_ORANGE if overstack > 0 else ThemePalette.TEXT_MUTED, true)
 	host.add_child(meta_l)
 
-	# Scrollable Compact Unit Roster (Hero / Front Row / Back Row)
+	# Scrollable Clickable Unit Card List (Hero / Front / Back / Fallen KIA!)
 	var sc := ScrollContainer.new()
 	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -3713,315 +4499,927 @@ func _render_combat_force_panel(
 
 	var ulist := VBoxContainer.new()
 	ulist.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ulist.add_theme_constant_override("separation", 3)
+	ulist.add_theme_constant_override("separation", 4)
 	sc.add_child(ulist)
 
+	var rendered := 0
 	if not hero.is_empty():
-		_add_combat_unit_row(ulist, "★", str(hero.get("name", "HERO")), "HP %d/%d" % [int(hero.get("hp", 0)), int(hero.get("max_hp", 1))], ThemePalette.SIGNAL_AMBER)
+		var hk := str(hero.get("instance_id", hero.get("id", "hero")))
+		var h_after := int(hp_after_map.get(hk, -1)) if stage == "post_roll" else -1
+		var h_die := int(hero.get("attack", 1)) if is_attacker else int(hero.get("defense", 1))
+		_add_combat_unit_card(ulist, hero, "HERO", ThemePalette.SIGNAL_AMBER, false, h_after, is_attacker, h_die)
+		rendered += 1
 	for u in front:
-		_add_combat_unit_row(ulist, "F", str(u.get("name", "UNIT")), "A%d D%d HP%d" % [int(u.get("attack", 0)), int(u.get("defense", 0)), int(u.get("hp", 0))], accent)
-	for u in back:
-		_add_combat_unit_row(ulist, "B", str(u.get("name", "UNIT")), "A%d R%d HP%d" % [int(u.get("attack", 0)), int(u.get("range", 1)), int(u.get("hp", 0))], ThemePalette.TEXT_MUTED)
-	if hero.is_empty() and front.is_empty() and back.is_empty():
+		var uk := str(u.get("instance_id", u.get("id", "")))
+		var u_after := int(hp_after_map.get(uk, -1)) if stage == "post_roll" else -1
+		var rtag := "HQ" if str(u.get("card_type", "")) == "hq" else ("FAC" if str(u.get("card_type", "")) == "facility" else "FRONT")
+		var u_die := maxi(1, int(u.get("attack", 1)) - overstack) if is_attacker else maxi(1, int(u.get("defense", 1)) - overstack)
+		_add_combat_unit_card(ulist, u, rtag, side_col, false, u_after, is_attacker, u_die)
+		rendered += 1
+	for u2 in back:
+		var uk2 := str(u2.get("instance_id", u2.get("id", "")))
+		var u2_after := int(hp_after_map.get(uk2, -1)) if stage == "post_roll" else -1
+		var b_die := (maxi(1, int(u2.get("attack", 1)) - overstack) if int(u2.get("range", 1)) >= 2 else 0) if is_attacker else 0
+		_add_combat_unit_card(ulist, u2, "BACK", ThemePalette.TEXT_MUTED, false, u2_after, is_attacker, b_die)
+		rendered += 1
+	for dead_u in lost_entities:
+		var dtag := "HERO" if str(dead_u.get("card_type", "")) == "hero" else ("FAC" if str(dead_u.get("card_type", "")) in ["facility", "hq"] else "UNIT")
+		_add_combat_unit_card(ulist, dead_u, dtag, ThemePalette.SIGNAL_RED, true, 0, is_attacker, 0)
+		rendered += 1
+	if rendered == 0:
 		var empty_u := Label.new()
-		empty_u.text = "NO SURVIVING FORCES"
-		ThemePalette.style_mono_label(empty_u, 9, ThemePalette.SIGNAL_RED, true)
+		empty_u.text = "NO FORCES RECORDED"
+		ThemePalette.style_mono_label(empty_u, 9, ThemePalette.TEXT_FAINT, true)
 		ulist.add_child(empty_u)
 
 
-func _add_combat_unit_row(host: VBoxContainer, role_tag: String, uname: String, stat_txt: String, col: Color) -> void:
-	var row := PanelContainer.new()
-	var rsb := StyleBoxFlat.new()
-	rsb.bg_color = Color(0.028, 0.038, 0.048, 0.94)
-	rsb.border_color = col * Color(1, 1, 1, 0.42)
-	rsb.set_border_width_all(1)
-	rsb.border_width_left = 3
-	rsb.content_margin_left = 6
-	rsb.content_margin_right = 6
-	rsb.content_margin_top = 3
-	rsb.content_margin_bottom = 3
-	row.add_theme_stylebox_override("panel", rsb)
-	host.add_child(row)
+func _add_combat_unit_card(host: VBoxContainer, ent: Dictionary, role_tag: String, col: Color, is_kia: bool, projected_hp: int, is_attacker: bool = true, active_dice: int = 0) -> void:
+	var btn := Button.new()
+	btn.text = ""
+	btn.custom_minimum_size = Vector2(0, 50)
+	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var fcol := ThemePalette.faction_color(str(ent.get("faction", "neutral")))
+	var norm := StyleBoxFlat.new()
+	norm.bg_color = Color(0.065, 0.025, 0.025, 0.94) if is_kia else ThemePalette.GRAPHITE_CELL
+	norm.border_color = ThemePalette.SIGNAL_RED * Color(1, 1, 1, 0.65) if is_kia else ThemePalette.LINE_CRISP
+	norm.set_border_width_all(1)
+	norm.border_width_left = 3
+	var hov := norm.duplicate()
+	hov.bg_color = ThemePalette.BG_HOVER
+	hov.border_color = ThemePalette.INDUSTRIAL_WHITE
+	btn.add_theme_stylebox_override("normal", norm)
+	btn.add_theme_stylebox_override("hover", hov)
+	btn.add_theme_stylebox_override("pressed", hov)
+
+	var abs_list: Array = ent.get("abilities", [])
+	var abs_names: Array[String] = []
+	for ab in abs_list:
+		abs_names.append(str(ab).replace("_", " ").to_upper())
+	btn.tooltip_text = "%s — ATK %d · DEF %d · HP %d/%d%s\nClick to inspect full 3D card" % [
+		str(ent.get("name", "UNIT")).to_upper(),
+		int(ent.get("attack", 0)), int(ent.get("defense", 0)),
+		0 if is_kia else int(ent.get("hp", 0)), int(ent.get("max_hp", 1)),
+		("\nAbilities: " + ", ".join(abs_names)) if not abs_names.is_empty() else ""
+	]
+	var ent_ref := ent.duplicate(true)
+	btn.pressed.connect(func():
+		NoirAudio.play_sfx("click")
+		_inspect_combat_entity(ent_ref)
+	)
+	btn.gui_input.connect(func(ev):
+		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_RIGHT:
+			_inspect_combat_entity(ent_ref)
+	)
+	host.add_child(btn)
+
+	var pad := MarginContainer.new()
+	pad.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	pad.add_theme_constant_override("margin_left", 6)
+	pad.add_theme_constant_override("margin_right", 6)
+	pad.add_theme_constant_override("margin_top", 4)
+	pad.add_theme_constant_override("margin_bottom", 4)
+	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	btn.add_child(pad)
 
 	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 5)
+	hb.add_theme_constant_override("separation", 7)
 	hb.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_child(hb)
+	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pad.add_child(hb)
 
-	var rl := Label.new()
-	rl.text = role_tag
-	rl.custom_minimum_size = Vector2(12, 0)
-	ThemePalette.style_mono_label(rl, 8, col, true)
-	hb.add_child(rl)
+	# 40x40 Painted Card Portrait Thumbnail
+	var pf := PanelContainer.new()
+	pf.custom_minimum_size = Vector2(40, 40)
+	pf.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	pf.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pf.add_theme_stylebox_override("panel", ThemePalette.make_panel_style(ThemePalette.BG_VOID, ThemePalette.SIGNAL_RED if is_kia else fcol, 1, 0, 1))
+	hb.add_child(pf)
+
+	var art_id := str(ent.get("id", ent.get("card_id", "")))
+	var art_tex := CardDB.get_card_art(art_id)
+	if art_tex != null:
+		var tr := TextureRect.new()
+		tr.texture = art_tex
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		tr.custom_minimum_size = Vector2(36, 36)
+		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		if is_kia:
+			tr.modulate = Color(0.45, 0.35, 0.35, 0.85)
+		pf.add_child(tr)
+	else:
+		var fl := Label.new()
+		fl.text = role_tag.substr(0, 1)
+		fl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		fl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		fl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ThemePalette.style_title_label(fl, 16, col)
+		pf.add_child(fl)
+
+	var rvb := VBoxContainer.new()
+	rvb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rvb.alignment = BoxContainer.ALIGNMENT_CENTER
+	rvb.add_theme_constant_override("separation", 2)
+	rvb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hb.add_child(rvb)
+
+	# Row 1: Role Tag + Card Name + Stats
+	var top_hb := HBoxContainer.new()
+	top_hb.add_theme_constant_override("separation", 5)
+	top_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	top_hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rvb.add_child(top_hb)
+
+	var rtag_l := Label.new()
+	rtag_l.text = role_tag
+	rtag_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ThemePalette.style_mono_label(rtag_l, 7, ThemePalette.SIGNAL_RED if is_kia else col, true)
+	top_hb.add_child(rtag_l)
 
 	var nl := Label.new()
-	nl.text = uname.to_upper()
+	nl.text = str(ent.get("name", "UNIT")).to_upper()
 	nl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	nl.clip_text = true
 	nl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	ThemePalette.style_grotesk_label(nl, 10, ThemePalette.BONE_WHITE, true)
-	hb.add_child(nl)
+	nl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ThemePalette.style_header_label(nl, 12, ThemePalette.TEXT_MUTED if is_kia else ThemePalette.INDUSTRIAL_WHITE)
+	top_hb.add_child(nl)
+
+	var stat_l := Label.new()
+	if is_kia:
+		stat_l.text = "A%d D%d" % [int(ent.get("attack", 0)), int(ent.get("defense", 0))]
+		ThemePalette.style_mono_label(stat_l, 8, ThemePalette.TEXT_FAINT, true)
+	elif active_dice > 0:
+		stat_l.text = "+%d %s" % [active_dice, "ATK" if is_attacker else "DEF"]
+		ThemePalette.style_mono_label(stat_l, 8, ThemePalette.SIGNAL_CYAN if not is_attacker else ThemePalette.SIGNAL_VOLT, true)
+	else:
+		stat_l.text = "0 %s (BACK)" % ("ATK" if is_attacker else "DEF")
+		ThemePalette.style_mono_label(stat_l, 7, ThemePalette.TEXT_FAINT, true)
+	stat_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_hb.add_child(stat_l)
+
+	# Row 2: HP Bar + Live Incoming Damage/KIA Preview (or KIA stamp) + Ability tags
+	var bot_hb := HBoxContainer.new()
+	bot_hb.add_theme_constant_override("separation", 6)
+	bot_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	bot_hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rvb.add_child(bot_hb)
+
+	var cur_hp := 0 if is_kia else int(ent.get("hp", 0))
+	var max_hp := maxi(1, int(ent.get("max_hp", 1)))
+	var hp_bar := _make_hp_bar(cur_hp, max_hp, ThemePalette.SIGNAL_RED if (projected_hp == 0 or is_kia) else col)
+	hp_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bot_hb.add_child(hp_bar)
+
+	if is_kia:
+		var kia_p := PanelContainer.new()
+		kia_p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var ksb := StyleBoxFlat.new()
+		ksb.bg_color = ThemePalette.SIGNAL_RED
+		ksb.content_margin_left = 5
+		ksb.content_margin_right = 5
+		ksb.content_margin_top = 0
+		ksb.content_margin_bottom = 0
+		kia_p.add_theme_stylebox_override("panel", ksb)
+		var kl := Label.new()
+		kl.text = "✕ KIA"
+		kl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ThemePalette.style_mono_label(kl, 7, Color.WHITE, true)
+		kia_p.add_child(kl)
+		bot_hb.add_child(kia_p)
+	elif projected_hp >= 0 and projected_hp < cur_hp:
+		var prev_p := PanelContainer.new()
+		prev_p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var psb := StyleBoxFlat.new()
+		psb.bg_color = ThemePalette.SIGNAL_RED if projected_hp == 0 else ThemePalette.GRAPHITE_SURFACE
+		psb.border_color = ThemePalette.SIGNAL_RED
+		psb.set_border_width_all(1)
+		psb.content_margin_left = 4
+		psb.content_margin_right = 4
+		psb.content_margin_top = 0
+		psb.content_margin_bottom = 0
+		prev_p.add_theme_stylebox_override("panel", psb)
+		var pl := Label.new()
+		pl.text = ("%d→KIA!" % cur_hp) if projected_hp == 0 else ("%d→%d HP" % [cur_hp, projected_hp])
+		pl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ThemePalette.style_mono_label(pl, 7, Color.WHITE if projected_hp == 0 else ThemePalette.SIGNAL_RED, true)
+		prev_p.add_child(pl)
+		bot_hb.add_child(prev_p)
+	else:
+		var hpl := Label.new()
+		hpl.text = "%d/%d HP" % [cur_hp, max_hp]
+		hpl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ThemePalette.style_mono_label(hpl, 8, ThemePalette.INDUSTRIAL_WHITE, true)
+		bot_hb.add_child(hpl)
+
+	if not abs_names.is_empty():
+		var ab_l := Label.new()
+		ab_l.text = " · ".join(abs_names.slice(0, 2))
+		ab_l.clip_text = true
+		ab_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		ab_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ThemePalette.style_mono_label(ab_l, 7, ThemePalette.TEXT_FAINT)
+		rvb.add_child(ab_l)
+
+
+func _render_combat_dice_arena(
+	combat: Dictionary,
+	stage: String,
+	is_active: bool,
+	you_are_att: bool,
+	you_are_def: bool,
+	att_name: String,
+	def_name: String
+) -> void:
+	for ch in _combat_dice_box.get_children():
+		ch.queue_free()
+
+	var hdr := HBoxContainer.new()
+	hdr.add_theme_constant_override("separation", 6)
+	hdr.alignment = BoxContainer.ALIGNMENT_CENTER
+	_combat_dice_box.add_child(hdr)
+
+	var ht := Label.new()
+	ht.text = "TACTICAL SYMBOL DICE" if stage != "pre_combat" else "SYMBOL DICE POOLS (READY TO ROLL)"
+	ht.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ThemePalette.style_expanded_label(ht, 8, ThemePalette.SIGNAL_ORANGE, true)
+	hdr.add_child(ht)
+
+	var legend := Label.new()
+	legend.text = "✦ CRIT PIERCES SHD  ·  ⚡ COUNTER HITS ATT"
+	ThemePalette.style_mono_label(legend, 7, ThemePalette.TEXT_MUTED, true)
+	hdr.add_child(legend)
+
+	var att_stats: Dictionary = combat.get("att_stats", {})
+	var def_stats: Dictionary = combat.get("def_stats", {})
+	var surge_on := bool(att_stats.get("surge_active", false))
+	var att_col := ThemePalette.SIGNAL_VOLT if you_are_att else ThemePalette.SIGNAL_RED
+	var def_col := ThemePalette.SIGNAL_VOLT if you_are_def else ThemePalette.SIGNAL_RED
+
+	if stage == "pre_combat":
+		var a_cnt := int(att_stats.get("atk_dice", 1))
+		var d_cnt := int(def_stats.get("def_dice", 1))
+		_combat_dice_box.add_child(_make_dice_pool_row("ATT (%s)" % ("YOU" if you_are_att else "FOE"), a_cnt, [], [], true, surge_on, att_col, "%02d ATK" % a_cnt, false, 0))
+		_combat_dice_box.add_child(_make_dice_pool_row("DEF (%s)" % ("YOU" if you_are_def else "FOE"), d_cnt, [], [], false, false, def_col, "%02d DEF" % d_cnt, false, 0))
+
+		var rule_box := PanelContainer.new()
+		rule_box.add_theme_stylebox_override("panel", ThemePalette.make_panel_style(ThemePalette.BG_VOID, ThemePalette.LINE_FAINT, 1, 0, 5))
+		_combat_dice_box.add_child(rule_box)
+		var rvb := VBoxContainer.new()
+		rvb.add_theme_constant_override("separation", 2)
+		rule_box.add_child(rvb)
+		var rl1 := Label.new()
+		rl1.text = "ATK DIE:  ✦ CRIT (PIERCES SHIELDS)  ·  ✕ HIT (1 DMG)  ·  ◆ SURGE (%s)  ·  — MISS" % ("+1 HIT" if surge_on else "NEEDS HERO")
+		rl1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		rl1.clip_text = true
+		rl1.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		ThemePalette.style_mono_label(rl1, 7, ThemePalette.INDUSTRIAL_WHITE, true)
+		rvb.add_child(rl1)
+		var rl2 := Label.new()
+		rl2.text = "DEF DIE:  FRT (BLOCKS CRIT & +1 CTR)  ·  SHD (BLOCKS HIT)  ·  ⚡ CTR (+1 DMG BACK)"
+		rl2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		rl2.clip_text = true
+		rl2.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		ThemePalette.style_mono_label(rl2, 7, ThemePalette.TEXT_MUTED, true)
+		rvb.add_child(rl2)
+		return
+
+	# POST-ROLL & RESOLVED: Show EVERY rolled Tactical Symbol Die + exact symbol clash math!
+	var att_roll: Dictionary = combat.get("att_roll", {})
+	var def_roll: Dictionary = combat.get("def_roll", {})
+	var att_rolls: Array = att_roll.get("rolls", [])
+	var def_rolls: Array = def_roll.get("rolls", [])
+	var att_rr: Array = combat.get("att_reroll_indices", [])
+	var def_rr: Array = combat.get("def_reroll_indices", [])
+	var bd: Dictionary = combat.get("dmg_breakdown", {})
+
+	var roll_sig := "%s|%s|%s" % [str(combat.get("target_key", "")), str(att_rolls), str(def_rolls)]
+	var animate_dice := (roll_sig != _combat_last_roll_sig) and DisplayServer.get_name() != "headless"
+	_combat_last_roll_sig = roll_sig
+
+	var att_crits := int(bd.get("att_crits", int(att_roll.get("crits", 0))))
+	var att_std := int(bd.get("att_std_hits", int(att_roll.get("std_hits", 0)) + int(att_roll.get("surge_hits", 0))))
+	var def_fort := int(bd.get("def_fortifies", int(def_roll.get("fortifies", 0))))
+	var def_shd := int(bd.get("def_shields", int(def_roll.get("shields", 0))))
+	var def_blk := def_fort + def_shd
+	var def_ctr := int(bd.get("def_counters", int(def_roll.get("total_counters", 0))))
+
+	var att_sum_parts: Array[String] = []
+	if att_crits > 0:
+		att_sum_parts.append("%d✦" % att_crits)
+	if att_std > 0 or att_sum_parts.is_empty():
+		att_sum_parts.append("%d✕" % att_std)
+	var def_sum_parts: Array[String] = []
+	if def_blk > 0 or def_ctr == 0:
+		def_sum_parts.append("%d SHD" % def_blk)
+	if def_ctr > 0:
+		def_sum_parts.append("%d⚡" % def_ctr)
+
+	_combat_dice_box.add_child(_make_dice_pool_row("ATT (%s)" % ("YOU" if you_are_att else "FOE"), att_rolls.size(), att_rolls, att_rr, true, surge_on, att_col, " ".join(att_sum_parts), animate_dice, 0))
+	_combat_dice_box.add_child(_make_dice_pool_row("DEF (%s)" % ("YOU" if you_are_def else "FOE"), def_rolls.size(), def_rolls, def_rr, false, false, def_col, " ".join(def_sum_parts), animate_dice, att_rolls.size()))
+
+	# Transparent Symbol Clash Equation Strip (ZERO +1 fudge — every point maps 1-to-1 to symbols!)
+	var dmg_to_def := int(combat.get("tentative_att_damage", 0))
+	var dmg_to_att := int(combat.get("tentative_def_damage", 0))
+	var def_cancel := int(bd.get("def_cancel", 0))
+	var def_heavy := int(bd.get("def_heavy_reduce", 0))
+	var att_cancel := int(bd.get("att_cancel", 0))
+	var att_heavy := int(bd.get("att_heavy_reduce", 0))
+	var att_sup := int(bd.get("att_suppress_reduce", 0))
+
+	var def_eq_parts: Array[String] = []
+	if att_crits > 0:
+		def_eq_parts.append("%d✦ CRIT" % att_crits)
+	if att_std > 0:
+		def_eq_parts.append("%d✕ HIT" % att_std)
+	var def_eq := " + ".join(def_eq_parts) if not def_eq_parts.is_empty() else "0 HITS"
+	if def_blk > 0 and not def_eq_parts.is_empty():
+		def_eq += "  −  %d SHD" % def_blk
+	if def_heavy > 0:
+		def_eq += " −1 HVY"
+	if def_cancel > 0:
+		def_eq += " −%d WARD" % def_cancel
+
+	var def_outranged := bool(bd.get("def_outranged", combat.get("def_outranged", false)))
+	var att_eq := ""
+	if def_outranged:
+		att_eq = "OUTRANGED (R%d > DEF R%d) · 0 COUNTER" % [int(bd.get("min_att_dist", combat.get("min_att_dist", 2))), int(bd.get("def_max_range", combat.get("def_max_range", 1)))]
+	else:
+		att_eq = ("%d⚡ COUNTER-FIRE" % def_ctr) if def_ctr > 0 else "0⚡ COUNTER-FIRE"
+		if att_sup > 0:
+			att_eq += " −1 SUP"
+		if att_heavy > 0:
+			att_eq += " −1 HVY"
+		if att_cancel > 0:
+			att_eq += " −%d WARD" % att_cancel
+
+	var eq_hb := HBoxContainer.new()
+	eq_hb.add_theme_constant_override("separation", 6)
+	_combat_dice_box.add_child(eq_hb)
+	eq_hb.add_child(_make_clash_math_cell(
+		"DEF (%s) TAKES" % ("YOU" if you_are_def else "FOE"),
+		"-%d DMG" % dmg_to_def if dmg_to_def > 0 else "0 DMG",
+		def_eq,
+		dmg_to_def > 0
+	))
+	eq_hb.add_child(_make_clash_math_cell(
+		"ATT (%s) TAKES" % ("YOU" if you_are_att else "FOE"),
+		"-%d DMG" % dmg_to_att if dmg_to_att > 0 else "0 DMG",
+		att_eq,
+		dmg_to_att > 0
+	))
+
+	if not is_active:
+		var att_won := bool(combat.get("attacker_won", false))
+		var you_won := (att_won and you_are_att) or ((not att_won) and you_are_def)
+		var out_p := PanelContainer.new()
+		var osb := StyleBoxFlat.new()
+		osb.bg_color = ThemePalette.SIGNAL_VOLT if you_won else ThemePalette.SIGNAL_RED
+		osb.content_margin_left = 8
+		osb.content_margin_right = 8
+		osb.content_margin_top = 3
+		osb.content_margin_bottom = 3
+		out_p.add_theme_stylebox_override("panel", osb)
+		var ol := Label.new()
+		ol.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		ol.text = ("✓ %s SECURES HEX [%s]" % [att_name.to_upper(), str(combat["target_key"])]) if att_won else ("◆ %s HOLDS HEX [%s] — ATTACKER REPELLED" % [def_name.to_upper(), str(combat["target_key"])])
+		ThemePalette.style_mono_label(ol, 8, ThemePalette.BG_CARBON if you_won else Color.WHITE, true)
+		out_p.add_child(ol)
+		_combat_dice_box.add_child(out_p)
+
+
+func _make_dice_pool_row(
+	side_label: String,
+	count: int,
+	rolls: Array,
+	rerolled_idxs: Array,
+	is_attack_die: bool,
+	surge_active: bool,
+	accent: Color,
+	right_sum: String,
+	animate: bool,
+	stagger_offset: int
+) -> HBoxContainer:
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 6)
+	hb.alignment = BoxContainer.ALIGNMENT_CENTER
 
 	var sl := Label.new()
-	sl.text = stat_txt
-	ThemePalette.style_mono_label(sl, 8, ThemePalette.TEXT_MUTED, true)
+	sl.text = side_label
+	sl.custom_minimum_size = Vector2(60, 0)
+	ThemePalette.style_mono_label(sl, 8, accent, true)
 	hb.add_child(sl)
+
+	var dice_row := HBoxContainer.new()
+	dice_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	dice_row.add_theme_constant_override("separation", 4)
+	hb.add_child(dice_row)
+
+	var n := rolls.size() if not rolls.is_empty() else count
+	var tile_w := 32 if n <= 8 else 24
+	var tile_h := 34 if n <= 8 else 28
+	for i in range(n):
+		var face := int(rolls[i]) if i < rolls.size() else 0
+		var is_rr := rerolled_idxs.has(i)
+		var tile := _make_symbol_die_tile(face, is_attack_die, surge_active, is_rr, tile_w, tile_h)
+		dice_row.add_child(tile)
+		if animate and face > 0:
+			tile.pivot_offset = Vector2(tile_w * 0.5, tile_h * 0.5)
+			tile.scale = Vector2(0.80, 0.80)
+			var tw := create_tween()
+			tw.tween_interval(float(stagger_offset + i) * 0.020)
+			tw.tween_property(tile, "scale", Vector2.ONE, 0.13).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+	var rl := Label.new()
+	rl.text = right_sum
+	rl.custom_minimum_size = Vector2(68, 0)
+	rl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	ThemePalette.style_mono_label(rl, 9, accent, true)
+	hb.add_child(rl)
+	return hb
+
+
+func _make_symbol_die_tile(face: int, is_attack_die: bool, surge_active: bool, is_rerolled: bool, w: int, h: int) -> Control:
+	# Pure SL24 custom-drawn Tactical Symbol Die Tile — crisp vector military glyphs + micro-label!
+	var c := Control.new()
+	c.custom_minimum_size = Vector2(w, h)
+	var kind := "unrolled"
+	if face > 0:
+		kind = CombatResolver.attack_face_kind(face) if is_attack_die else CombatResolver.defense_face_kind(face)
+
+	match kind:
+		"unrolled":
+			c.tooltip_text = "Attack Symbol Die — ✦ Crit (pierce), ✕ Hit, ◆ Surge, — Miss" if is_attack_die else "Defense Symbol Die — ⛨⚡ Fortify, ⛨ Shield, ⚡ Counter-Fire, — Blank"
+		"crit":
+			c.tooltip_text = "✦ CRIT (BREACH) — 1 Piercing Damage (ignores standard Shields & Heavy Armor)%s" % (" · Hero Fate Reroll" if is_rerolled else "")
+		"hit":
+			c.tooltip_text = "✕ HIT — 1 Standard Damage (blocked by ⛨ Shield)%s" % (" · Hero Fate Reroll" if is_rerolled else "")
+		"surge":
+			c.tooltip_text = ("◆ SURGE (ACTIVE) — Converted into +1 ✕ HIT by Hero/Doctrine!" if surge_active else "◆ SURGE (INACTIVE) — 0 DMG (bring a Hero or Doctrine to activate)") + (" · Hero Fate Reroll" if is_rerolled else "")
+		"miss":
+			c.tooltip_text = "— MISS — 0 Damage (rerollable with ★ Hero Fate)%s" % (" · Hero Fate Reroll" if is_rerolled else "")
+		"fortify":
+			c.tooltip_text = "⛨⚡ FORTIFIED COUNTER — Blocks 1 ✦ CRIT or ✕ HIT AND deals 1 ⚡ Return Damage!%s" % (" · Hero Fate Reroll" if is_rerolled else "")
+		"shield":
+			c.tooltip_text = "⛨ SHIELD — Blocks 1 standard ✕ HIT%s" % (" · Hero Fate Reroll" if is_rerolled else "")
+		"counter":
+			c.tooltip_text = "⚡ COUNTER-FIRE — Deals 1 Return Damage to Attacker's Front Row!%s" % (" · Hero Fate Reroll" if is_rerolled else "")
+		_:
+			c.tooltip_text = "— BLANK — 0 Block, 0 Counter (rerollable with ★ Hero Fate)%s" % (" · Hero Fate Reroll" if is_rerolled else "")
+
+	c.draw.connect(func():
+		var rect := Rect2(Vector2.ZERO, c.size)
+		var bg := Color(0.055, 0.058, 0.064, 0.96)
+		var border := ThemePalette.LINE_CRISP
+		var glyph_col := ThemePalette.TEXT_FAINT
+		var lbl_txt := "—"
+		var lbl_col := ThemePalette.TEXT_FAINT
+
+		match kind:
+			"unrolled":
+				bg = ThemePalette.GRAPHITE_CELL
+				border = (ThemePalette.SIGNAL_VOLT if is_attack_die else ThemePalette.SIGNAL_CYAN) * Color(1, 1, 1, 0.50)
+				glyph_col = border
+				lbl_txt = "ATK" if is_attack_die else "DEF"
+				lbl_col = ThemePalette.TEXT_MUTED
+			"crit":
+				bg = ThemePalette.SIGNAL_RED
+				border = ThemePalette.SIGNAL_RED
+				glyph_col = Color.WHITE
+				lbl_txt = "CRIT"
+				lbl_col = Color.WHITE
+			"hit":
+				bg = ThemePalette.BONE_WHITE
+				border = ThemePalette.BONE_WHITE
+				glyph_col = ThemePalette.BG_CARBON
+				lbl_txt = "HIT"
+				lbl_col = ThemePalette.BG_CARBON
+			"surge":
+				if surge_active:
+					bg = Color(0.18, 0.13, 0.04, 0.98)
+					border = ThemePalette.SIGNAL_AMBER
+					glyph_col = ThemePalette.SIGNAL_AMBER
+					lbl_txt = "SRG+"
+					lbl_col = ThemePalette.SIGNAL_AMBER
+				else:
+					bg = Color(0.06, 0.062, 0.068, 0.96)
+					border = ThemePalette.LINE_CRISP
+					glyph_col = ThemePalette.TEXT_MUTED
+					lbl_txt = "SRG"
+					lbl_col = ThemePalette.TEXT_FAINT
+			"miss":
+				bg = Color(0.045, 0.048, 0.054, 0.96)
+				border = ThemePalette.LINE_FAINT
+				glyph_col = ThemePalette.TEXT_FAINT
+				lbl_txt = "MISS"
+				lbl_col = ThemePalette.TEXT_FAINT
+			"fortify":
+				bg = ThemePalette.SIGNAL_CYAN
+				border = ThemePalette.SIGNAL_RED
+				glyph_col = ThemePalette.BG_CARBON
+				lbl_txt = "FRT"
+				lbl_col = ThemePalette.BG_CARBON
+			"shield":
+				bg = ThemePalette.SIGNAL_CYAN
+				border = ThemePalette.SIGNAL_CYAN
+				glyph_col = ThemePalette.BG_CARBON
+				lbl_txt = "SHD"
+				lbl_col = ThemePalette.BG_CARBON
+			"counter":
+				bg = ThemePalette.SIGNAL_RED
+				border = ThemePalette.SIGNAL_RED
+				glyph_col = Color.WHITE
+				lbl_txt = "CTR"
+				lbl_col = Color.WHITE
+			"blank":
+				bg = Color(0.045, 0.048, 0.054, 0.96)
+				border = ThemePalette.LINE_FAINT
+				glyph_col = ThemePalette.TEXT_FAINT
+				lbl_txt = "—"
+				lbl_col = ThemePalette.TEXT_FAINT
+
+		c.draw_rect(rect, bg, true)
+		if kind == "fortify":
+			# Split right-half Swiss Vermilion accent slab for Fortified Counter (⛨ + ⚡)!
+			c.draw_rect(Rect2(rect.size.x * 0.52, 0.0, rect.size.x * 0.48, rect.size.y), ThemePalette.SIGNAL_RED, true)
+		c.draw_rect(rect, ThemePalette.SIGNAL_AMBER if is_rerolled else border, false, 2.0 if is_rerolled else 1.0)
+		if is_rerolled:
+			# Crisp corner Hero Fate reroll registration triangle!
+			c.draw_colored_polygon(PackedVector2Array([Vector2(rect.size.x - 6.0, 0.0), Vector2(rect.size.x, 0.0), Vector2(rect.size.x, 6.0)]), ThemePalette.SIGNAL_AMBER)
+
+		# Center of upper vector symbol viewport
+		var cx := rect.size.x * 0.5
+		var cy := rect.size.y * 0.38
+		var r := minf(rect.size.x, rect.size.y) * 0.24
+
+		match kind:
+			"crit":
+				# 4-point SL24 Tactical Breach Starburst (✦)
+				var pts := PackedVector2Array([
+					Vector2(cx, cy - r * 1.15), Vector2(cx + r * 0.34, cy - r * 0.34),
+					Vector2(cx + r * 1.15, cy), Vector2(cx + r * 0.34, cy + r * 0.34),
+					Vector2(cx, cy + r * 1.15), Vector2(cx - r * 0.34, cy + r * 0.34),
+					Vector2(cx - r * 1.15, cy), Vector2(cx - r * 0.34, cy - r * 0.34),
+				])
+				c.draw_colored_polygon(pts, glyph_col)
+			"hit":
+				# Bold Military Impact Crosshair (✕)
+				c.draw_line(Vector2(cx - r * 0.82, cy - r * 0.82), Vector2(cx + r * 0.82, cy + r * 0.82), glyph_col, 2.4)
+				c.draw_line(Vector2(cx + r * 0.82, cy - r * 0.82), Vector2(cx - r * 0.82, cy + r * 0.82), glyph_col, 2.4)
+			"surge":
+				# Sharp Tactical Surge Diamond (◆)
+				var dpts := PackedVector2Array([
+					Vector2(cx, cy - r), Vector2(cx + r * 0.85, cy),
+					Vector2(cx, cy + r), Vector2(cx - r * 0.85, cy),
+				])
+				if surge_active:
+					c.draw_colored_polygon(dpts, glyph_col)
+				else:
+					c.draw_polyline(PackedVector2Array([dpts[0], dpts[1], dpts[2], dpts[3], dpts[0]]), glyph_col, 1.5)
+			"shield":
+				# Brutalist Angular Shield (⛨)
+				var spts := PackedVector2Array([
+					Vector2(cx - r * 0.82, cy - r * 0.85), Vector2(cx + r * 0.82, cy - r * 0.85),
+					Vector2(cx + r * 0.82, cy + r * 0.05), Vector2(cx, cy + r * 0.98),
+					Vector2(cx - r * 0.82, cy + r * 0.05),
+				])
+				c.draw_colored_polygon(spts, glyph_col)
+			"counter":
+				# Angular Return-Fire Lightning Bolt (⚡)
+				var bpts := PackedVector2Array([
+					Vector2(cx + r * 0.25, cy - r * 1.05), Vector2(cx - r * 0.65, cy + r * 0.08),
+					Vector2(cx - r * 0.02, cy + r * 0.08), Vector2(cx - r * 0.30, cy + r * 1.05),
+					Vector2(cx + r * 0.65, cy - r * 0.12), Vector2(cx + r * 0.05, cy - r * 0.12),
+				])
+				c.draw_colored_polygon(bpts, glyph_col)
+			"fortify":
+				# Dual Symbol: Compact Shield on left + Compact Bolt on right!
+				var sx := rect.size.x * 0.27
+				var bx := rect.size.x * 0.74
+				var sr := r * 0.72
+				var spts2 := PackedVector2Array([
+					Vector2(sx - sr * 0.8, cy - sr * 0.85), Vector2(sx + sr * 0.8, cy - sr * 0.85),
+					Vector2(sx + sr * 0.8, cy + sr * 0.05), Vector2(sx, cy + sr * 0.95),
+					Vector2(sx - sr * 0.8, cy + sr * 0.05),
+				])
+				c.draw_colored_polygon(spts2, ThemePalette.BG_CARBON)
+				var bpts2 := PackedVector2Array([
+					Vector2(bx + sr * 0.25, cy - sr * 1.0), Vector2(bx - sr * 0.60, cy + sr * 0.1),
+					Vector2(bx - sr * 0.02, cy + sr * 0.1), Vector2(bx - sr * 0.25, cy + sr * 1.0),
+					Vector2(bx + sr * 0.60, cy - sr * 0.12), Vector2(bx + sr * 0.04, cy - sr * 0.12),
+				])
+				c.draw_colored_polygon(bpts2, ThemePalette.BG_CARBON)
+			"unrolled":
+				if is_attack_die:
+					c.draw_line(Vector2(cx - r * 0.65, cy - r * 0.65), Vector2(cx + r * 0.65, cy + r * 0.65), glyph_col, 1.5)
+					c.draw_line(Vector2(cx + r * 0.65, cy - r * 0.65), Vector2(cx - r * 0.65, cy + r * 0.65), glyph_col, 1.5)
+				else:
+					var spu := PackedVector2Array([
+						Vector2(cx - r * 0.70, cy - r * 0.72), Vector2(cx + r * 0.70, cy - r * 0.72),
+						Vector2(cx + r * 0.70, cy + r * 0.04), Vector2(cx, cy + r * 0.82),
+						Vector2(cx - r * 0.70, cy + r * 0.04), Vector2(cx - r * 0.70, cy - r * 0.72),
+					])
+					c.draw_polyline(spu, glyph_col, 1.4)
+			_:
+				c.draw_line(Vector2(cx - r * 0.65, cy), Vector2(cx + r * 0.65, cy), glyph_col, 1.8)
+
+		# Micro-label cleanly along bottom of die tile so EVERY player reads symbols instantly!
+		var fm: Font = ThemePalette.font_mono_bold if ThemePalette.font_mono_bold != null else ThemeDB.fallback_font
+		var fsz := 7 if rect.size.x >= 30.0 else 6
+		c.draw_string(fm, Vector2(0.0, rect.size.y - 3.5), lbl_txt, HORIZONTAL_ALIGNMENT_CENTER, int(rect.size.x), fsz, lbl_col)
+	)
+	return c
+
+
+func _make_clash_math_cell(title_txt: String, dmg_txt: String, eq_txt: String, hot: bool) -> PanelContainer:
+	var p := PanelContainer.new()
+	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.095, 0.032, 0.032, 0.96) if hot else ThemePalette.BG_VOID
+	sb.border_color = ThemePalette.SIGNAL_RED if hot else ThemePalette.LINE_FAINT
+	sb.set_border_width_all(1)
+	sb.border_width_left = 3
+	sb.content_margin_left = 7
+	sb.content_margin_right = 7
+	sb.content_margin_top = 3
+	sb.content_margin_bottom = 3
+	p.add_theme_stylebox_override("panel", sb)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 1)
+	p.add_child(vb)
+
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 6)
+	top.alignment = BoxContainer.ALIGNMENT_CENTER
+	vb.add_child(top)
+
+	var tl := Label.new()
+	tl.text = title_txt
+	tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ThemePalette.style_mono_label(tl, 7, ThemePalette.TEXT_MUTED, true)
+	top.add_child(tl)
+
+	var dl := Label.new()
+	dl.text = dmg_txt
+	ThemePalette.style_title_label(dl, 16, ThemePalette.SIGNAL_RED if hot else ThemePalette.TEXT_MUTED)
+	dl.remove_theme_color_override("font_shadow_color")
+	top.add_child(dl)
+
+	var el := Label.new()
+	el.text = eq_txt
+	el.clip_text = true
+	el.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	ThemePalette.style_mono_label(el, 7, ThemePalette.INDUSTRIAL_WHITE if hot else ThemePalette.TEXT_FAINT)
+	vb.add_child(el)
+	return p
 
 
 func _render_combat_stack(
 	stack: Array,
 	resolved_stack: Array,
-	stage: String,
-	is_active: bool,
-	prio_side: String,
+	_stage: String,
+	_is_active: bool,
 	has_counter_opp: bool,
-	held_waiting_counters: int,
 	viewer: int,
 	att_idx: int
 ) -> void:
 	for ch in _combat_stack_box.get_children():
 		ch.queue_free()
-	_combat_stack_count_lbl.text = "%02d" % stack.size()
 
+	var total_shown := stack.size() + resolved_stack.size()
+	_combat_stack_panel.visible = (total_shown > 0)
+	if total_shown == 0:
+		return
+
+	_combat_stack_count_lbl.text = "%02d" % (stack.size() if not stack.is_empty() else resolved_stack.size())
+	_combat_stack_hdr_lbl.text = "CARDS ON STACK" if not stack.is_empty() else "CARDS PLAYED THIS BATTLE"
+	var st_hint := _combat_stack_panel.find_child("CombatStackHint", true, false) as Label
+	if st_hint != null:
+		st_hint.text = "TOP RESOLVES FIRST ▲  ·  CLICK TO INSPECT" if not stack.is_empty() else "CLICK ANY CARD TO INSPECT"
+	var st_sc := _combat_stack_panel.find_child("CombatStackScroll", true, false) as ScrollContainer
+	if st_sc != null:
+		var est_h := float(stack.size()) * 54.0 + float(resolved_stack.size()) * 26.0
+		st_sc.custom_minimum_size = Vector2(0, clampf(est_h, 26.0, 74.0))
 	var viewer_side := "attacker" if viewer == att_idx else "defender"
 
-	if stack.is_empty():
-		var empty_p := PanelContainer.new()
-		empty_p.add_theme_stylebox_override("panel", ThemePalette.make_panel_style(Color(0.03, 0.042, 0.055, 0.92), ThemePalette.LINE_CRISP, 1, 0, 9))
-		_combat_stack_box.add_child(empty_p)
-		var evb := VBoxContainer.new()
-		evb.add_theme_constant_override("separation", 3)
-		empty_p.add_child(evb)
+	# Render ACTIVE LIFO STACK TOP-TO-BOTTOM (index stack.size()-1 resolves FIRST!)
+	for i in range(stack.size() - 1, -1, -1):
+		var item: Dictionary = stack[i]
+		var is_top := (i == stack.size() - 1)
+		var item_side := str(item.get("side", ""))
+		var is_att := (item_side == "attacker")
+		var is_mine := (item_side == viewer_side)
+		var is_ctr := bool(item.get("countered", false))
+		var card_d: Dictionary = item.get("card", {})
+		var is_counter_card := str(card_d.get("timing", "")) == "counter"
+		var target_title := str(item.get("target_title", ""))
+		var is_counterable_top := is_top and not is_ctr and not is_mine and str(item.get("kind", "")) == "card" and not bool(card_d.get("uncounterable", false))
 
-		var eh := Label.new()
-		var eb := Label.new()
-		eb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		if not is_active:
-			eh.text = "STACK FINALIZED"
-			eb.text = "All combat effects resolved. Casualties & hex control have been applied."
-		elif held_waiting_counters > 0:
-			eh.text = "STACK EMPTY  ·  COUNTER ARMED IN HAND"
-			eb.text = "Counter cards react to opponent cards on the Stack. Pass priority below—if the opponent plays ANY card, priority jumps right back to you to Counter it!"
-		elif stage == "pre_combat":
-			eh.text = "PRE-COMBAT STACK EMPTY"
-			eb.text = "Click any highlighted Reinforcement, Supply Drop, or Event in your Hand below (0 AP), or Pass to roll Engagement Dice."
+		var accent := ThemePalette.SIGNAL_RED if (is_ctr or is_counter_card or not is_mine) else ThemePalette.SIGNAL_VOLT
+
+		var card_p := PanelContainer.new()
+		var csb := StyleBoxFlat.new()
+		if is_ctr:
+			csb.bg_color = Color(0.07, 0.028, 0.028, 0.95)
+		elif is_counterable_top and has_counter_opp:
+			csb.bg_color = Color(0.13, 0.036, 0.036, 0.98)
 		else:
-			eh.text = "DAMAGE STACK EMPTY"
-			eb.text = "Spend Hero Fate to reroll 3 blanks or click a highlighted Combat Tactic/Ward (0 AP), or Pass to apply casualties."
-		ThemePalette.style_mono_label(eh, 9, Color("#FF7A9E") if (is_active and held_waiting_counters > 0) else ThemePalette.BONE_WHITE, true)
-		ThemePalette.style_grotesk_label(eb, 10, ThemePalette.TEXT_MUTED)
-		evb.add_child(eh)
-		evb.add_child(eb)
-	else:
-		# Render ACTIVE LIFO STACK TOP-TO-BOTTOM (index stack.size()-1 resolves FIRST!)
-		for i in range(stack.size() - 1, -1, -1):
-			var item: Dictionary = stack[i]
-			var is_top := (i == stack.size() - 1)
-			var item_side := str(item.get("side", ""))
-			var is_att := (item_side == "attacker")
-			var is_mine := (item_side == viewer_side)
-			var is_ctr := bool(item.get("countered", false))
-			var card_d: Dictionary = item.get("card", {})
-			var is_counter_card := str(card_d.get("timing", "")) == "counter"
-			var target_title := str(item.get("target_title", ""))
-			var is_counterable_top := is_top and not is_ctr and not is_mine and str(item.get("kind", "")) == "card" and not bool(card_d.get("uncounterable", false))
+			csb.bg_color = ThemePalette.GRAPHITE_SURFACE
+		csb.border_color = ThemePalette.SIGNAL_RED if (is_counterable_top and has_counter_opp) else (accent if is_top else ThemePalette.LINE_CRISP)
+		csb.set_border_width_all(2 if (is_top and not is_ctr) else 1)
+		csb.border_width_left = 4
+		csb.content_margin_left = 6
+		csb.content_margin_right = 6
+		csb.content_margin_top = 4
+		csb.content_margin_bottom = 4
+		card_p.add_theme_stylebox_override("panel", csb)
+		if not card_d.is_empty():
+			card_p.mouse_filter = Control.MOUSE_FILTER_STOP
+			card_p.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			card_p.tooltip_text = "Click to inspect full 3D card"
+			var cd_ref := card_d.duplicate(true)
+			card_p.gui_input.connect(func(ev):
+				if ev is InputEventMouseButton and ev.pressed and (ev.button_index == MOUSE_BUTTON_LEFT or ev.button_index == MOUSE_BUTTON_RIGHT):
+					_inspect_modal.show_card(cd_ref, bool(cd_ref.get("is_foil", false)), false)
+			)
+		_combat_stack_box.add_child(card_p)
 
-			var accent := ThemePalette.SIGNAL_RED if is_ctr else (Color("#FF3B6B") if (is_counter_card or (is_counterable_top and has_counter_opp)) else (ThemePalette.SIGNAL_AMBER if is_att else ThemePalette.SIGNAL_CYAN))
+		var row_hb := HBoxContainer.new()
+		row_hb.add_theme_constant_override("separation", 7)
+		row_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+		card_p.add_child(row_hb)
 
-			var card_p := PanelContainer.new()
-			var csb := StyleBoxFlat.new()
+		var thumb_frame := PanelContainer.new()
+		thumb_frame.custom_minimum_size = Vector2(36, 36)
+		thumb_frame.add_theme_stylebox_override("panel", ThemePalette.make_panel_style(ThemePalette.BG_VOID, accent, 1, 0, 1))
+		row_hb.add_child(thumb_frame)
+
+		var art_tex: Texture2D = CardDB.get_card_art(str(card_d.get("id", ""))) if not card_d.is_empty() else null
+		if art_tex != null:
+			var tr := TextureRect.new()
+			tr.texture = art_tex
+			tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+			tr.custom_minimum_size = Vector2(32, 32)
 			if is_ctr:
-				csb.bg_color = Color(0.06, 0.022, 0.028, 0.95)
-			elif is_counterable_top and has_counter_opp:
-				csb.bg_color = Color(0.11, 0.025, 0.052, 0.98)
-			elif is_top:
-				csb.bg_color = Color(0.048, 0.066, 0.084, 0.99)
-			else:
-				csb.bg_color = Color(0.036, 0.048, 0.062, 0.96)
-			csb.border_color = Color("#FF3B6B") if (is_counterable_top and has_counter_opp) else (ThemePalette.SIGNAL_VOLT if (is_top and not is_ctr) else accent * Color(1, 1, 1, 0.65))
-			csb.set_border_width_all(2 if (is_top and not is_ctr) else 1)
-			csb.border_width_left = 4
-			csb.content_margin_left = 7
-			csb.content_margin_right = 7
-			csb.content_margin_top = 5
-			csb.content_margin_bottom = 5
-			card_p.add_theme_stylebox_override("panel", csb)
-			if not card_d.is_empty():
-				card_p.mouse_filter = Control.MOUSE_FILTER_STOP
-				card_p.tooltip_text = "Right-click to inspect full card"
-				var cd_ref := card_d
-				card_p.gui_input.connect(func(ev):
-					if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_RIGHT:
-						_inspect_modal.show_card(cd_ref, bool(cd_ref.get("is_foil", false)), false)
-				)
-			_combat_stack_box.add_child(card_p)
+				tr.modulate = Color(0.55, 0.35, 0.35, 0.8)
+			thumb_frame.add_child(tr)
+		else:
+			var fl := Label.new()
+			fl.text = "★"
+			fl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			fl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			ThemePalette.style_title_label(fl, 20, ThemePalette.SIGNAL_AMBER)
+			thumb_frame.add_child(fl)
 
-			var row_hb := HBoxContainer.new()
-			row_hb.add_theme_constant_override("separation", 8)
-			row_hb.alignment = BoxContainer.ALIGNMENT_CENTER
-			card_p.add_child(row_hb)
+		var cvb := VBoxContainer.new()
+		cvb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cvb.add_theme_constant_override("separation", 1)
+		row_hb.add_child(cvb)
 
-			# Mini painted card art thumbnail (or Gold Star for Hero Fate)
-			var thumb_frame := PanelContainer.new()
-			thumb_frame.custom_minimum_size = Vector2(40, 40)
-			var tfsb := StyleBoxFlat.new()
-			tfsb.bg_color = ThemePalette.BG_VOID
-			tfsb.border_color = accent
-			tfsb.set_border_width_all(1)
-			tfsb.set_content_margin_all(1)
-			thumb_frame.add_theme_stylebox_override("panel", tfsb)
-			row_hb.add_child(thumb_frame)
+		var thb := HBoxContainer.new()
+		thb.add_theme_constant_override("separation", 5)
+		cvb.add_child(thb)
 
-			var art_tex: Texture2D = CardDB.get_card_art(str(card_d.get("id", ""))) if not card_d.is_empty() else null
-			if art_tex != null:
-				var tr := TextureRect.new()
-				tr.texture = art_tex
-				tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-				tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-				tr.custom_minimum_size = Vector2(36, 36)
-				if is_ctr:
-					tr.modulate = Color(0.55, 0.35, 0.38, 0.8)
-				thumb_frame.add_child(tr)
-			else:
-				var fl := Label.new()
-				fl.text = "★"
-				fl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-				fl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-				ThemePalette.style_title_label(fl, 22, ThemePalette.SIGNAL_AMBER)
-				thumb_frame.add_child(fl)
+		var side_l := Label.new()
+		side_l.text = "#%02d · %s (%s)" % [i + 1, "ATT" if is_att else "DEF", "YOU" if is_mine else "OPPONENT"]
+		side_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ThemePalette.style_mono_label(side_l, 7, accent, true)
+		thb.add_child(side_l)
 
-			var cvb := VBoxContainer.new()
-			cvb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			cvb.add_theme_constant_override("separation", 2)
-			row_hb.add_child(cvb)
+		var tag_p := PanelContainer.new()
+		var tpsb := StyleBoxFlat.new()
+		var tag_txt := "QUEUED"
+		var tag_ink := ThemePalette.TEXT_FAINT
+		if is_ctr:
+			tpsb.bg_color = ThemePalette.SIGNAL_RED
+			tag_txt = "✕ COUNTERED"
+			tag_ink = Color.WHITE
+		elif is_counterable_top and has_counter_opp:
+			tpsb.bg_color = ThemePalette.SIGNAL_RED
+			tag_txt = "⚡ CAN COUNTER ▲"
+			tag_ink = Color.WHITE
+		elif is_top:
+			tpsb.bg_color = ThemePalette.INDUSTRIAL_WHITE
+			tag_txt = "NEXT ▲"
+			tag_ink = ThemePalette.BG_CARBON
+		else:
+			tpsb.bg_color = ThemePalette.BG_VOID
+			tpsb.border_color = ThemePalette.LINE_FAINT
+			tpsb.set_border_width_all(1)
+		tpsb.content_margin_left = 5
+		tpsb.content_margin_right = 5
+		tpsb.content_margin_top = 1
+		tpsb.content_margin_bottom = 1
+		tag_p.add_theme_stylebox_override("panel", tpsb)
+		var tag_l := Label.new()
+		tag_l.text = tag_txt
+		ThemePalette.style_mono_label(tag_l, 7, tag_ink, true)
+		tag_p.add_child(tag_l)
+		thb.add_child(tag_p)
 
-			var thb := HBoxContainer.new()
-			thb.add_theme_constant_override("separation", 6)
-			cvb.add_child(thb)
+		var name_l := Label.new()
+		var suffix := (" → %s" % target_title) if (is_counter_card and target_title != "") else ""
+		name_l.text = str(item.get("title", "EVENT")) + suffix
+		name_l.clip_text = true
+		name_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		ThemePalette.style_header_label(name_l, 13, ThemePalette.TEXT_FAINT if is_ctr else ThemePalette.INDUSTRIAL_WHITE)
+		cvb.add_child(name_l)
 
-			var who_tag := "YOU" if is_mine else "ENEMY"
-			var side_l := Label.new()
-			side_l.text = "#%02d · %s (%s)" % [i + 1, "ATT" if is_att else "DEF", who_tag]
-			side_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			ThemePalette.style_mono_label(side_l, 8, accent, true)
-			thb.add_child(side_l)
+		var sum_l := Label.new()
+		sum_l.text = str(item.get("summary", ""))
+		sum_l.clip_text = true
+		sum_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		ThemePalette.style_mono_label(sum_l, 7, ThemePalette.TEXT_MUTED)
+		cvb.add_child(sum_l)
 
-			var tag_p := PanelContainer.new()
-			var tpsb := StyleBoxFlat.new()
-			var tag_txt := "QUEUED"
-			var tag_ink := ThemePalette.TEXT_FAINT
-			if is_ctr:
-				tpsb.bg_color = ThemePalette.SIGNAL_RED
-				tag_txt = "✕ COUNTERED"
-				tag_ink = Color.WHITE
-			elif is_counterable_top and has_counter_opp:
-				tpsb.bg_color = Color("#FF3B6B")
-				tag_txt = "⚡ CAN COUNTER · NEXT ▲"
-				tag_ink = Color.WHITE
-			elif is_top:
-				tpsb.bg_color = ThemePalette.SIGNAL_VOLT
-				tag_txt = "NEXT TO RESOLVE ▲"
-				tag_ink = ThemePalette.BG_CARBON
-			else:
-				tpsb.bg_color = Color(0.03, 0.04, 0.05, 0.9)
-				tpsb.border_color = ThemePalette.LINE_FAINT
-				tpsb.set_border_width_all(1)
-			tpsb.content_margin_left = 5
-			tpsb.content_margin_right = 5
-			tpsb.content_margin_top = 1
-			tpsb.content_margin_bottom = 1
-			tag_p.add_theme_stylebox_override("panel", tpsb)
-			var tag_l := Label.new()
-			tag_l.text = tag_txt
-			ThemePalette.style_mono_label(tag_l, 7, tag_ink, true)
-			tag_p.add_child(tag_l)
-			thb.add_child(tag_p)
+	# RESOLVED / COUNTERED CARDS PLAYED THIS BATTLE (Clickable to inspect!)
+	for ri in range(resolved_stack.size() - 1, -1, -1):
+		var rec: Dictionary = resolved_stack[ri]
+		var rstat := str(rec.get("status", "resolved"))
+		var rec_mine := (str(rec.get("side", "")) == viewer_side)
+		var rcol := ThemePalette.SIGNAL_RED if (rstat in ["countered", "counter_hit", "hijacked"] or not rec_mine) else ThemePalette.SIGNAL_VOLT
+		var icon := "✕" if rstat == "countered" else ("⚡" if rstat in ["counter_hit", "hijacked"] else "✓")
 
-			var name_hb := HBoxContainer.new()
-			name_hb.add_theme_constant_override("separation", 6)
-			cvb.add_child(name_hb)
+		var rp := PanelContainer.new()
+		var rsb := StyleBoxFlat.new()
+		rsb.bg_color = ThemePalette.BG_VOID
+		rsb.border_color = rcol * Color(1, 1, 1, 0.45)
+		rsb.set_border_width_all(1)
+		rsb.border_width_left = 3
+		rsb.content_margin_left = 6
+		rsb.content_margin_right = 6
+		rsb.content_margin_top = 3
+		rsb.content_margin_bottom = 3
+		rp.add_theme_stylebox_override("panel", rsb)
 
-			var name_l := Label.new()
-			name_l.text = str(item.get("title", "EVENT"))
-			ThemePalette.style_header_label(name_l, 14, ThemePalette.TEXT_FAINT if is_ctr else ThemePalette.BONE_WHITE)
-			name_hb.add_child(name_l)
+		var rcard: Dictionary = rec.get("card", {})
+		var rcid := str(rec.get("card_id", ""))
+		if not rcard.is_empty() or rcid != "":
+			rp.mouse_filter = Control.MOUSE_FILTER_STOP
+			rp.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			rp.tooltip_text = "Click to inspect full 3D card"
+			var rref := rcard.duplicate(true) if not rcard.is_empty() else CardDB.get_card(rcid)
+			rp.gui_input.connect(func(ev):
+				if ev is InputEventMouseButton and ev.pressed and (ev.button_index == MOUSE_BUTTON_LEFT or ev.button_index == MOUSE_BUTTON_RIGHT):
+					if not rref.is_empty():
+						_inspect_modal.show_card(rref, false, false)
+			)
+		_combat_stack_box.add_child(rp)
 
-			if is_counter_card and target_title != "":
-				var tgt_l := Label.new()
-				var verb := "HIJACKS" if str(card_d.get("effect", {}).get("type", "")) == "hijack_top" else "COUNTERS"
-				tgt_l.text = "%s → %s" % [verb, target_title]
-				tgt_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-				tgt_l.clip_text = true
-				tgt_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-				ThemePalette.style_mono_label(tgt_l, 8, Color("#FF7A9E"), true)
-				name_hb.add_child(tgt_l)
+		var rhb := HBoxContainer.new()
+		rhb.add_theme_constant_override("separation", 5)
+		rhb.alignment = BoxContainer.ALIGNMENT_CENTER
+		rp.add_child(rhb)
 
-			var sum_l := Label.new()
-			sum_l.text = str(item.get("summary", ""))
-			sum_l.clip_text = true
-			sum_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-			ThemePalette.style_mono_label(sum_l, 8, ThemePalette.TEXT_MUTED)
-			cvb.add_child(sum_l)
+		var il := Label.new()
+		il.text = "%s %s" % [icon, "YOU" if rec_mine else "FOE"]
+		ThemePalette.style_mono_label(il, 7, rcol, true)
+		rhb.add_child(il)
 
-	# RECENTLY RESOLVED / COUNTERED OUTCOMES THIS BATTLE (so Counters never vanish unseen!)
-	if not resolved_stack.is_empty():
-		var div_hb := HBoxContainer.new()
-		div_hb.add_theme_constant_override("separation", 6)
-		div_hb.alignment = BoxContainer.ALIGNMENT_CENTER
-		_combat_stack_box.add_child(div_hb)
+		var rname := Label.new()
+		rname.text = str(rec.get("title", "CARD"))
+		ThemePalette.style_mono_label(rname, 8, ThemePalette.TEXT_FAINT if rstat == "countered" else ThemePalette.INDUSTRIAL_WHITE, true)
+		rhb.add_child(rname)
 
-		var dl := Label.new()
-		dl.text = "RESOLVED THIS BATTLE (%02d)" % resolved_stack.size()
-		ThemePalette.style_mono_label(dl, 8, ThemePalette.TEXT_FAINT, true)
-		div_hb.add_child(dl)
+		var rsum := Label.new()
+		rsum.text = "· " + str(rec.get("summary", ""))
+		rsum.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		rsum.clip_text = true
+		rsum.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		ThemePalette.style_mono_label(rsum, 7, ThemePalette.TEXT_MUTED)
+		rhb.add_child(rsum)
 
-		var dline := ColorRect.new()
-		dline.custom_minimum_size = Vector2(0, 1)
-		dline.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		dline.color = ThemePalette.LINE_FAINT
-		div_hb.add_child(dline)
 
-		for ri in range(resolved_stack.size() - 1, -1, -1):
-			var rec: Dictionary = resolved_stack[ri]
-			var rstat := str(rec.get("status", "resolved"))
-			var rcol := ThemePalette.SIGNAL_RED if rstat == "countered" else (Color("#FF5C87") if rstat == "counter_hit" else (ThemePalette.SIGNAL_CYAN if rstat == "hijacked" else ThemePalette.SIGNAL_VOLT))
-			var icon := "✕" if rstat == "countered" else ("⚡" if rstat in ["counter_hit", "hijacked"] else "✓")
+func _render_combat_battle_log(phase_log: Array) -> void:
+	for ch in _combat_log_box.get_children():
+		ch.queue_free()
+	_combat_log_count_lbl.text = "%02d EVT" % phase_log.size()
 
-			var rp := PanelContainer.new()
-			var rsb := StyleBoxFlat.new()
-			rsb.bg_color = Color(0.032, 0.02, 0.025, 0.9) if rstat == "countered" else Color(0.025, 0.036, 0.044, 0.9)
-			rsb.border_color = rcol * Color(1, 1, 1, 0.45)
-			rsb.set_border_width_all(1)
-			rsb.border_width_left = 3
-			rsb.content_margin_left = 6
-			rsb.content_margin_right = 6
-			rsb.content_margin_top = 3
-			rsb.content_margin_bottom = 3
-			rp.add_theme_stylebox_override("panel", rsb)
-			_combat_stack_box.add_child(rp)
+	for i in range(phase_log.size() - 1, -1, -1):
+		var raw := str(phase_log[i])
+		var is_latest := (i == phase_log.size() - 1)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 6)
+		_combat_log_box.add_child(row)
 
-			var rhb := HBoxContainer.new()
-			rhb.add_theme_constant_override("separation", 6)
-			rhb.alignment = BoxContainer.ALIGNMENT_CENTER
-			rp.add_child(rhb)
+		var idx_l := Label.new()
+		idx_l.text = "%02d" % (i + 1)
+		idx_l.custom_minimum_size = Vector2(18, 0)
+		ThemePalette.style_mono_label(idx_l, 8, ThemePalette.SIGNAL_ORANGE if is_latest else ThemePalette.TEXT_FAINT, true)
+		row.add_child(idx_l)
 
-			var il := Label.new()
-			il.text = icon
-			ThemePalette.style_mono_label(il, 9, rcol, true)
-			rhb.add_child(il)
-
-			var rname := Label.new()
-			rname.text = str(rec.get("title", "CARD"))
-			ThemePalette.style_mono_label(rname, 8, ThemePalette.TEXT_FAINT if rstat == "countered" else ThemePalette.BONE_WHITE, true)
-			rhb.add_child(rname)
-
-			var rsum := Label.new()
-			rsum.text = "·  " + str(rec.get("summary", ""))
-			rsum.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			rsum.clip_text = true
-			rsum.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-			ThemePalette.style_mono_label(rsum, 8, rcol if rstat in ["countered", "counter_hit", "hijacked"] else ThemePalette.TEXT_MUTED)
-			rhb.add_child(rsum)
+		var col := ThemePalette.INDUSTRIAL_WHITE if is_latest else ThemePalette.TEXT_MUTED
+		if raw.begins_with("DICE ROLLED:") or raw.begins_with("VICTORY:") or raw.begins_with("DEFENSE HOLDS:") or raw.begins_with("CRITICAL:"):
+			col = ThemePalette.SIGNAL_ORANGE if is_latest else ThemePalette.INDUSTRIAL_WHITE
+		var txt_l := Label.new()
+		txt_l.text = raw
+		txt_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		txt_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		ThemePalette.style_mono_label(txt_l, 8, col, is_latest)
+		row.add_child(txt_l)
 
 
 func _show_gameover_modal() -> void:
@@ -4034,21 +5432,23 @@ func _show_gameover_modal() -> void:
 	_gameover_title.text = "SECTOR SECURED" if won else "EXTRACTION FAILED"
 	_gameover_title.add_theme_color_override("font_color", ThemePalette.SIGNAL_VOLT if won else ThemePalette.SIGNAL_RED)
 
+	_gameover_stat_rnd.text = "%02d" % int(view["round"])
+	_gameover_stat_vp.text = "%02d – %02d" % [int(view["players"][viewer]["vp"]), int(view["players"][1 - viewer]["vp"])]
+	_gameover_stat_scrip.text = "+%03d" % int(reward.get("total_scrip", 0))
+
 	var lines: Array[String] = [
-		"[b]%s[/b]" % str(view.get("win_reason", "")),
-		"Completed on Round %d  ·  Final VP: %d vs %d" % [
-			int(view["round"]), int(view["players"][viewer]["vp"]), int(view["players"][1 - viewer]["vp"])
-		]
+		"[b]%s[/b]" % str(view.get("win_reason", "")).to_upper(),
 	]
 	if not reward.is_empty():
-		lines.append("\n[color=#E8A63A]REQUISITION PAYOUT: +%d SCRIP[/color]" % int(reward["total_scrip"]))
-		lines.append("  • Base Deployment: +%d Scrip" % int(reward["base_scrip"]))
+		lines.append("")
+		lines.append("[code][color=#C8FF2E][ PAYOUT BREAKDOWN ][/color][/code]")
+		lines.append("  • Base Deployment: [color=#F3EFE8]+%d Scrip[/color]" % int(reward["base_scrip"]))
 		if int(reward["win_bonus"]) > 0:
-			lines.append("  • Victory Bonus: +%d Scrip" % int(reward["win_bonus"]))
+			lines.append("  • Victory Bonus: [color=#C8FF2E]+%d Scrip[/color]" % int(reward["win_bonus"]))
 		if int(reward["vp_bonus"]) > 0:
-			lines.append("  • Extraction VP Bonus: +%d Scrip" % int(reward["vp_bonus"]))
+			lines.append("  • Extraction VP Bonus: [color=#F3EFE8]+%d Scrip[/color]" % int(reward["vp_bonus"]))
 		if int(reward["contract_bonus"]) > 0:
-			lines.append("  • Completed Contracts (%s): +%d Scrip" % [", ".join(reward["completed_contracts"]), int(reward["contract_bonus"])])
+			lines.append("  • Completed Contracts (%s): [color=#C8FF2E]+%d Scrip[/color]" % [", ".join(reward["completed_contracts"]), int(reward["contract_bonus"])])
 
 	_gameover_body.text = "\n".join(lines)
 	_gameover_modal.visible = true
@@ -4243,12 +5643,20 @@ func _make_hero_dossier_card(hero: Dictionary, accent: Color) -> PanelContainer:
 	var p := PanelContainer.new()
 	var fcol: Color = ThemePalette.faction_color(str(hero.get("faction", "neutral")))
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.040, 0.054, 0.068, 0.98)
+	sb.bg_color = ThemePalette.GRAPHITE_CELL
 	sb.border_color = fcol * Color(1, 1, 1, 0.55)
 	sb.set_border_width_all(1)
 	sb.border_width_left = 3
 	sb.set_content_margin_all(7)
 	p.add_theme_stylebox_override("panel", sb)
+	p.mouse_filter = Control.MOUSE_FILTER_STOP
+	p.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	p.tooltip_text = "Click to inspect Hero 3D card"
+	var hero_ref := hero.duplicate(true)
+	p.gui_input.connect(func(ev):
+		if ev is InputEventMouseButton and ev.pressed and (ev.button_index == MOUSE_BUTTON_LEFT or ev.button_index == MOUSE_BUTTON_RIGHT):
+			_inspect_combat_entity(hero_ref)
+	)
 
 	var hb := HBoxContainer.new()
 	hb.add_theme_constant_override("separation", 8)
@@ -4328,12 +5736,20 @@ func _make_unit_strip_card(u: Dictionary, accent: Color) -> PanelContainer:
 	var p := PanelContainer.new()
 	var fcol: Color = ThemePalette.faction_color(str(u.get("faction", "neutral")))
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.034, 0.046, 0.058, 0.96)
+	sb.bg_color = ThemePalette.GRAPHITE_CELL
 	sb.border_color = ThemePalette.LINE_CRISP
 	sb.set_border_width_all(1)
-	sb.border_width_left = 2
+	sb.border_width_left = 3
 	sb.set_content_margin_all(5)
 	p.add_theme_stylebox_override("panel", sb)
+	p.mouse_filter = Control.MOUSE_FILTER_STOP
+	p.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	p.tooltip_text = "Click to inspect full 3D card"
+	var u_ref := u.duplicate(true)
+	p.gui_input.connect(func(ev):
+		if ev is InputEventMouseButton and ev.pressed and (ev.button_index == MOUSE_BUTTON_LEFT or ev.button_index == MOUSE_BUTTON_RIGHT):
+			_inspect_combat_entity(u_ref)
+	)
 
 	var hb := HBoxContainer.new()
 	hb.add_theme_constant_override("separation", 7)
@@ -4445,27 +5861,27 @@ func _format_telemetry_line(raw: String) -> String:
 
 	var upper: String = body.to_upper()
 	var cat_tag: String = "SYS "
-	var cat_col: String = "#8B9CA6"
-	var body_col: String = "#D6E2E9"
+	var cat_col: String = "#8D9297"
+	var body_col: String = "#D6D9DC"
 	if upper.begins_with("MATCH START"):
 		cat_tag = "SYS "
-		cat_col = "#8B9CA6"
-		body_col = "#B7C8D2"
+		cat_col = "#8D9297"
+		body_col = "#B8BDC2"
 	elif "COMBAT" in upper or "CRITICAL" in upper or "ASSASSIN" in upper or "SABOTAGE" in upper or "DESTROY" in upper:
 		cat_tag = "CMBT"
 		cat_col = "#FF3B30"
-		body_col = "#FFD4D1"
+		body_col = "#FFD7D4"
 	elif "EXTRACTION" in upper or "VICTORY" in upper or "GROVE" in upper or " VP" in upper:
 		cat_tag = "CTRL"
-		cat_col = "#00E5FF"
-		body_col = "#D4FAFF"
+		cat_col = "#C8FF2E"
+		body_col = "#F3EFE8"
 	elif "INITIATIVE" in upper or "ROUND " in upper:
 		cat_tag = "INIT"
-		cat_col = "#C8FF2E"
-		body_col = "#ECF5D8"
+		cat_col = "#00E5FF"
+		body_col = "#F3EFE8"
 	elif "DEPLOY" in upper or "CONSTRUCT" in upper or "DRAW" in upper or "TACTIC" in upper:
 		cat_tag = "OPS "
 		cat_col = "#F2A93B"
-		body_col = "#F5EBD6"
+		body_col = "#D6DDE2"
 
-	return "[code][color=#5B7382]%s[/color][/code] [color=%s][b]%s[/b][/color] [color=%s]%s[/color]" % [rnd_tag, cat_col, cat_tag, body_col, body]
+	return "[code][color=#676D73][%s][/color][/code] [color=%s][b]%s[/b][/color] [color=%s]%s[/color]" % [rnd_tag, cat_col, cat_tag, body_col, body]

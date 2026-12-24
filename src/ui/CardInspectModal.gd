@@ -1,9 +1,10 @@
 class_name CardInspectModal
 extends Control
 
-## High-Contrast Graphic-Realism Tactical Collector Dossier Modal.
-## Pairs the live 3D parallax card stage (with image-only 3D depth parallax + Sunpillar foil on
-## holographic cards) with a clean Swiss editorial specification sheet, Forge Foil CTA, and Close action.
+## Brutalist Swiss-Industrial Collector Dossier Modal (Synthetic Logistics 2024 + XCR1).
+## Pairs the live 3D parallax card stage (framed with optical registration brackets)
+## with a contiguous Swiss specimen specification grid, normalized stat bars,
+## 2D Data-Matrix serial stamps, Forge Foil CTA, and balanced Close action.
 
 signal foil_crafted(card_id: String)
 
@@ -12,6 +13,7 @@ var _dossier_host: VBoxContainer
 var _watermark_ctrl: Control
 var _top_bar_strip: ColorRect
 var _foil_btn: Button
+var _footer_serial_lbl: Label
 var _card_data: Dictionary = {}
 var _is_foil: bool = false
 var _allow_craft: bool = true
@@ -28,10 +30,18 @@ func _ready() -> void:
 	_build_ui()
 
 
+func _unhandled_input(event: InputEvent) -> void:
+	if not visible:
+		return
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+		close()
+		get_viewport().set_input_as_handled()
+
+
 func _build_ui() -> void:
 	var dim := ColorRect.new()
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color(0.015, 0.025, 0.036, 0.90)
+	dim.color = Color(0.012, 0.018, 0.026, 0.92)
 	dim.gui_input.connect(func(ev):
 		if ev is InputEventMouseButton and ev.pressed:
 			close()
@@ -44,8 +54,10 @@ func _build_ui() -> void:
 	add_child(center)
 
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(884, 520)
-	panel.add_theme_stylebox_override("panel", ThemePalette.make_panel_style(ThemePalette.BG_CARBON, ThemePalette.LINE_BRIGHT, 1, 0, 0))
+	panel.custom_minimum_size = Vector2(912, 536)
+	var psb := ThemePalette.make_panel_style(ThemePalette.BG_CARBON, ThemePalette.LINE_BRIGHT, 1, 0, 0)
+	psb.border_width_bottom = 3
+	panel.add_theme_stylebox_override("panel", psb)
 	center.add_child(panel)
 
 	var frame_root := Control.new()
@@ -61,7 +73,7 @@ func _build_ui() -> void:
 	_top_bar_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	frame_root.add_child(_top_bar_strip)
 
-	# Giant Watermarked DINish Condensed Black Index Numeral + Swiss Column Divider
+	# Architectural Backdrop: Optical Framing Brackets for 3D Stage + Swiss Spine + Watermark Numeral
 	_watermark_ctrl = Control.new()
 	_watermark_ctrl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_watermark_ctrl.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -70,51 +82,79 @@ func _build_ui() -> void:
 
 	var pad := MarginContainer.new()
 	pad.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	pad.add_theme_constant_override("margin_left", 18)
+	pad.add_theme_constant_override("margin_left", 20)
 	pad.add_theme_constant_override("margin_right", 24)
 	pad.add_theme_constant_override("margin_top", 20)
-	pad.add_theme_constant_override("margin_bottom", 20)
+	pad.add_theme_constant_override("margin_bottom", 18)
 	frame_root.add_child(pad)
 
 	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 22)
+	hb.add_theme_constant_override("separation", 24)
 	pad.add_child(hb)
 
-	# LEFT: Full 3D Parallax Card Stage
-	_card_slot = CenterContainer.new()
-	_card_slot.custom_minimum_size = Vector2(344, 480)
-	hb.add_child(_card_slot)
+	# LEFT: Full 3D Parallax Card Stage + Micro Stage Legend
+	var left_vb := VBoxContainer.new()
+	left_vb.custom_minimum_size = Vector2(346, 0)
+	left_vb.add_theme_constant_override("separation", 4)
+	hb.add_child(left_vb)
 
-	# RIGHT: Editorial Dossier + Forge Foil / Close Actions
+	_card_slot = CenterContainer.new()
+	_card_slot.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_card_slot.custom_minimum_size = Vector2(344, 468)
+	left_vb.add_child(_card_slot)
+
+	var stage_foot := HBoxContainer.new()
+	stage_foot.alignment = BoxContainer.ALIGNMENT_CENTER
+	stage_foot.add_theme_constant_override("separation", 6)
+	left_vb.add_child(stage_foot)
+	var sf_dot := ColorRect.new()
+	sf_dot.custom_minimum_size = Vector2(5, 5)
+	sf_dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	sf_dot.color = ThemePalette.SIGNAL_ORANGE
+	stage_foot.add_child(sf_dot)
+	var sf_l := Label.new()
+	sf_l.text = "MOVE CURSOR TO TILT  //  3D PARALLAX STAGE"
+	ThemePalette.style_mono_label(sf_l, 8, ThemePalette.TEXT_MUTED, true)
+	stage_foot.add_child(sf_l)
+
+	# RIGHT: Brutalist Editorial Dossier + Forge Foil / Close Actions
 	var rvb := VBoxContainer.new()
 	rvb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	rvb.add_theme_constant_override("separation", 12)
+	rvb.add_theme_constant_override("separation", 10)
 	hb.add_child(rvb)
 
 	_dossier_host = VBoxContainer.new()
 	_dossier_host.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_dossier_host.add_theme_constant_override("separation", 12)
+	_dossier_host.add_theme_constant_override("separation", 11)
 	rvb.add_child(_dossier_host)
 
-	rvb.add_child(GraphicChrome.make_hatch_divider(ThemePalette.SIGNAL_VOLT, 5.0))
+	rvb.add_child(GraphicChrome.make_hatch_divider(ThemePalette.SIGNAL_ORANGE, 5.0))
 
 	var act_hb := HBoxContainer.new()
 	act_hb.add_theme_constant_override("separation", 8)
+	act_hb.alignment = BoxContainer.ALIGNMENT_CENTER
 	rvb.add_child(act_hb)
+
+	_footer_serial_lbl = Label.new()
+	_footer_serial_lbl.text = "VESPERA-IV ARCHIVE // VERIFIED"
+	_footer_serial_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_footer_serial_lbl.visible = false
+	ThemePalette.style_mono_label(_footer_serial_lbl, 9, ThemePalette.TEXT_MUTED, true)
+	act_hb.add_child(_footer_serial_lbl)
 
 	_foil_btn = Button.new()
 	_foil_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_foil_btn.custom_minimum_size = Vector2(0, 40)
+	_foil_btn.custom_minimum_size = Vector2(0, 42)
 	_foil_btn.text = "★ FORGE HOLO FOIL"
-	ThemePalette.apply_solid_cta_button(_foil_btn, ThemePalette.SIGNAL_VOLT)
-	_foil_btn.add_theme_font_size_override("font_size", 14)
+	ThemePalette.apply_solid_cta_button(_foil_btn, ThemePalette.SIGNAL_ORANGE)
+	_foil_btn.add_theme_font_size_override("font_size", 15)
 	_foil_btn.pressed.connect(_on_craft_foil)
 	act_hb.add_child(_foil_btn)
 
 	var close_b := Button.new()
-	close_b.text = "CLOSE"
-	close_b.custom_minimum_size = Vector2(96, 40)
-	ThemePalette.apply_button_theme(close_b, ThemePalette.BONE_WHITE)
+	close_b.text = "CLOSE [ESC]"
+	close_b.custom_minimum_size = Vector2(124, 42)
+	ThemePalette.apply_button_theme(close_b, ThemePalette.INDUSTRIAL_WHITE)
 	close_b.add_theme_font_size_override("font_size", 13)
 	close_b.pressed.connect(close)
 	act_hb.add_child(close_b)
@@ -126,11 +166,43 @@ func _draw_modal_backdrop() -> void:
 	var h := c.size.y
 	if w < 100.0:
 		return
-	c.draw_line(Vector2(374, 14), Vector2(374, h - 14), ThemePalette.LINE_FAINT, 1.0)
-	c.draw_line(Vector2(369, 36), Vector2(379, 36), _wm_accent * Color(1, 1, 1, 0.55), 1.0)
-	c.draw_line(Vector2(374, 31), Vector2(374, 41), _wm_accent * Color(1, 1, 1, 0.55), 1.0)
+	# Subtle blueprint grid strictly inside the left 3D chamber bay
+	var bay_w := 378.0
+	c.draw_rect(Rect2(0, 4, bay_w, h - 4), Color(0.018, 0.025, 0.032, 0.85), true)
+	var step := 28.0
+	var gx := step
+	while gx < bay_w:
+		c.draw_line(Vector2(gx, 4), Vector2(gx, h - 4), Color(1, 1, 1, 0.026), 1.0)
+		gx += step
+	var gy := step
+	while gy < h:
+		c.draw_line(Vector2(0, gy), Vector2(bay_w, gy), Color(1, 1, 1, 0.026), 1.0)
+		gy += step
+
+	# Optical Registration Corner Brackets framing the 3D Card Stage (SL24 / Urban Robotics motif!)
+	var bx0 := 28.0
+	var by0 := 26.0
+	var bx1 := 354.0
+	var by1 := h - 42.0
+	var leg := 16.0
+	var bcol := _wm_accent * Color(1, 1, 1, 0.58)
+	c.draw_line(Vector2(bx0, by0), Vector2(bx0 + leg, by0), bcol, 1.8)
+	c.draw_line(Vector2(bx0, by0), Vector2(bx0, by0 + leg), bcol, 1.8)
+	c.draw_line(Vector2(bx1, by0), Vector2(bx1 - leg, by0), bcol, 1.8)
+	c.draw_line(Vector2(bx1, by0), Vector2(bx1, by0 + leg), bcol, 1.8)
+	c.draw_line(Vector2(bx0, by1), Vector2(bx0 + leg, by1), bcol, 1.8)
+	c.draw_line(Vector2(bx0, by1), Vector2(bx0, by1 - leg), bcol, 1.8)
+	c.draw_line(Vector2(bx1, by1), Vector2(bx1 - leg, by1), bcol, 1.8)
+	c.draw_line(Vector2(bx1, by1), Vector2(bx1, by1 - leg), bcol, 1.8)
+
+	# Vertical Swiss Structural Divider + Crosshair Fiducial
+	c.draw_line(Vector2(bay_w, 10), Vector2(bay_w, h - 10), ThemePalette.LINE_CRISP, 1.0)
+	c.draw_line(Vector2(bay_w - 5, 34), Vector2(bay_w + 5, 34), ThemePalette.SIGNAL_ORANGE * Color(1, 1, 1, 0.78), 1.2)
+	c.draw_line(Vector2(bay_w, 29), Vector2(bay_w, 39), ThemePalette.SIGNAL_ORANGE * Color(1, 1, 1, 0.78), 1.2)
+
+	# Giant Ghosted DINish Condensed Black Watermark Index Numeral
 	var font_p: Font = ThemePalette.font_poster if ThemePalette.font_poster != null else ThemeDB.fallback_font
-	c.draw_string(font_p, Vector2(w - 250, 186), _wm_num, HORIZONTAL_ALIGNMENT_RIGHT, 236, 186, Color(_wm_accent.r, _wm_accent.g, _wm_accent.b, 0.065))
+	c.draw_string(font_p, Vector2(w - 252, 186), _wm_num, HORIZONTAL_ALIGNMENT_RIGHT, 236, 188, Color(_wm_accent.r, _wm_accent.g, _wm_accent.b, 0.068))
 
 
 func show_card(card: Dictionary, is_foil: bool, allow_craft: bool = true) -> void:
@@ -164,8 +236,8 @@ func _refresh_showcase() -> void:
 	var pts := int(_card_data.get("deck_points", 0))
 
 	_wm_num = "HQ" if ctype == "hq" else "%02d" % pts
-	_wm_accent = accent
-	_top_bar_strip.color = accent
+	_wm_accent = ThemePalette.SIGNAL_ORANGE
+	_top_bar_strip.color = ThemePalette.SIGNAL_ORANGE
 	_watermark_ctrl.queue_redraw()
 
 	_card_stage = ParallaxCardStage.new()
@@ -177,7 +249,7 @@ func _refresh_showcase() -> void:
 		true,
 		false,
 		Vector2(276, 414),
-		Vector2(34, 33)
+		Vector2(34, 24)
 	)
 	_card_slot.add_child(_card_stage)
 
@@ -186,7 +258,7 @@ func _refresh_showcase() -> void:
 	var max_c := 1 if bool(_card_data.get("unique", false)) else 3
 	var fcost := int(ProfileStore.FOIL_CRAFT_COST.get(rarity, 100))
 
-	# 1. TOP TELEMETRY RIBBON + VECTOR BARCODE
+	# 1. TOP TELEMETRY RIBBON + BARCODE + 2D DATA-MATRIX STAMP
 	var top_strip := HBoxContainer.new()
 	top_strip.add_theme_constant_override("separation", 8)
 	top_strip.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -194,7 +266,7 @@ func _refresh_showcase() -> void:
 
 	var fac_pill := PanelContainer.new()
 	var fp_sb := StyleBoxFlat.new()
-	fp_sb.bg_color = accent
+	fp_sb.bg_color = ThemePalette.SIGNAL_ORANGE
 	fp_sb.content_margin_left = 7
 	fp_sb.content_margin_right = 7
 	fp_sb.content_margin_top = 2
@@ -208,89 +280,142 @@ func _refresh_showcase() -> void:
 
 	var rar_txt := "%s · %s" % [rarity.to_upper(), str(_card_data.get("subtype", ctype)).to_upper()]
 	if _is_foil:
-		rar_txt += " · ★ HOLO FOIL"
+		rar_txt += " · ★ SUNPILLAR FOIL"
 	var rar_l := Label.new()
 	rar_l.text = rar_txt
 	rar_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ThemePalette.style_mono_label(rar_l, 10, ThemePalette.SIGNAL_VOLT if _is_foil else ThemePalette.rarity_color(rarity), true)
+	rar_l.clip_text = true
+	rar_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	ThemePalette.style_mono_label(rar_l, 9, ThemePalette.SIGNAL_VOLT if _is_foil else ThemePalette.rarity_color(rarity), true)
 	top_strip.add_child(rar_l)
 
-	top_strip.add_child(GraphicChrome.make_signal_barcode(cid, ThemePalette.BONE_WHITE * Color(1, 1, 1, 0.72), 68.0, 16.0))
+	top_strip.add_child(GraphicChrome.make_signal_barcode(cid, ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.72), 62.0, 22.0))
+	top_strip.add_child(GraphicChrome.make_data_matrix(cid, ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.88), 24.0))
 
-	# 2. MONUMENTAL UPPERCASE CARD TITLE
+	# 2. MONUMENTAL UPPERCASE CARD TITLE + CALIBRATED MICRO-RULER DIVIDER
 	var title_box := VBoxContainer.new()
-	title_box.add_theme_constant_override("separation", 5)
+	title_box.add_theme_constant_override("separation", 4)
 	_dossier_host.add_child(title_box)
 
 	var title_l := Label.new()
 	title_l.text = str(_card_data.get("name", "UNKNOWN")).to_upper()
 	title_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	ThemePalette.style_title_label(title_l, 42, ThemePalette.BONE_WHITE)
+	ThemePalette.style_title_label(title_l, 44, ThemePalette.INDUSTRIAL_WHITE)
+	title_l.remove_theme_color_override("font_shadow_color")
 	title_box.add_child(title_l)
 
-	var heavy_rule := ColorRect.new()
-	heavy_rule.custom_minimum_size = Vector2(0, 2)
-	heavy_rule.color = ThemePalette.BONE_WHITE
-	title_box.add_child(heavy_rule)
+	title_box.add_child(GraphicChrome.make_ruler_strip(ThemePalette.SIGNAL_ORANGE, 10.0, 0.18, true))
 
-	# 3. SPIN MODULAR 4-CELL SPECIFICATION GRID
+	# 3. CONTIGUOUS 4-CELL SWISS SPECIMEN SPECIFICATION GRID (Zero floaty gaps!)
+	var spec_frame := PanelContainer.new()
+	spec_frame.add_theme_stylebox_override("panel", ThemePalette.make_panel_style(Color(0.036, 0.048, 0.060, 0.96), ThemePalette.LINE_CRISP, 1, 0, 0))
+	_dossier_host.add_child(spec_frame)
+
 	var spec_grid := HBoxContainer.new()
-	spec_grid.add_theme_constant_override("separation", 6)
-	_dossier_host.add_child(spec_grid)
-	spec_grid.add_child(_make_spec_cell("WARDECK", "HQ" if ctype == "hq" else "%02d PTS" % pts, accent, 0.9))
-	spec_grid.add_child(_make_spec_cell("DEPLOY", CardDB.format_cost(_card_data.get("cost", {})), ThemePalette.BONE_WHITE, 1.55))
-	spec_grid.add_child(_make_spec_cell("ACTION", "%d AP" % int(_card_data.get("ap_cost", 0)), ThemePalette.SIGNAL_CYAN, 0.8))
-	spec_grid.add_child(_make_spec_cell("ARCHIVE", "%d/%d · ★%d" % [owned, max_c, foils], ThemePalette.AMBER_LIGHT, 1.0))
+	spec_grid.add_theme_constant_override("separation", 0)
+	spec_frame.add_child(spec_grid)
+	spec_grid.add_child(_make_spec_cell("01", "WARDECK", "HQ" if ctype == "hq" else "%02d PTS" % pts, ThemePalette.SIGNAL_ORANGE, 0.95))
+	spec_grid.add_child(_make_vrule())
+	spec_grid.add_child(_make_spec_cell("02", "DEPLOY COST", CardDB.format_cost(_card_data.get("cost", {})), ThemePalette.INDUSTRIAL_WHITE, 1.55))
+	spec_grid.add_child(_make_vrule())
+	spec_grid.add_child(_make_spec_cell("03", "ACTION", "%02d AP" % int(_card_data.get("ap_cost", 0)), ThemePalette.INDUSTRIAL_WHITE, 0.85))
+	spec_grid.add_child(_make_vrule())
+	spec_grid.add_child(_make_spec_cell("04", "ARCHIVE", "%d/%d · ★%d" % [owned, max_c, foils], ThemePalette.TEXT_MUTED, 1.0))
 
-	# 4. BRUTALIST COMBAT MATRIX OR STARK TACTIC/TECH DIRECTIVE BLOCK
+	# 4. CONTIGUOUS 5-CELL BRUTALIST COMBAT MATRIX OR INDUSTRIAL DIRECTIVE PLATE
 	if ctype in ["unit", "hero", "facility", "hq"]:
+		var stat_frame := PanelContainer.new()
+		stat_frame.add_theme_stylebox_override("panel", ThemePalette.make_panel_style(Color(0.030, 0.040, 0.050, 0.98), ThemePalette.LINE_CRISP, 1, 0, 0))
+		_dossier_host.add_child(stat_frame)
 		var stat_hb := HBoxContainer.new()
-		stat_hb.add_theme_constant_override("separation", 6)
-		_dossier_host.add_child(stat_hb)
-		stat_hb.add_child(_make_big_stat_cell("ATK", "%02d" % int(_card_data.get("attack", 0)), ThemePalette.SIGNAL_RED))
-		stat_hb.add_child(_make_big_stat_cell("DEF", "%02d" % int(_card_data.get("defense", 0)), ThemePalette.SIGNAL_CYAN))
-		stat_hb.add_child(_make_big_stat_cell("HP", "%02d" % int(_card_data.get("hp", 0)), ThemePalette.SIGNAL_VOLT))
-		stat_hb.add_child(_make_big_stat_cell("RNG", "%02d" % int(_card_data.get("range", 1)), ThemePalette.TEXT_MUTED))
-		stat_hb.add_child(_make_big_stat_cell("MOV", "%02d" % int(_card_data.get("move", 0)), ThemePalette.TEXT_MUTED))
+		stat_hb.add_theme_constant_override("separation", 0)
+		stat_frame.add_child(stat_hb)
+		var specs := [
+			["A1", "ATK DICE", int(_card_data.get("attack", 0)), 5.0, ThemePalette.SIGNAL_ORANGE],
+			["A2", "DEF DICE", int(_card_data.get("defense", 0)), 5.0, ThemePalette.INDUSTRIAL_WHITE],
+			["A3", "HP", int(_card_data.get("hp", 0)), 8.0, ThemePalette.SIGNAL_VOLT],
+			["A4", "RNG", int(_card_data.get("range", 1)), 4.0, ThemePalette.TEXT_MUTED],
+			["A5", "MOV", int(_card_data.get("move", 0)), 4.0, ThemePalette.TEXT_MUTED],
+		]
+		for si in range(specs.size()):
+			var s: Array = specs[si]
+			stat_hb.add_child(_make_big_stat_cell(str(s[0]), str(s[1]), int(s[2]), float(s[3]), s[4]))
+			if si < specs.size() - 1:
+				stat_hb.add_child(_make_vrule())
 	else:
 		var dir_panel := PanelContainer.new()
 		var d_sb := StyleBoxFlat.new()
-		d_sb.bg_color = Color(0.055, 0.072, 0.088, 0.96)
-		d_sb.border_color = accent
+		d_sb.bg_color = Color(0.042, 0.046, 0.052, 0.98)
+		d_sb.border_color = ThemePalette.LINE_CRISP
 		d_sb.set_border_width_all(1)
-		d_sb.border_width_left = 4
-		d_sb.set_content_margin_all(12)
+		d_sb.set_content_margin_all(0)
 		dir_panel.add_theme_stylebox_override("panel", d_sb)
 		_dossier_host.add_child(dir_panel)
 
 		var d_vb := VBoxContainer.new()
-		d_vb.add_theme_constant_override("separation", 4)
+		d_vb.add_theme_constant_override("separation", 0)
 		dir_panel.add_child(d_vb)
 
+		# Solid inverted top header slab inside Directive Plate (Pure SL24 Industrial White + Jet Carbon ink!)
+		var dh_p := PanelContainer.new()
+		var dhsb := StyleBoxFlat.new()
+		dhsb.bg_color = ThemePalette.INDUSTRIAL_WHITE
+		dhsb.content_margin_left = 12
+		dhsb.content_margin_right = 12
+		dhsb.content_margin_top = 4
+		dhsb.content_margin_bottom = 4
+		dh_p.add_theme_stylebox_override("panel", dhsb)
+		d_vb.add_child(dh_p)
+
 		var d_tag := Label.new()
-		d_tag.text = "FIELD MODIFICATION" if ctype == "tech" else "COMBAT PRIORITY DIRECTIVE"
-		ThemePalette.style_expanded_label(d_tag, 9, accent)
-		d_vb.add_child(d_tag)
+		d_tag.text = "DIRECTIVE // FIELD MODIFICATION" if ctype == "tech" else "DIRECTIVE // COMBAT PRIORITY PROTOCOL"
+		ThemePalette.style_mono_label(d_tag, 9, ThemePalette.BG_CARBON, true)
+		dh_p.add_child(d_tag)
+
+		var body_pad := MarginContainer.new()
+		body_pad.add_theme_constant_override("margin_left", 14)
+		body_pad.add_theme_constant_override("margin_right", 14)
+		body_pad.add_theme_constant_override("margin_top", 12)
+		body_pad.add_theme_constant_override("margin_bottom", 12)
+		d_vb.add_child(body_pad)
 
 		var d_val := Label.new()
 		d_val.text = _format_directive_text()
 		d_val.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		ThemePalette.style_grotesk_label(d_val, 16, ThemePalette.BONE_WHITE, true)
-		d_vb.add_child(d_val)
+		ThemePalette.style_grotesk_label(d_val, 16, ThemePalette.INDUSTRIAL_WHITE, true)
+		body_pad.add_child(d_val)
+
+		var d_foot := ColorRect.new()
+		d_foot.custom_minimum_size = Vector2(0, 3)
+		d_foot.color = ThemePalette.SIGNAL_ORANGE
+		d_vb.add_child(d_foot)
 
 	# 5. CAPABILITIES / ABILITIES BADGE ROW
 	var abs_arr: Array = _card_data.get("abilities", [])
-	if not abs_arr.is_empty():
+	var t_cap_m := int(_card_data.get("transport_capacity", 0))
+	if not abs_arr.is_empty() or t_cap_m > 0:
 		var ab_flow := HFlowContainer.new()
 		ab_flow.add_theme_constant_override("h_separation", 6)
 		ab_flow.add_theme_constant_override("v_separation", 5)
 		_dossier_host.add_child(ab_flow)
+		if t_cap_m > 0:
+			var cp := PanelContainer.new()
+			var csb := ThemePalette.make_panel_style(Color(0.14, 0.09, 0.03, 0.96), ThemePalette.SIGNAL_AMBER, 1, 0, 5)
+			csb.border_width_left = 3
+			cp.add_theme_stylebox_override("panel", csb)
+			var cl := Label.new()
+			cl.text = "CARRIER CAP %d TROOP%s" % [t_cap_m, "" if t_cap_m == 1 else "S"]
+			ThemePalette.style_mono_label(cl, 9, ThemePalette.SIGNAL_AMBER, true)
+			cp.add_child(cl)
+			ab_flow.add_child(cp)
 		for ab in abs_arr:
 			var ap := PanelContainer.new()
-			ap.add_theme_stylebox_override("panel", ThemePalette.make_panel_style(Color(0.05, 0.075, 0.09, 0.95), ThemePalette.SIGNAL_CYAN * Color(1, 1, 1, 0.65), 1, 0, 6))
+			var asb := ThemePalette.make_panel_style(ThemePalette.GRAPHITE_CELL, ThemePalette.LINE_BRIGHT, 1, 0, 5)
+			asb.border_width_left = 3
+			ap.add_theme_stylebox_override("panel", asb)
 			var al := Label.new()
 			al.text = str(ab).replace("_", " ").to_upper()
-			ThemePalette.style_mono_label(al, 10, ThemePalette.SIGNAL_CYAN, true)
+			ThemePalette.style_mono_label(al, 9, ThemePalette.INDUSTRIAL_WHITE, true)
 			ap.add_child(al)
 			ab_flow.add_child(ap)
 
@@ -299,8 +424,8 @@ func _refresh_showcase() -> void:
 	if flav_txt != "":
 		var q_panel := PanelContainer.new()
 		var q_sb := StyleBoxFlat.new()
-		q_sb.bg_color = Color(0.04, 0.052, 0.064, 0.72)
-		q_sb.border_color = accent * Color(1, 1, 1, 0.85)
+		q_sb.bg_color = Color(0.036, 0.048, 0.058, 0.84)
+		q_sb.border_color = ThemePalette.SIGNAL_ORANGE
 		q_sb.border_width_left = 3
 		q_sb.content_margin_left = 14
 		q_sb.content_margin_right = 12
@@ -319,18 +444,22 @@ func _refresh_showcase() -> void:
 	flex_sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_dossier_host.add_child(flex_sp)
 
-	var serial_l := Label.new()
-	serial_l.text = "JM-%s-%s // VESPERA-IV ARCHIVE // %s" % [
+	var serial_str := "JM-%s-%s // VESPERA-IV ARCHIVE // %s" % [
 		fid.substr(0, 3).to_upper(), _wm_num,
 		"SUNPILLAR FOIL" if _is_foil else "FIELD ISSUE"
 	]
-	serial_l.clip_text = true
-	serial_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	ThemePalette.style_mono_label(serial_l, 9, ThemePalette.TEXT_FAINT)
-	_dossier_host.add_child(serial_l)
+	if _allow_craft:
+		var serial_l := Label.new()
+		serial_l.text = serial_str
+		serial_l.clip_text = true
+		serial_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		ThemePalette.style_mono_label(serial_l, 9, ThemePalette.TEXT_FAINT)
+		_dossier_host.add_child(serial_l)
 
-	# Update Forge CTA
+	# Balanced Footer Layout (Forge CTA when craftable, clean Serial Stamp + Right-Aligned Close when inspect-only!)
 	_foil_btn.visible = _allow_craft
+	_footer_serial_lbl.visible = not _allow_craft
+	_footer_serial_lbl.text = "SERIAL // " + serial_str
 	if _allow_craft:
 		if foils >= max_c:
 			_foil_btn.disabled = true
@@ -340,52 +469,101 @@ func _refresh_showcase() -> void:
 			_foil_btn.text = "★ FORGE HOLO FOIL (%d SCRAP · %d AVAIL)" % [fcost, int(ProfileStore.data.get("scrap", 0))]
 
 
-func _make_spec_cell(tag: String, val: String, val_col: Color, stretch: float = 1.0) -> PanelContainer:
-	var p := PanelContainer.new()
-	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	p.size_flags_stretch_ratio = stretch
-	p.add_theme_stylebox_override("panel", ThemePalette.make_panel_style(Color(0.045, 0.06, 0.075, 0.92), ThemePalette.LINE_CRISP, 1, 0, 8))
+func _make_vrule() -> ColorRect:
+	var s := ColorRect.new()
+	s.custom_minimum_size = Vector2(1, 0)
+	s.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	s.color = ThemePalette.LINE_CRISP
+	return s
+
+
+func _make_spec_cell(idx: String, tag: String, val: String, val_col: Color, stretch: float = 1.0) -> Control:
+	var m := MarginContainer.new()
+	m.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	m.size_flags_stretch_ratio = stretch
+	m.add_theme_constant_override("margin_left", 9)
+	m.add_theme_constant_override("margin_right", 9)
+	m.add_theme_constant_override("margin_top", 6)
+	m.add_theme_constant_override("margin_bottom", 6)
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 3)
-	p.add_child(vb)
+	vb.add_theme_constant_override("separation", 2)
+	m.add_child(vb)
+
+	var top_hb := HBoxContainer.new()
+	top_hb.add_theme_constant_override("separation", 4)
+	vb.add_child(top_hb)
+	var il := Label.new()
+	il.text = idx
+	ThemePalette.style_mono_label(il, 7, ThemePalette.SIGNAL_ORANGE, true)
+	top_hb.add_child(il)
 	var tl := Label.new()
 	tl.text = tag
-	ThemePalette.style_mono_label(tl, 8, ThemePalette.TEXT_MUTED)
-	vb.add_child(tl)
+	ThemePalette.style_mono_label(tl, 7, ThemePalette.TEXT_MUTED, true)
+	top_hb.add_child(tl)
+
 	var vl := Label.new()
 	vl.text = val
+	vl.clip_text = true
 	vl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	ThemePalette.style_header_label(vl, 14 if val.length() > 10 else 18, val_col)
 	vb.add_child(vl)
-	return p
+	return m
 
 
-func _make_big_stat_cell(tag: String, val: String, accent: Color) -> PanelContainer:
-	var p := PanelContainer.new()
-	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.04, 0.055, 0.07, 0.96)
-	sb.border_color = accent * Color(1, 1, 1, 0.55)
-	sb.set_border_width_all(1)
-	sb.border_width_top = 3
-	sb.content_margin_left = 8
-	sb.content_margin_right = 8
-	sb.content_margin_top = 5
-	sb.content_margin_bottom = 5
-	p.add_theme_stylebox_override("panel", sb)
+func _make_big_stat_cell(idx: String, tag: String, val: int, max_ref: float, accent: Color) -> Control:
+	var vb_root := VBoxContainer.new()
+	vb_root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vb_root.add_theme_constant_override("separation", 0)
+
+	var cap := ColorRect.new()
+	cap.custom_minimum_size = Vector2(0, 3)
+	cap.color = accent
+	vb_root.add_child(cap)
+
+	var m := MarginContainer.new()
+	m.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	m.add_theme_constant_override("margin_left", 8)
+	m.add_theme_constant_override("margin_right", 8)
+	m.add_theme_constant_override("margin_top", 5)
+	m.add_theme_constant_override("margin_bottom", 6)
+	vb_root.add_child(m)
+
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 0)
-	p.add_child(vb)
+	vb.add_theme_constant_override("separation", 2)
+	m.add_child(vb)
+
+	var hdr := HBoxContainer.new()
+	vb.add_child(hdr)
 	var tl := Label.new()
 	tl.text = tag
+	tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ThemePalette.style_mono_label(tl, 9, accent, true)
-	vb.add_child(tl)
+	hdr.add_child(tl)
+	var il := Label.new()
+	il.text = idx
+	ThemePalette.style_mono_label(il, 7, ThemePalette.TEXT_FAINT)
+	hdr.add_child(il)
+
 	var vl := Label.new()
-	vl.text = val
+	vl.text = "%02d" % val
 	vl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	ThemePalette.style_title_label(vl, 32, ThemePalette.BONE_WHITE)
+	ThemePalette.style_title_label(vl, 34, ThemePalette.INDUSTRIAL_WHITE)
+	vl.remove_theme_color_override("font_shadow_color")
 	vb.add_child(vl)
-	return p
+
+	# Normalized Mini Horizontal Bar (XCR1 data telemetry cue!)
+	var ratio := clampf(float(val) / maxf(1.0, max_ref), 0.0, 1.0)
+	var bar := Control.new()
+	bar.custom_minimum_size = Vector2(0, 4)
+	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bar.draw.connect(func():
+		var w := bar.size.x
+		bar.draw_rect(Rect2(0, 0, w, 4), Color(0.08, 0.11, 0.13, 0.95), true)
+		if ratio > 0.0:
+			bar.draw_rect(Rect2(0, 0, maxf(3.0, w * ratio), 4), accent, true)
+	)
+	vb.add_child(bar)
+	return vb_root
 
 
 func _format_directive_text() -> String:
@@ -401,6 +579,8 @@ func _format_directive_text() -> String:
 			bp.append("+%d HP" % int(b["hp"]))
 		if int(b.get("stealth", 0)) > 0:
 			bp.append("+%d STEALTH" % int(b["stealth"]))
+		if int(b.get("transport_capacity", 0)) > 0:
+			bp.append("+%d CARRIER CAP" % int(b["transport_capacity"]))
 		for ab in b.get("abilities", []):
 			bp.append(str(ab).replace("_", " ").to_upper())
 		return "ATTACH TO ARMY: " + "  ·  ".join(bp)

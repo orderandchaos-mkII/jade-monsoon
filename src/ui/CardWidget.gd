@@ -45,6 +45,7 @@ var _target_ptr: Vector2 = Vector2(0.5, 0.5)
 var _cur_ptr: Vector2 = Vector2(0.5, 0.5)
 var _hovered: bool = false
 var _hover_boost: float = 0.0
+var _hover_tw: Tween = null
 var _frame_overlay: Control = null
 var _holo_style: int = 0
 var _time_seed: float = 0.0
@@ -365,6 +366,8 @@ func _rebuild_ui() -> void:
 			bp.append("+%d HP" % int(b["hp"]))
 		if int(b.get("stealth", 0)) > 0:
 			bp.append("+%d STL" % int(b["stealth"]))
+		if int(b.get("transport_capacity", 0)) > 0:
+			bp.append("+%d CAP" % int(b["transport_capacity"]))
 		for ab in b.get("abilities", []):
 			bp.append(str(ab).replace("_", " ").to_upper())
 		body_txt = "MOD: " + " · ".join(bp)
@@ -374,25 +377,32 @@ func _rebuild_ui() -> void:
 	elif ctype == "facility":
 		var fk_c := str(card_data.get("facility_kind", ""))
 		var fparts: Array[String] = []
-		if fk_c == "firebase" or fk_c == "outpost":
-			fparts.append("FORWARD DEPLOY · SUP %d" % int(card_data.get("supply_range", 2)))
+		if fk_c == "collector":
+			fparts.append("BUILD ON RESOURCE HEX · YIELD +1/R")
+		elif fk_c == "firebase" or fk_c == "outpost":
+			fparts.append("1 HEX FROM ADV. UNIT · SUP %d" % int(card_data.get("supply_range", 2)))
 		elif fk_c == "market":
 			fparts.append("EXCHANGE 2->1 (0AP)")
 		elif fk_c == "silo":
-			fparts.append("BOMBARD RNG 3 (1AP·1JU)")
+			fparts.append("BALLISTIC RNG %d-%d · NO AIR (1AP·1JU)" % [MatchEngine.ARTILLERY_MIN_RANGE, MatchEngine.SILO_BOMBARD_RANGE])
 		elif fk_c == "airbase":
 			fparts.append("DROP-POD RNG 7 · SUP %d" % int(card_data.get("supply_range", 2)))
 		elif fk_c == "wormhole":
 			fparts.append("+1 RESIN/RND · SUP %d" % int(card_data.get("supply_range", 2)))
 		for a in card_data.get("abilities", []):
+			if fk_c == "collector" and str(a) == "harvest_bonus":
+				continue
 			fparts.append(str(a).replace("_", " ").to_upper())
 		body_txt = " · ".join(fparts) if not fparts.is_empty() else str(CardDB.get_faction(str(card_data.get("faction", ""))).get("name", "SECTOR")).to_upper()
 	else:
 		var abs_arr: Array = card_data.get("abilities", [])
-		if not abs_arr.is_empty():
-			var pretty: Array[String] = []
-			for a in abs_arr:
-				pretty.append(str(a).replace("_", " ").to_upper())
+		var t_cap_c := int(card_data.get("transport_capacity", 0))
+		var pretty: Array[String] = []
+		if t_cap_c > 0:
+			pretty.append("CARRIER CAP %d" % t_cap_c)
+		for a in abs_arr:
+			pretty.append(str(a).replace("_", " ").to_upper())
+		if not pretty.is_empty():
 			body_txt = " · ".join(pretty)
 		else:
 			body_txt = str(CardDB.get_faction(str(card_data.get("faction", ""))).get("name", "MERCENARY")).to_upper()
@@ -463,8 +473,7 @@ func _build_card_back() -> void:
 	var back_tex := CardDB.get_ui_art("card_back")
 	if back_tex != null:
 		var tr := TextureRect.new()
-		tr.position = Vector2(-6, -8)
-		tr.size = custom_minimum_size + Vector2(12, 16)
+		tr.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		tr.texture = back_tex
 		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -516,16 +525,16 @@ func _rarity_border_color() -> Color:
 		return ThemePalette.SIGNAL_VOLT
 	if in_hand_tray:
 		if play_state == "combat_counter_ready":
-			return Color("#FF3B6B")
+			return ThemePalette.SIGNAL_RED
 		if play_state == "combat_play_ready":
 			return ThemePalette.SIGNAL_VOLT
 	match _rarity:
 		"epic":
-			return Color("#FF3B6B").lerp(_accent, 0.35)
+			return ThemePalette.RARITY_COLORS["epic"].lerp(_accent, 0.25)
 		"rare":
-			return Color("#F2B84B").lerp(_accent, 0.25)
+			return ThemePalette.SIGNAL_AMBER.lerp(_accent, 0.25)
 		"uncommon":
-			return Color("#00E5C3").lerp(_accent, 0.4)
+			return ThemePalette.RARITY_COLORS["uncommon"].lerp(_accent, 0.30)
 		_:
 			return ThemePalette.LINE_BRIGHT
 
@@ -585,8 +594,8 @@ func _draw_card_graphics() -> void:
 		c.draw_rect(Rect2(w * 0.36, seam_y - 1.0, w * 0.42, 2.0), Color("#FFE299", 0.65), true)
 	elif _rarity == "epic":
 		# Apex Prismatic Collectors Frame: side energy conduits strictly within art window + inner gold hairline
-		var gold := Color("#FFE8A6")
-		var conduit := ThemePalette.SIGNAL_CYAN if is_foil else Color("#FF3B6B")
+		var gold := Color("#E8D9B5")
+		var conduit := ThemePalette.SIGNAL_CYAN if is_foil else ThemePalette.RARITY_COLORS["epic"]
 		var rail_top := 30.0 if showcase_mode else 24.0
 		var rail_bot := seam_y - 5.0
 		c.draw_line(Vector2(4.0, rail_top), Vector2(4.0, rail_bot), conduit, 2.2)
@@ -630,7 +639,7 @@ func _draw_card_graphics() -> void:
 			c.draw_string(font_m, Vector2(30.0, 10.2), "ARMED", HORIZONTAL_ALIGNMENT_CENTER, 38, 7, ThemePalette.BG_CARBON)
 		elif play_state == "combat_counter_ready":
 			var btxt := combat_badge_text if combat_badge_text != "" else "⚡ COUNTER"
-			c.draw_rect(Rect2(28.0, 3.0, 56.0, 12.0), Color("#FF3B6B"), true)
+			c.draw_rect(Rect2(28.0, 3.0, 56.0, 12.0), ThemePalette.SIGNAL_RED, true)
 			c.draw_string(font_m, Vector2(28.0, 11.8), btxt, HORIZONTAL_ALIGNMENT_CENTER, 56, 7, Color.WHITE)
 		elif play_state == "combat_play_ready":
 			var btxt2 := combat_badge_text if combat_badge_text != "" else "▶ PLAY"
@@ -638,9 +647,9 @@ func _draw_card_graphics() -> void:
 			c.draw_string(font_m, Vector2(28.0, 11.8), btxt2, HORIZONTAL_ALIGNMENT_CENTER, 46, 7, ThemePalette.BG_CARBON)
 		elif play_state == "combat_wait_enemy":
 			var btxt3 := combat_badge_text if combat_badge_text != "" else "STANDBY"
-			c.draw_rect(Rect2(28.0, 3.0, 48.0, 11.0), Color(0.06, 0.02, 0.04, 0.94), true)
-			c.draw_rect(Rect2(28.0, 3.0, 48.0, 11.0), Color("#FF3B6B") * Color(1, 1, 1, 0.72), false, 1.0)
-			c.draw_string(font_m, Vector2(28.0, 11.2), btxt3, HORIZONTAL_ALIGNMENT_CENTER, 48, 7, Color("#FF8AA8"))
+			c.draw_rect(Rect2(28.0, 3.0, 48.0, 11.0), Color(0.06, 0.05, 0.025, 0.94), true)
+			c.draw_rect(Rect2(28.0, 3.0, 48.0, 11.0), ThemePalette.SIGNAL_AMBER * Color(1, 1, 1, 0.72), false, 1.0)
+			c.draw_string(font_m, Vector2(28.0, 11.2), btxt3, HORIZONTAL_ALIGNMENT_CENTER, 48, 7, ThemePalette.SIGNAL_AMBER)
 		elif play_state == "combat_locked":
 			if combat_badge_text != "":
 				c.draw_rect(Rect2(28.0, 3.0, 48.0, 11.0), Color(0.04, 0.05, 0.06, 0.92), true)
@@ -648,9 +657,9 @@ func _draw_card_graphics() -> void:
 				c.draw_string(font_m, Vector2(28.0, 11.2), combat_badge_text, HORIZONTAL_ALIGNMENT_CENTER, 48, 7, ThemePalette.TEXT_MUTED)
 		elif play_state == "combat":
 			var ctag := "COUNTER" if str(card_data.get("timing", "")) == "counter" else ("EVENT" if str(card_data.get("card_type", "")) == "event" else "COMBAT")
-			var ccol := Color("#FF3B6B") if ctag == "COUNTER" else (ThemePalette.SIGNAL_CYAN if ctag == "EVENT" else ThemePalette.SIGNAL_RED)
+			var ccol := ThemePalette.SIGNAL_RED if ctag == "COUNTER" else (ThemePalette.SIGNAL_CYAN if ctag == "EVENT" else ThemePalette.SIGNAL_AMBER)
 			c.draw_rect(Rect2(30.0, 2.0, 44.0, 11.0), ccol, true)
-			c.draw_string(font_m, Vector2(30.0, 10.2), ctag, HORIZONTAL_ALIGNMENT_CENTER, 44, 7, ThemePalette.BG_CARBON if ccol == ThemePalette.SIGNAL_CYAN else Color.WHITE)
+			c.draw_string(font_m, Vector2(30.0, 10.2), ctag, HORIZONTAL_ALIGNMENT_CENTER, 44, 7, ThemePalette.BG_CARBON)
 		elif play_state == "ready":
 			c.draw_rect(Rect2(30.0, 1.0, 24.0, 2.8), ThemePalette.SIGNAL_VOLT, true)
 
@@ -666,7 +675,9 @@ func _draw_card_graphics() -> void:
 			_draw_stat_block(c, Rect2(w - bw * 2.0 - 11, by, bw, bh), ThemePalette.SIGNAL_CYAN, "DEF", str(int(card_data.get("defense", 0))), font_d, font_m, 17, 8)
 			var mid_x := 7.0 + bw + 4.0
 			var mid_w := (w - bw * 2.0 - 11.0) - mid_x - 3.0
-			var mid_txt := "M%d R%d" % [int(card_data.get("move", 0)), int(card_data.get("range", 1))]
+			var r_val_l := int(card_data.get("range", 1))
+			var rng_str_l := ("R%d-%d" % [MatchEngine.ARTILLERY_MIN_RANGE, r_val_l]) if MatchEngine.is_indirect_artillery_unit(card_data) else ("R%d" % r_val_l)
+			var mid_txt := "M%d %s" % [int(card_data.get("move", 0)), rng_str_l]
 			if int(card_data.get("stealth", 0)) > 0:
 				mid_txt += " S%d" % int(card_data["stealth"])
 			c.draw_string(font_m, Vector2(mid_x, by + bh * 0.68), mid_txt, HORIZONTAL_ALIGNMENT_CENTER, int(mid_w), 10, ThemePalette.TEXT_MUTED)
@@ -692,14 +703,16 @@ func _draw_card_graphics() -> void:
 			c.draw_rect(mrect, Color(0.035, 0.048, 0.062, 0.96), true)
 			c.draw_rect(mrect, ThemePalette.LINE_CRISP, false, 1.0)
 			c.draw_line(Vector2(x3 + 2.0, by + bh * 0.5), Vector2(x3 + actual_mr_w - 2.0, by + bh * 0.5), ThemePalette.LINE_FAINT, 1.0)
+			var r_val := int(card_data.get("range", 1))
+			var rng_str := ("%d-%d" % [MatchEngine.ARTILLERY_MIN_RANGE, r_val]) if MatchEngine.is_indirect_artillery_unit(card_data) else ("R%d" % r_val)
 			c.draw_string(font_m, Vector2(x3, by + bh * 0.44), "M%d" % int(card_data.get("move", 0)), HORIZONTAL_ALIGNMENT_CENTER, int(actual_mr_w), 7, ThemePalette.BONE_WHITE)
-			c.draw_string(font_m, Vector2(x3, by + bh - 2.5), "R%d" % int(card_data.get("range", 1)), HORIZONTAL_ALIGNMENT_CENTER, int(actual_mr_w), 7, ThemePalette.TEXT_MUTED)
+			c.draw_string(font_m, Vector2(x3, by + bh - 2.5), rng_str, HORIZONTAL_ALIGNMENT_CENTER, int(actual_mr_w), 7, ThemePalette.SIGNAL_CYAN if r_val >= 3 else (ThemePalette.SIGNAL_AMBER if r_val == 2 else ThemePalette.TEXT_MUTED))
 	else:
 		# Tech / Tactic / Event Bottom Inverse Bar (vertically centered cleanly!)
 		var bar_r := Rect2(6, by + 1, w - 12, bh - 1)
-		var b_accent := ThemePalette.SIGNAL_CYAN if ctype == "event" else (ThemePalette.SIGNAL_RED if ctype == "tactic" else trim)
+		var b_accent := ThemePalette.SIGNAL_CYAN if ctype == "event" else (ThemePalette.SIGNAL_AMBER if ctype == "tactic" else trim)
 		if str(card_data.get("timing", "")) == "counter":
-			b_accent = Color("#FF3B6B")
+			b_accent = ThemePalette.SIGNAL_RED
 		c.draw_rect(bar_r, Color(0.05, 0.07, 0.09, 0.95), true)
 		c.draw_rect(Rect2(bar_r.position.x, bar_r.position.y, bar_r.size.x, 2.2), b_accent, true)
 		c.draw_rect(bar_r, b_accent * Color(1, 1, 1, 0.65), false, 1.0)
@@ -761,10 +774,12 @@ func _notification(what: int) -> void:
 		if hover_lift and DisplayServer.get_name() != "headless":
 			z_index = 40
 			pivot_offset = Vector2(size.x * 0.5, size.y)
-			var tw := create_tween()
-			tw.set_parallel(true)
-			tw.tween_property(self, "position:y", base_tray_y - 24.0, 0.13).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-			tw.tween_property(self, "scale", Vector2(1.08, 1.08), 0.13).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			if _hover_tw != null and _hover_tw.is_valid():
+				_hover_tw.kill()
+			_hover_tw = create_tween()
+			_hover_tw.set_parallel(true)
+			_hover_tw.tween_property(self, "position:y", base_tray_y - 24.0, 0.13).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			_hover_tw.tween_property(self, "scale", Vector2(1.08, 1.08), 0.13).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		card_hovered.emit(card_data)
 	elif what == NOTIFICATION_MOUSE_EXIT:
 		_hovered = false
@@ -772,7 +787,9 @@ func _notification(what: int) -> void:
 		_target_ptr = Vector2(0.5, 0.5)
 		if hover_lift and DisplayServer.get_name() != "headless":
 			z_index = base_z_idx
-			var tw := create_tween()
-			tw.set_parallel(true)
-			tw.tween_property(self, "position:y", base_tray_y, 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-			tw.tween_property(self, "scale", Vector2.ONE, 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+			if _hover_tw != null and _hover_tw.is_valid():
+				_hover_tw.kill()
+			_hover_tw = create_tween()
+			_hover_tw.set_parallel(true)
+			_hover_tw.tween_property(self, "position:y", base_tray_y, 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+			_hover_tw.tween_property(self, "scale", Vector2.ONE, 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)

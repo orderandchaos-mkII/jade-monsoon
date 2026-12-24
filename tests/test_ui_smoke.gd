@@ -74,6 +74,11 @@ func _run() -> void:
 	main_inst._current_screen._on_hex_clicked(hq_key, MOUSE_BUTTON_LEFT)
 	_assert(main_inst._current_screen._inspect_title.text.contains(hq_key), "MatchView inspector renders clicked HQ hex")
 
+	# Exercise Advanced Ops Tutorial UI mounting & Enclave spotlight
+	var adv_res := NetworkManager.start_tutorial(TutorialController.ADVANCED_SCRIPT_PATH)
+	await get_tree().process_frame
+	_assert(adv_res["ok"] and main_inst._current_screen is MatchView, "Mounted Advanced Ops Tutorial cleanly on MatchView")
+
 	NetworkManager.disconnect_session()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://ui_smoke_profile.json"))
 

@@ -49,6 +49,7 @@ var _body_alpha: float = 1.0
 
 var _sparks: Array[Dictionary] = []
 var _smoke: Array[Dictionary] = []
+var _shadow_layer: Control = null
 var _body_clip: Control = null
 var _body_tex_rect: TextureRect = null
 var _body_mat: ShaderMaterial = null
@@ -74,21 +75,13 @@ func setup_pack(tex: Texture2D, accent: Color, pack_rarity_tier: int, is_prismat
 	accent_color = accent
 	has_high_anomaly = pack_rarity_tier >= 2
 	is_prismatic_anomaly = is_prismatic or pack_rarity_tier >= 3
-	# Grimdark military flare palette: signal crimson for apex/foil heat, molten amber for rare, olive-amber standard
-	anomaly_color = Color("#D9383A") if is_prismatic_anomaly else (Color("#E09628") if pack_rarity_tier >= 2 else Color("#B89535"))
+	anomaly_color = ThemePalette.SIGNAL_ORANGE if (is_prismatic_anomaly or pack_rarity_tier >= 2) else ThemePalette.INDUSTRIAL_WHITE
 	reset_state(true)
 
 
 func _crop_to_foil_pouch(tex: Texture2D) -> Texture2D:
-	if tex == null:
-		return null
-	var sz := tex.get_size()
-	if sz.x < 64.0 or sz.y < 64.0:
-		return tex
-	var at := AtlasTexture.new()
-	at.atlas = tex
-	at.region = Rect2(sz.x * 0.206, sz.y * 0.163, sz.x * 0.588, sz.y * 0.673)
-	return at
+	# New SL24 pack textures are full-bleed edge-to-edge upright Mylar foil pouches (no background crop needed!)
+	return tex
 
 
 func reset_state(play_drop_in: bool = true) -> void:
@@ -167,6 +160,13 @@ func _build_layers() -> void:
 	var pad := Vector2(48.0, 45.0)
 	var tear_px := roundf(PACK_H * TEAR_RATIO)
 
+	# 0. Grounded Wet-Deck Contact Shadow (strictly BEHIND the foil pouch!)
+	_shadow_layer = Control.new()
+	_shadow_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_shadow_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_shadow_layer.draw.connect(_draw_shadow)
+	add_child(_shadow_layer)
+
 	# 1. Bottom Waterproof Foil Pouch Body
 	_body_clip = Control.new()
 	_body_clip.position = pad + Vector2(0.0, tear_px)
@@ -184,8 +184,8 @@ func _build_layers() -> void:
 	_body_mat = ShaderMaterial.new()
 	_body_mat.shader = holo_shader
 	_body_mat.set_shader_parameter("render_mode_id", 0)
-	_body_mat.set_shader_parameter("holo_style", 1) # Subdued oil-slick dark metallic sheen (not candy rainbow!)
-	_body_mat.set_shader_parameter("foil_intensity", 0.50)
+	_body_mat.set_shader_parameter("holo_style", 2) # Clean linear specular gleam on hover only (zero dark cosmos muddying!)
+	_body_mat.set_shader_parameter("foil_intensity", 0.0)
 	_body_mat.set_shader_parameter("accent_color", accent_color)
 	_body_tex_rect.material = _body_mat
 	_body_clip.add_child(_body_tex_rect)
@@ -214,8 +214,8 @@ func _build_layers() -> void:
 	_strip_mat = ShaderMaterial.new()
 	_strip_mat.shader = holo_shader
 	_strip_mat.set_shader_parameter("render_mode_id", 0)
-	_strip_mat.set_shader_parameter("holo_style", 1)
-	_strip_mat.set_shader_parameter("foil_intensity", 0.56)
+	_strip_mat.set_shader_parameter("holo_style", 2)
+	_strip_mat.set_shader_parameter("foil_intensity", 0.0)
 	_strip_mat.set_shader_parameter("accent_color", accent_color)
 	_strip_tex_rect.material = _strip_mat
 	_strip_clip.add_child(_strip_tex_rect)
@@ -305,18 +305,33 @@ func _sync_visuals() -> void:
 			_strip_pivot.modulate.a = _body_alpha
 
 	var ptr := Vector2(0.5 + _cur_tilt.x * 0.42, 0.5 + _cur_tilt.y * 0.42)
-	var boost := 0.72 if (_hovering or _tearing) else 0.25
+	var boost := 0.72 if (_hovering or _tearing) else 0.0
+	var sheen_i := 0.22 if (_hovering or _tearing) else 0.0
 	if _body_mat != null:
 		_body_mat.set_shader_parameter("tilt", _cur_tilt)
 		_body_mat.set_shader_parameter("pointer", ptr)
 		_body_mat.set_shader_parameter("hover_boost", boost)
+		_body_mat.set_shader_parameter("foil_intensity", sheen_i)
 	if _strip_mat != null:
 		_strip_mat.set_shader_parameter("tilt", _cur_tilt + Vector2(_tear_progress * 0.4, -_tear_progress * 0.35))
 		_strip_mat.set_shader_parameter("pointer", ptr)
 		_strip_mat.set_shader_parameter("hover_boost", boost + _tear_progress * 0.35)
+		_strip_mat.set_shader_parameter("foil_intensity", sheen_i + _tear_progress * 0.28)
 
+	if _shadow_layer != null:
+		_shadow_layer.queue_redraw()
 	if _overlay != null:
 		_overlay.queue_redraw()
+
+
+func _draw_shadow() -> void:
+	if _shadow_layer == null or _body_alpha <= 0.02:
+		return
+	var pad := Vector2(48.0, 45.0)
+	var origin := pad + Vector2(0.0, _drop_offset_y + _body_offset_y)
+	# Layered soft-stepped grounded drop shadow strictly behind pouch
+	_shadow_layer.draw_rect(Rect2(origin + Vector2(10.0, 16.0), Vector2(PACK_W, PACK_H)), Color(0.0, 0.0, 0.0, 0.36 * _body_alpha), true)
+	_shadow_layer.draw_rect(Rect2(origin + Vector2(5.0, 9.0), Vector2(PACK_W, PACK_H)), Color(0.0, 0.0, 0.0, 0.52 * _body_alpha), true)
 
 
 func _draw_overlay() -> void:
@@ -324,14 +339,11 @@ func _draw_overlay() -> void:
 	var pad := Vector2(48.0, 45.0)
 	var tear_px := roundf(PACK_H * TEAR_RATIO)
 	var origin := pad + Vector2(0.0, _drop_offset_y + _body_offset_y)
-	var full_rect := Rect2(origin, Vector2(PACK_W, PACK_H))
 	var body_rect := Rect2(origin + Vector2(0.0, tear_px), Vector2(PACK_W, PACK_H - tear_px))
 
-	# 1. Heavy Wet-Deck Contact Shadow + Subtle Gunmetal Edge Seam
+	# 1. Subtle Gunmetal Edge Seam around foil pouch body
 	if _body_alpha > 0.02:
-		var sh_r := Rect2(full_rect.position + Vector2(7.0, 12.0), full_rect.size)
-		c.draw_rect(sh_r, Color(0.0, 0.008, 0.012, 0.72 * _body_alpha), true)
-		c.draw_rect(body_rect, Color(0.36, 0.34, 0.28, 0.45 * _body_alpha), false, 1.1)
+		c.draw_rect(body_rect, ThemePalette.LINE_CRISP * Color(1, 1, 1, 0.48 * _body_alpha), false, 1.0)
 
 	# 2. Stenciled Military Ordnance Tear Strip & Hot Tungsten Cut Seam
 	if not _torn and _body_alpha > 0.05:
@@ -346,37 +358,37 @@ func _draw_overlay() -> void:
 		c.draw_colored_polygon(PackedVector2Array([Vector2(x0 - 3, sy - 5), Vector2(x0 + 5, sy), Vector2(x0 - 3, sy + 5)]), Color(0.015, 0.02, 0.024, 0.96))
 		c.draw_colored_polygon(PackedVector2Array([Vector2(x1 + 3, sy - 5), Vector2(x1 - 5, sy), Vector2(x1 + 3, sy + 5)]), Color(0.015, 0.02, 0.024, 0.96))
 
-		# Stenciled hazard ochre perforation ticks along uncut foil
-		var tick_col := Color("#E5A22E") if _hover_seam else Color("#9C8B68")
+		# Stenciled Pure SL24 perforation ticks along uncut foil
+		var tick_col := ThemePalette.SIGNAL_ORANGE if _hover_seam else ThemePalette.INDUSTRIAL_WHITE
 		var x_cur := x0 + 6.0
 		while x_cur < x1 - 8.0:
 			c.draw_line(Vector2(x_cur, sy), Vector2(minf(x_cur + 7.0, x1 - 6.0), sy), tick_col * Color(1, 1, 1, 0.85), 1.5)
 			x_cur += 13.0
 
-		# Dark opened foil cavity + hot tungsten/flare ember glow along sliced seam!
+		# Dark opened foil cavity + hot signal-orange tungsten filament bleed along sliced seam!
 		if _tear_progress > 0.01:
 			var slit_a := minf(cut_x, x0 if _drag_dir > 0.0 else x1)
 			var slit_b := maxf(cut_x, x0 if _drag_dir > 0.0 else x1)
 			# Dark interior gap opening up
 			c.draw_line(Vector2(slit_a, sy), Vector2(slit_b, sy), Color(0.01, 0.012, 0.016, 0.96), 8.0 + _tear_progress * 5.0)
-			# Hot smoky amber / flare-red tungsten filament bleed
-			var heat_col := Color("#D9383A") if is_prismatic_anomaly else Color("#E09628")
-			c.draw_line(Vector2(slit_a, sy), Vector2(slit_b, sy), heat_col * Color(1, 1, 1, 0.48), 9.0 + _tear_progress * 4.0)
+			# Hot signal-orange filament bleed
+			var heat_col := ThemePalette.SIGNAL_ORANGE
+			c.draw_line(Vector2(slit_a, sy), Vector2(slit_b, sy), heat_col * Color(1, 1, 1, 0.55), 9.0 + _tear_progress * 4.0)
 			c.draw_line(Vector2(slit_a, sy), Vector2(slit_b, sy), Color("#FFE2A8") * Color(1, 1, 1, 0.85), 2.2)
 			# White-hot shear spark point at active cut edge
 			c.draw_circle(Vector2(cut_x, sy), 4.8 + _tear_progress * 2.5, Color("#FFF0CC"))
 
-		# Weathered Stencil Pull-Tab Label (fades cleanly once slicing starts)
+		# Pure SL24 Stencil Pull-Tab Label (fades cleanly once slicing starts)
 		if _tear_progress < 0.10:
-			var pill_r := Rect2(x0 + 16.0, sy - 11.0, PACK_W - 32.0, 22.0)
-			c.draw_rect(pill_r, Color(0.03, 0.036, 0.04, 0.94), true)
-			var border_c := Color("#E5A22E") if _hover_seam else Color("#8E7A52")
+			var pill_r := Rect2(x0 + 14.0, sy - 11.0, PACK_W - 28.0, 22.0)
+			c.draw_rect(pill_r, ThemePalette.SIGNAL_ORANGE if _hover_seam else ThemePalette.BG_CARBON * Color(1, 1, 1, 0.96), true)
+			var border_c := ThemePalette.SIGNAL_ORANGE
 			c.draw_rect(pill_r, border_c, false, 1.5)
-			# Industrial diagonal hazard end-caps
+			# Industrial Signal Orange end-caps
 			c.draw_rect(Rect2(pill_r.position.x, pill_r.position.y, 4.0, pill_r.size.y), border_c, true)
 			c.draw_rect(Rect2(pill_r.position.x + pill_r.size.x - 4.0, pill_r.position.y, 4.0, pill_r.size.y), border_c, true)
 			var lbl_txt := "▶ BREAK SEAL // DRAG ▶" if _hover_seam else "BREAK SEAL  //  SLICE >>>"
-			c.draw_string(ThemePalette.font_mono, Vector2(pill_r.position.x, pill_r.position.y + 15.0), lbl_txt, HORIZONTAL_ALIGNMENT_CENTER, int(pill_r.size.x), 9, Color("#F2D28B") if _hover_seam else Color("#C8C2B4"))
+			c.draw_string(ThemePalette.font_mono_bold, Vector2(pill_r.position.x, pill_r.position.y + 15.0), lbl_txt, HORIZONTAL_ALIGNMENT_CENTER, int(pill_r.size.x), 9, ThemePalette.BG_CARBON if _hover_seam else ThemePalette.INDUSTRIAL_WHITE)
 
 	# 3. Dark Vented Vapor / Smoke Puffs
 	for sm in _smoke:

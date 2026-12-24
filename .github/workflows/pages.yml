@@ -20,6 +20,21 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+      - name: Verify WebAssembly export bundle
+        run: |
+          python3 - <<'PY'
+          import json, os, re
+          assert os.path.isfile("docs/index.html"), "Missing docs/index.html"
+          html = open("docs/play/index.html", encoding="utf-8").read()
+          cfg = json.loads(re.search(r"const GODOT_CONFIG = (\{.*?\});", html).group(1))
+          for fname, expected_sz in cfg["fileSizes"].items():
+              fpath = os.path.join("docs/play", fname)
+              actual_sz = os.path.getsize(fpath)
+              assert actual_sz == expected_sz, f"{fpath} mismatch: {actual_sz} != {expected_sz}"
+          print("Verified docs/play WebAssembly bundle integrity.")
+          PY
       - name: Setup Pages
         uses: actions/configure-pages@v6
         with:

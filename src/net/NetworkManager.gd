@@ -13,12 +13,15 @@ signal peer_disconnected_notice(reason: String)
 
 const DEFAULT_PORT := 4550
 const LAN_DISCOVERY_PORT := 4551
+const NeuralClient = preload("res://src/ai/NeuralAIClient.gd")
+const DistilledAI = preload("res://src/ai/DistilledNeuralAI.gd")
 
 enum Mode { NONE, SOLO, HOST, CLIENT }
 
 var mode: Mode = Mode.NONE
 var local_player_idx: int = 0
 var engine: MatchEngine = null
+var tutorial: TutorialController = null
 var current_view: Dictionary = {}
 
 var lobby: Dictionary = {
@@ -39,6 +42,7 @@ var _broadcast_timer: float = 0.0
 var _clock_sync_timer: float = 0.0
 var _ai_timer: float = 0.0
 var ai_speed_mult: float = 1.0 # 1.0 = visible cinematic pacing (0.9s), 2.0 = brisk (0.45s)
+var use_neural_ai: bool = true # Set via Lobby AI Engine selector; when true uses local ml/inference_server.py or embedded data/neural_student.jmnet
 var _match_active: bool = false
 var _result_recorded: bool = false
 
@@ -114,6 +118,36 @@ func stop_lan_scan() -> void:
 # SOLO SKIRMISH MODE
 # ------------------------------------------------------------------------------
 
+func is_tutorial_active() -> bool:
+	return tutorial != null and tutorial.active and not tutorial.completed
+
+
+func start_tutorial(script_path: String = TutorialController.DEFAULT_SCRIPT_PATH) -> Dictionary:
+	disconnect_session()
+	var ctrl := TutorialController.new()
+	if not ctrl.load_script(script_path):
+		return {"ok": false, "error": "Failed to load tutorial script."}
+	mode = Mode.SOLO
+	local_player_idx = 0
+	_result_recorded = false
+	tutorial = ctrl
+
+	engine = MatchEngine.new()
+	var cfg := ctrl.build_match_config(str(ProfileStore.data.get("commander_name", "Commander")))
+	var res := engine.init_match(cfg, CardDB)
+	if not res["ok"]:
+		tutorial = null
+		mode = Mode.NONE
+		engine = null
+		return res
+
+	_match_active = true
+	_ai_timer = 0.45
+	current_view = engine.get_view_for_player(0)
+	match_started.emit(current_view)
+	return {"ok": true}
+
+
 func start_solo_match(player_deck: Dictionary, ai_deck: Dictionary, config: Dictionary) -> Dictionary:
 	disconnect_session()
 	mode = Mode.SOLO
@@ -121,6 +155,15 @@ func start_solo_match(player_deck: Dictionary, ai_deck: Dictionary, config: Dict
 	_result_recorded = false
 
 	engine = MatchEngine.new()
+	if config.has("use_neural_ai"):
+		use_neural_ai = bool(config["use_neural_ai"])
+	var neural_server_online := use_neural_ai and not OS.has_feature("web") and NeuralClient.is_available()
+	var neural_embedded_ready := use_neural_ai and DistilledAI.is_available()
+	var ai_prefix := "HEURISTIC AI — "
+	if neural_server_online:
+		ai_prefix = "NEURAL AI [PRO] — "
+	elif neural_embedded_ready:
+		ai_prefix = "NEURAL AI — "
 	var full_cfg := {
 		"map_preset": str(config.get("map_preset", "standard")),
 		"seed": int(config.get("seed", Time.get_unix_time_from_system())),
@@ -128,7 +171,7 @@ func start_solo_match(player_deck: Dictionary, ai_deck: Dictionary, config: Dict
 		"clock_seconds": float(config.get("clock_seconds", 2400.0)),
 		"player_names": [
 			str(ProfileStore.data.get("commander_name", "Commander")),
-			"AI — " + str(ai_deck.get("name", "Vespera Rival")),
+			ai_prefix + str(ai_deck.get("name", "Vespera Rival")),
 		],
 		"decks": [player_deck, ai_deck],
 		"validate_decks": bool(config.get("validate_decks", true)),
@@ -170,14 +213,22 @@ func _step_solo_ai(delta: float) -> void:
 
 	var prev_seq: int = int(engine.state.get("event_seq", 0))
 	var act: Dictionary = {}
-	if phase == "initiative_bid":
-		act = SkirmishAI.choose_initiative_bid(engine, 1)
-	elif phase == "combat_order":
-		act = SkirmishAI.choose_next_battle(engine, 1)
-	elif phase == "combat_priority":
-		act = SkirmishAI.choose_combat_response(engine, 1)
+	if is_tutorial_active():
+		act = tutorial.choose_enemy_action(engine)
 	else:
-		act = SkirmishAI.choose_next_action(engine, 1)
+		if use_neural_ai and not OS.has_feature("web"):
+			act = NeuralClient.choose_action(engine, 1)
+		if act.is_empty() and use_neural_ai:
+			act = DistilledAI.choose_action(engine, 1)
+		if act.is_empty():
+			if phase == "initiative_bid":
+				act = SkirmishAI.choose_initiative_bid(engine, 1)
+			elif phase == "combat_order":
+				act = SkirmishAI.choose_next_battle(engine, 1)
+			elif phase == "combat_priority":
+				act = SkirmishAI.choose_combat_response(engine, 1)
+			else:
+				act = SkirmishAI.choose_next_action(engine, 1)
 
 	var res := engine.execute_action(1, act)
 	if not res["ok"]:
@@ -187,18 +238,20 @@ func _step_solo_ai(delta: float) -> void:
 			engine.execute_action(1, {"type": "COMBAT_RESPONSE", "choice": "pass"})
 		elif phase == "combat_order":
 			engine.execute_action(1, {"type": "CHOOSE_BATTLE", "battle_index": 0})
+	if is_tutorial_active():
+		tutorial.on_action_executed(engine, 1, act)
 	_push_views_to_all()
 
 	# Adaptive pacing: visible AI moves & combat stack actions pace at ~0.95s so player clearly watches
 	# glides, trajectory arrows & callouts; unseen Fog-of-War steps stay crisp at ~0.28s!
 	var new_seq: int = int(engine.state.get("event_seq", 0))
-	var is_vis_beat := (phase == "combat_priority" or phase == "combat_order")
+	var is_vis_beat := (phase == "combat_priority" or phase == "combat_order" or is_tutorial_active())
 	if new_seq > prev_seq and not current_view.is_empty():
 		for ev in current_view.get("recent_events", []):
 			if int(ev.get("seq", 0)) == new_seq and str(ev.get("type", "")) != "fog_activity":
 				is_vis_beat = true
 				break
-	var base_delay: float = 0.95 if is_vis_beat else 0.28
+	var base_delay: float = (1.05 if is_tutorial_active() else 0.95) if is_vis_beat else 0.28
 	_ai_timer = base_delay / maxf(0.5, ai_speed_mult)
 
 
@@ -280,6 +333,7 @@ func disconnect_session() -> void:
 		multiplayer.multiplayer_peer = null
 	mode = Mode.NONE
 	engine = null
+	tutorial = null
 	_match_active = false
 	_client_peer_id = -1
 	_peer_decks.clear()
@@ -297,10 +351,17 @@ func send_match_action(action: Dictionary) -> void:
 	if mode == Mode.SOLO:
 		if engine == null:
 			return
+		if is_tutorial_active():
+			var check := tutorial.validate_player_action(engine, action)
+			if not bool(check.get("ok", true)):
+				action_rejected.emit(str(check.get("error", "Follow the highlighted tutorial move.")))
+				return
 		var res := engine.execute_action(0, action)
 		if not res["ok"]:
 			action_rejected.emit(str(res.get("error", "Illegal action.")))
 			return
+		if is_tutorial_active():
+			tutorial.on_action_executed(engine, 0, action)
 		_push_views_to_all()
 	elif mode == Mode.HOST:
 		_server_execute_action(1, action)
@@ -509,6 +570,8 @@ func claim_match_rewards_once() -> Dictionary:
 	if _result_recorded or current_view.is_empty() or current_view.get("phase", "") != "game_over":
 		return {}
 	_result_recorded = true
+	if tutorial != null:
+		return ProfileStore.claim_tutorial_reward(str(tutorial.script_data.get("id", "boot_camp_01")))
 	if engine != null and (mode == Mode.SOLO or mode == Mode.HOST):
 		return ProfileStore.record_match_result(engine.build_match_summary(local_player_idx))
 	# Client fallback summary from sanitized view

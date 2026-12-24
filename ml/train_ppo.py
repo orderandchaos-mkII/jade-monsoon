@@ -1,0 +1,533 @@
+"""Stage 2: Asymmetric Actor-Critic PPO Self-Play + League Training for JadeMonsoonTeacher.
+
+Trains against a dynamic mix of:
+  - Current self-play policy (both seats generate PPO data)
+  - Historical policy checkpoints (prevents forgetting & cyclic drift)
+  - Native headless SkirmishAI inside Godot (direct improvement benchmark)
+"""
+
+from __future__ import annotations
+
+import argparse
+import copy
+import math
+import os
+import random
+import time
+from dataclasses import dataclass
+from typing import Dict, List, Optional, Tuple
+
+import numpy as np
+import torch
+import torch.nn.functional as F
+from torch.distributions import Categorical
+
+from eval_arena import eval_vs_skirmish, load_teacher_checkpoint
+from model import JadeMonsoonTeacher, count_parameters
+from protocol import ACTION_DIM, COORD_DIM, CRITIC_DIM, GLOBAL_DIM, GRID_C, GRID_H, GRID_W, ParallelGodotEnv, StepObs
+
+
+@dataclass
+class Transition:
+    grid: np.ndarray           # float16 (42, 11, 16)
+    global_vec: np.ndarray     # float32 (64,)
+    critic_vec: np.ndarray     # float32 (40,)
+    action_feats: np.ndarray   # float16 (A, 68)
+    action_coords: np.ndarray  # int16   (A, 4)
+    action: int
+    logp: float
+    v_critic: float
+    v_obs: float
+    reward: float = 0.0
+    adv: float = 0.0
+    ret: float = 0.0
+
+
+def _potential(obs: StepObs, seat: int, vp_target: float) -> float:
+    """Zero-sum bounded strategic potential for smooth credit assignment on Blitz & Standard maps."""
+    vp_diff = (obs.vp0 - obs.vp1) if seat == 0 else (obs.vp1 - obs.vp0)
+    hq_diff = (obs.hq0_hp - obs.hq1_hp) if seat == 0 else (obs.hq1_hp - obs.hq0_hp)
+    # Global + privileged critic features are strictly canonicalized from `obs.player_idx`'s perspective!
+    g = obs.global_vec
+    c = obs.critic_vec
+    sign = 1.0 if obs.player_idx == seat else -1.0
+    grove_diff = float(g[35] - g[36]) * sign           # (my_groves - opp_groves) / 5
+    pow_diff = float(g[33] - c[9]) * sign              # (my_true_power - opp_true_power) / 60
+    col_diff = float(g[39] - c[13]) * sign             # (my_collectors - opp_collectors) / 5
+    return (
+        0.10 * (float(vp_diff) / vp_target)
+        + 0.16 * float(hq_diff)
+        + 0.05 * grove_diff
+        + 0.04 * pow_diff
+        + 0.03 * col_diff
+    )
+
+
+def _compute_gae(traj: List[Transition], gamma: float, lam: float) -> None:
+    gae = 0.0
+    next_val = 0.0
+    for i in range(len(traj) - 1, -1, -1):
+        tr = traj[i]
+        delta = tr.reward + gamma * next_val - tr.v_critic
+        gae = delta + gamma * lam * gae
+        tr.adv = gae
+        tr.ret = gae + tr.v_critic
+        next_val = tr.v_critic
+
+
+@torch.no_grad()
+def _batch_policy_step(
+    model: JadeMonsoonTeacher,
+    obs_list: List[StepObs],
+    device: torch.device,
+    temperature: float = 1.0,
+) -> Tuple[List[int], List[float], List[float], List[float]]:
+    bsz = len(obs_list)
+    max_a = max(o.n_actions for o in obs_list)
+    grids = torch.from_numpy(np.stack([o.grid for o in obs_list])).to(device)
+    gvecs = torch.from_numpy(np.stack([o.global_vec for o in obs_list])).to(device)
+    cvecs = torch.from_numpy(np.stack([o.critic_vec for o in obs_list])).to(device)
+
+    af = np.zeros((bsz, max_a, ACTION_DIM), dtype=np.float32)
+    ac = np.full((bsz, max_a, COORD_DIM), -1, dtype=np.int64)
+    am = np.zeros((bsz, max_a), dtype=np.bool_)
+    for i, o in enumerate(obs_list):
+        na = o.n_actions
+        af[i, :na] = o.action_feats
+        ac[i, :na] = o.action_coords
+        am[i, :na] = True
+
+    out = model(
+        grids,
+        gvecs,
+        torch.from_numpy(af).to(device),
+        torch.from_numpy(ac).to(device),
+        torch.from_numpy(am).to(device),
+        critic_vec=cvecs,
+    )
+    logits = out["logits"].float()
+    if temperature != 1.0:
+        logits = logits / max(1e-4, temperature)
+    dist = Categorical(logits=logits)
+    actions = dist.sample()
+    logps = dist.log_prob(actions)
+    return (
+        [int(a) for a in actions.cpu().tolist()],
+        [float(lp) for lp in logps.cpu().tolist()],
+        [float(v) for v in out["v_critic"].float().cpu().tolist()],
+        [float(v) for v in out["v_obs"].float().cpu().tolist()],
+    )
+
+
+def _collate_transitions(batch: List[Transition], device: torch.device) -> Dict[str, torch.Tensor]:
+    bsz = len(batch)
+    max_a = max(t.action_feats.shape[0] for t in batch)
+    grids = torch.from_numpy(np.stack([t.grid for t in batch])).float().to(device, non_blocking=True)
+    gvecs = torch.from_numpy(np.stack([t.global_vec for t in batch])).to(device, non_blocking=True)
+    cvecs = torch.from_numpy(np.stack([t.critic_vec for t in batch])).to(device, non_blocking=True)
+
+    af = np.zeros((bsz, max_a, ACTION_DIM), dtype=np.float32)
+    ac = np.full((bsz, max_a, COORD_DIM), -1, dtype=np.int64)
+    am = np.zeros((bsz, max_a), dtype=np.bool_)
+    for i, t in enumerate(batch):
+        na = t.action_feats.shape[0]
+        af[i, :na] = t.action_feats.astype(np.float32)
+        ac[i, :na] = t.action_coords.astype(np.int64)
+        am[i, :na] = True
+
+    return {
+        "grid": grids,
+        "global_vec": gvecs,
+        "critic_vec": cvecs,
+        "action_feats": torch.from_numpy(af).to(device, non_blocking=True),
+        "action_coords": torch.from_numpy(ac).to(device, non_blocking=True),
+        "action_mask": torch.from_numpy(am).to(device, non_blocking=True),
+        "action": torch.tensor([t.action for t in batch], dtype=torch.long, device=device),
+        "old_logp": torch.tensor([t.logp for t in batch], dtype=torch.float32, device=device),
+        "adv": torch.tensor([t.adv for t in batch], dtype=torch.float32, device=device),
+        "ret": torch.tensor([t.ret for t in batch], dtype=torch.float32, device=device),
+    }
+
+
+def main() -> None:
+    p = argparse.ArgumentParser()
+    p.add_argument("--init-ckpt", type=str, required=True, help="Starting checkpoint (BC or prior PPO)")
+    p.add_argument("--bc-ref-ckpt", type=str, default="", help="Optional separate KL anchor checkpoint (defaults to --init-ckpt)")
+    p.add_argument("--godot", type=str, required=True)
+    p.add_argument("--project", type=str, default=".")
+    p.add_argument("--out-dir", type=str, default="checkpoints")
+    p.add_argument("--workers", type=int, default=8)
+    p.add_argument("--updates", type=int, default=40)
+    p.add_argument("--steps-per-update", type=int, default=8192)
+    p.add_argument("--ppo-epochs", type=int, default=3)
+    p.add_argument("--minibatch", type=int, default=128)
+    p.add_argument("--lr", type=float, default=1.2e-4)
+    p.add_argument("--gamma", type=float, default=0.995)
+    p.add_argument("--gae-lambda", type=float, default=0.95)
+    p.add_argument("--clip-eps", type=float, default=0.2)
+    p.add_argument("--ent-coef", type=float, default=0.012)
+    p.add_argument("--kl-coef", type=float, default=0.025, help="Gentle KL anchor to BC warm-start")
+    p.add_argument("--preset", type=str, default="blitz", choices=["blitz", "standard", "mixed"])
+    p.add_argument("--eval-every", type=int, default=5)
+    p.add_argument("--eval-pairs", type=int, default=16)
+    p.add_argument("--eval-mode", type=str, default="both", choices=["blitz", "standard", "both"])
+    p.add_argument("--critic-warmup", type=int, default=2, help="Initial updates training only value heads")
+    p.add_argument("--rollout-temp", type=float, default=1.0, help="Sampling temperature during PPO rollouts")
+    p.add_argument("--selfplay-frac", type=float, default=0.45, help="Fraction of pure self-play matches")
+    p.add_argument("--league-frac", type=float, default=0.25, help="Fraction of historical neural league matches")
+    p.add_argument("--seed", type=int, default=2026)
+    args = p.parse_args()
+
+    random.seed(args.seed)
+    np.random.seed(args.seed)
+    torch.manual_seed(args.seed)
+    os.makedirs(args.out_dir, exist_ok=True)
+
+    device = torch.device("cuda" if torch.cuda.is_available() else ("mps" if torch.backends.mps.is_available() else "cpu"))
+    use_amp = device.type == "cuda"
+    amp_dtype = torch.bfloat16 if (use_amp and torch.cuda.is_bf16_supported()) else torch.float16
+
+    model, init_ckpt = load_teacher_checkpoint(args.init_ckpt, device)
+    cfg = init_ckpt.get("config", {})
+    # Re-initialize final linear layers of value heads so overconfident BC value outputs don't corrupt early PPO GAE
+    if args.critic_warmup > 0:
+        for head in (model.v_obs_head, model.v_critic_head):
+            last = head[-1]
+            torch.nn.init.orthogonal_(last.weight, gain=0.05)
+            torch.nn.init.zeros_(last.bias)
+    if args.bc_ref_ckpt and os.path.exists(args.bc_ref_ckpt):
+        bc_ref, _ = load_teacher_checkpoint(args.bc_ref_ckpt, device)
+    else:
+        bc_ref = copy.deepcopy(model).to(device)
+    bc_ref.eval()
+    for param in bc_ref.parameters():
+        param.requires_grad_(False)
+
+    # Historical opponent pool (always keeps KL anchor + starting policy)
+    league_pool: List[dict] = [copy.deepcopy(bc_ref.state_dict())]
+    if args.bc_ref_ckpt and os.path.exists(args.bc_ref_ckpt):
+        league_pool.append(copy.deepcopy(model.state_dict()))
+    opp_model = JadeMonsoonTeacher(**cfg).to(device)
+    opp_model.load_state_dict(league_pool[-1])
+    opp_model.eval()
+
+    opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-4)
+    scaler = torch.amp.GradScaler("cuda", enabled=(use_amp and amp_dtype == torch.float16))
+
+    print(f"[PPO] Starting Asymmetric PPO on {device} | params={count_parameters(model):,} | workers={args.workers}")
+    env = ParallelGodotEnv(args.workers, args.godot, args.project)
+    n_decks = env.num_decks
+
+    def run_eval_suite(seed_base: int) -> Tuple[float, Dict[str, dict], str]:
+        if args.eval_mode == "both":
+            ev_b = eval_vs_skirmish(model, env, device, num_pairs=max(6, args.eval_pairs // 2), preset="blitz", temperature=0.0, base_seed=seed_base)
+            ev_s = eval_vs_skirmish(model, env, device, num_pairs=max(6, args.eval_pairs // 2), preset="standard", temperature=0.0, base_seed=seed_base + 500)
+            comb_w = ev_b["wins"] + ev_s["wins"]
+            comb_g = ev_b["games"] + ev_s["games"]
+            comb_wr = 100.0 * comb_w / max(1, comb_g)
+            msg = (
+                f"COMBINED {comb_w}/{comb_g} ({comb_wr:.1f}%) | "
+                f"Blitz {ev_b['wins']}/{ev_b['games']} ({ev_b['win_rate']:.1f}%, {ev_b['elo_vs_skirmish']:+.0f}) | "
+                f"Std {ev_s['wins']}/{ev_s['games']} ({ev_s['win_rate']:.1f}%, {ev_s['elo_vs_skirmish']:+.0f})"
+            )
+            return comb_wr, {"blitz": ev_b, "standard": ev_s, "combined_wr": comb_wr}, msg
+        pr = "standard" if args.eval_mode == "standard" else "blitz"
+        ev = eval_vs_skirmish(model, env, device, num_pairs=args.eval_pairs, preset=pr, temperature=0.0, base_seed=seed_base)
+        msg = (
+            f"{pr} {ev['wins']}/{ev['games']} ({ev['win_rate']:.1f}%) | "
+            f"P0={ev['p0_win_rate']:.1f}% P1={ev['p1_win_rate']:.1f}% | "
+            f"Elo={ev['elo_vs_skirmish']:+.0f} | avg_rnd={ev['avg_rounds']:.1f}"
+        )
+        return ev["win_rate"], ev, msg
+
+    try:
+        # Baseline eval before PPO begins (exact same mirrored seed suite 91000 as periodic evals for apples-to-apples comparison!)
+        best_wr, base_eval, base_msg = run_eval_suite(91000)
+        print(f"[PPO] Baseline Eval: {base_msg}", flush=True)
+        torch.save(
+            {"model_state": model.state_dict(), "config": cfg, "update": 0, "eval": base_eval},
+            os.path.join(args.out_dir, "ppo_best.pt"),
+        )
+
+        # Persistent worker match states across updates
+        seed_counter = args.seed * 100
+        worker_obs: List[Optional[StepObs]] = [None] * args.workers
+        worker_mode: List[str] = ["self"] * args.workers  # "self", "league_p0", "league_p1", "skirmish_p0", "skirmish_p1"
+        worker_vp_target: List[float] = [14.0] * args.workers
+        worker_bufs: List[Dict[int, List[Transition]]] = [{0: [], 1: []} for _ in range(args.workers)]
+        worker_prev_pot: List[Dict[int, Optional[float]]] = [{0: None, 1: None} for _ in range(args.workers)]
+
+        def assign_match(w: int) -> Tuple[int, str, int, int, int]:
+            nonlocal seed_counter
+            seed_counter += 1
+            pr = args.preset
+            if pr == "mixed":
+                pr = "standard" if (seed_counter % 2 == 0) else "blitz"
+            worker_vp_target[w] = 14.0 if pr == "blitz" else 28.0
+            d0 = random.randrange(n_decks)
+            d1 = random.randrange(n_decks)
+            r = random.random()
+            if r < args.selfplay_frac:
+                worker_mode[w] = "self"
+                opp = 0
+            elif r < args.selfplay_frac + args.league_frac:
+                worker_mode[w] = "league_p0" if (seed_counter % 2 == 0) else "league_p1"
+                opp = 0
+            else:
+                worker_mode[w] = "skirmish_p0" if (seed_counter % 2 == 0) else "skirmish_p1"
+                opp = 1 if worker_mode[w] == "skirmish_p0" else 2
+            worker_bufs[w] = {0: [], 1: []}
+            worker_prev_pot[w] = {0: None, 1: None}
+            return (seed_counter, pr, d0, d1, opp)
+
+        # Initialize all workers
+        init_specs = [(*assign_match(w), True) for w in range(args.workers)]
+        init_obs = env.reset_many(init_specs)
+        for w, o in enumerate(init_obs):
+            worker_obs[w] = o
+
+        for upd in range(1, args.updates + 1):
+            t_roll = time.time()
+            # Refresh league opponent from historical pool once per update
+            opp_model.load_state_dict(random.choice(league_pool))
+            opp_model.eval()
+            model.eval()
+
+            completed_trajs: List[Transition] = []
+            ep_wins_skirmish = 0
+            ep_games_skirmish = 0
+            ep_games_total = 0
+
+            while len(completed_trajs) < args.steps_per_update:
+                learner_w: List[int] = []
+                learner_o: List[StepObs] = []
+                opp_w: List[int] = []
+                opp_o: List[StepObs] = []
+
+                for w in range(args.workers):
+                    o = worker_obs[w]
+                    if o is None or o.done:
+                        spec = assign_match(w)
+                        o = env.reset_one(w, *spec, True)
+                        worker_obs[w] = o
+                        if o.done:
+                            continue
+                    m = worker_mode[w]
+                    is_opp_turn = (m == "league_p0" and o.player_idx == 1) or (m == "league_p1" and o.player_idx == 0)
+                    if is_opp_turn:
+                        opp_w.append(w)
+                        opp_o.append(o)
+                    else:
+                        learner_w.append(w)
+                        learner_o.append(o)
+
+                step_indices: List[int] = []
+                step_actions: List[int] = []
+
+                if learner_w:
+                    acts, logps, vcs, vos = _batch_policy_step(model, learner_o, device, temperature=args.rollout_temp)
+                    for w, o, a, lp, vc, vo in zip(learner_w, learner_o, acts, logps, vcs, vos):
+                        seat = o.player_idx
+                        pot = _potential(o, seat, worker_vp_target[w])
+                        prev_p = worker_prev_pot[w][seat]
+                        if prev_p is not None and worker_bufs[w][seat]:
+                            worker_bufs[w][seat][-1].reward += float(np.clip(pot - prev_p, -0.15, 0.15))
+                        worker_prev_pot[w][seat] = pot
+                        worker_bufs[w][seat].append(
+                            Transition(
+                                grid=o.grid.astype(np.float16),
+                                global_vec=o.global_vec,
+                                critic_vec=o.critic_vec,
+                                action_feats=o.action_feats.astype(np.float16),
+                                action_coords=o.action_coords.astype(np.int16),
+                                action=a,
+                                logp=lp,
+                                v_critic=vc,
+                                v_obs=vo,
+                            )
+                        )
+                        step_indices.append(w)
+                        step_actions.append(a)
+
+                if opp_w:
+                    o_acts, _, _, _ = _batch_policy_step(opp_model, opp_o, device, temperature=min(0.8, args.rollout_temp))
+                    for w, a in zip(opp_w, o_acts):
+                        step_indices.append(w)
+                        step_actions.append(a)
+
+                if not step_indices:
+                    continue
+
+                next_obs_list = env.step_many(step_indices, step_actions, include_critic=True)
+                to_reset: List[Tuple[int, Tuple[int, str, int, int, int]]] = []
+
+                for w, nxt in zip(step_indices, next_obs_list):
+                    if nxt.done:
+                        ep_games_total += 1
+                        m = worker_mode[w]
+                        if nxt.winner >= 0:
+                            if m == "skirmish_p0":
+                                ep_games_skirmish += 1
+                                if nxt.winner == 0:
+                                    ep_wins_skirmish += 1
+                            elif m == "skirmish_p1":
+                                ep_games_skirmish += 1
+                                if nxt.winner == 1:
+                                    ep_wins_skirmish += 1
+
+                            for seat in (0, 1):
+                                buf = worker_bufs[w][seat]
+                                if not buf:
+                                    continue
+                                term_r = 1.0 if nxt.winner == seat else -1.0
+                                buf[-1].reward += term_r
+                                _compute_gae(buf, args.gamma, args.gae_lambda)
+                                completed_trajs.extend(buf)
+                        to_reset.append((w, assign_match(w)))
+                    else:
+                        worker_obs[w] = nxt
+
+                if to_reset:
+                    rfuts = [
+                        (w, env.pool.submit(env.workers[w].reset, *spec, True))
+                        for w, spec in to_reset
+                    ]
+                    for w, fut in rfuts:
+                        worker_obs[w] = fut.result()
+
+            roll_s = time.time() - t_roll
+
+            # Normalize advantages across the rollout batch
+            advs = np.array([t.adv for t in completed_trajs], dtype=np.float32)
+            adv_mean = float(advs.mean())
+            adv_std = float(advs.std()) + 1e-8
+            for t in completed_trajs:
+                t.adv = (t.adv - adv_mean) / adv_std
+
+            # PPO Optimization Epochs
+            t_opt = time.time()
+            model.train()
+            prog = float(upd - 1) / max(1.0, float(args.updates))
+            cur_lr = args.lr * (0.15 + 0.85 * 0.5 * (1.0 + math.cos(math.pi * prog)))
+            cur_kl_coef = args.kl_coef * (0.2 + 0.8 * (1.0 - prog))
+            for pg in opt.param_groups:
+                pg["lr"] = cur_lr
+
+            pi_loss_sum = 0.0
+            v_loss_sum = 0.0
+            ent_sum = 0.0
+            kl_sum = 0.0
+            n_mb = 0
+
+            lens = np.array([t.action_feats.shape[0] for t in completed_trajs], dtype=np.float32)
+            for _ep in range(args.ppo_epochs):
+                noisy = lens + np.random.uniform(-3.0, 3.0, size=len(lens))
+                order = np.argsort(noisy, kind="mergesort")
+                mb_slices = [order[s : s + args.minibatch] for s in range(0, len(order) - args.minibatch + 1, args.minibatch)]
+                random.shuffle(mb_slices)
+                for mb_idx in mb_slices:
+                    batch = _collate_transitions([completed_trajs[int(i)] for i in mb_idx], device)
+
+                    opt.zero_grad(set_to_none=True)
+                    with torch.amp.autocast("cuda", enabled=use_amp, dtype=amp_dtype):
+                        out = model(
+                            batch["grid"],
+                            batch["global_vec"],
+                            batch["action_feats"],
+                            batch["action_coords"],
+                            batch["action_mask"],
+                            critic_vec=batch["critic_vec"],
+                        )
+                        logits = out["logits"].float()
+                        scaled_logits = logits / max(1e-4, args.rollout_temp) if args.rollout_temp != 1.0 else logits
+                        dist = Categorical(logits=scaled_logits)
+                        new_logp = dist.log_prob(batch["action"])
+                        entropy = dist.entropy().mean()
+
+                        ratio = (new_logp - batch["old_logp"]).exp()
+                        surr1 = ratio * batch["adv"]
+                        surr2 = torch.clamp(ratio, 1.0 - args.clip_eps, 1.0 + args.clip_eps) * batch["adv"]
+                        pi_loss = -torch.min(surr1, surr2).mean()
+
+                        v_loss = 0.5 * (
+                            F.mse_loss(out["v_critic"].float(), batch["ret"])
+                            + F.mse_loss(out["v_obs"].float(), batch["ret"])
+                        )
+
+                        # Gentle KL to BC reference on valid actions
+                        with torch.no_grad():
+                            ref_out = bc_ref(
+                                batch["grid"],
+                                batch["global_vec"],
+                                batch["action_feats"],
+                                batch["action_coords"],
+                                batch["action_mask"],
+                                critic_vec=None,
+                            )
+                            ref_logp_all = F.log_softmax(ref_out["logits"].float(), dim=-1)
+                        cur_logp_all = F.log_softmax(logits, dim=-1)
+                        cur_p_all = cur_logp_all.exp()
+                        am = batch["action_mask"]
+                        safe_kl = torch.where(am, cur_p_all * (cur_logp_all - ref_logp_all), torch.zeros_like(logits))
+                        kl_bc = safe_kl.sum(dim=-1).mean()
+
+                        if upd <= args.critic_warmup:
+                            loss = v_loss
+                        else:
+                            loss = pi_loss + 0.5 * v_loss - args.ent_coef * entropy + cur_kl_coef * kl_bc
+
+                    scaler.scale(loss).backward()
+                    scaler.unscale_(opt)
+                    torch.nn.utils.clip_grad_norm_(model.parameters(), 0.5)
+                    scaler.step(opt)
+                    scaler.update()
+
+                    pi_loss_sum += float(pi_loss.item())
+                    v_loss_sum += float(v_loss.item())
+                    ent_sum += float(entropy.item())
+                    kl_sum += float(kl_bc.item())
+                    n_mb += 1
+
+            opt_s = time.time() - t_opt
+            sk_str = (
+                f"{ep_wins_skirmish}/{ep_games_skirmish} ({100.0*ep_wins_skirmish/ep_games_skirmish:.0f}%)"
+                if ep_games_skirmish > 0
+                else "n/a"
+            )
+            print(
+                f"  Upd {upd:03d}/{args.updates:03d} | steps={len(completed_trajs):5d} ({ep_games_total:2d}g, roll={roll_s:4.1f}s, opt={opt_s:3.1f}s) | "
+                f"pi={pi_loss_sum/max(1,n_mb):+.3f} v={v_loss_sum/max(1,n_mb):.3f} ent={ent_sum/max(1,n_mb):.2f} kl={kl_sum/max(1,n_mb):.3f} | "
+                f"train_vs_skirmish={sk_str}",
+                flush=True,
+            )
+
+            # Add checkpoint snapshot to league pool every 4 updates (keep max 8 diverse checkpoints)
+            if upd % 4 == 0:
+                league_pool.append(copy.deepcopy(model.state_dict()))
+                if len(league_pool) > 8:
+                    league_pool.pop(1)  # Always retain BC anchor at index 0
+
+            # Periodic mirrored evaluation vs SkirmishAI!
+            if upd % args.eval_every == 0 or upd == args.updates:
+                ev_wr, ev_data, ev_msg = run_eval_suite(91000)
+                worker_obs = [None] * args.workers
+                tag = ""
+                if ev_wr >= best_wr:
+                    best_wr = ev_wr
+                    torch.save(
+                        {"model_state": model.state_dict(), "config": cfg, "update": upd, "eval": ev_data},
+                        os.path.join(args.out_dir, "ppo_best.pt"),
+                    )
+                    tag = "  <-- NEW BEST!"
+                torch.save(
+                    {"model_state": model.state_dict(), "config": cfg, "update": upd, "eval": ev_data},
+                    os.path.join(args.out_dir, "ppo_latest.pt"),
+                )
+                print(f"  [EVAL upd={upd:03d}] {ev_msg}{tag}", flush=True)
+
+    finally:
+        env.close()
+
+
+if __name__ == "__main__":
+    main()

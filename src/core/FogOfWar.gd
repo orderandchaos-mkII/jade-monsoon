@@ -10,6 +10,14 @@ static func compute_visibility(state: Dictionary, player_idx: int) -> Dictionary
 	var height: int = int(state["map"]["height"])
 	var tiles: Dictionary = state["map"]["tiles"]
 	var visible_recon: Dictionary = {}  # tile_key -> highest recon power seeing this tile
+	if bool(state.get("reveal_all", false)):
+		for k in tiles.keys():
+			visible_recon[k] = 6
+		var det_all: Dictionary = {}
+		for aid in state.get("armies", {}).keys():
+			det_all[aid] = true
+		return {"visible": visible_recon, "detected_armies": det_all}
+
 	var weather := str(state.get("weather", ""))
 	var is_squall := (weather == "monsoon_squall")
 	var is_ion := (weather == "ion_storm")
@@ -23,7 +31,9 @@ static func compute_visibility(state: Dictionary, player_idx: int) -> Dictionary
 		if is_squall:
 			best_recon = maxi(1, best_recon - 1)
 		var sight_radius := clampi(best_recon, 1, 5)
-		_project_sight(pos, sight_radius, best_recon, width, height, tiles, visible_recon)
+		var is_fly := MatchEngine.is_flying_army(army)
+		var has_rad := (not is_ion) and _army_has_radar(army)
+		_project_sight(pos, sight_radius, best_recon, width, height, tiles, visible_recon, is_fly, has_rad)
 
 	for k in tiles.keys():
 		var tile: Dictionary = tiles[k]
@@ -31,14 +41,15 @@ static func compute_visibility(state: Dictionary, player_idx: int) -> Dictionary
 		if not fac.is_empty() and int(fac.get("owner", -1)) == player_idx:
 			var pos := HexMath.parse_key(k)
 			var recon := int(fac.get("recon", 2))
-			if not is_ion and _has_ability(fac, "radar_array"):
+			var has_rad_f := (not is_ion) and _has_ability(fac, "radar_array")
+			if has_rad_f:
 				recon += 2
 			if str(tile.get("terrain", "")) == "ridge":
 				recon += 1
 			if is_squall:
 				recon = maxi(1, recon - 1)
 			var radius := clampi(recon, 1, 5)
-			_project_sight(pos, radius, recon, width, height, tiles, visible_recon)
+			_project_sight(pos, radius, recon, width, height, tiles, visible_recon, false, has_rad_f)
 
 	# 2. Check stealth detection on enemy armies
 	var detected_armies: Dictionary = {}
@@ -73,15 +84,40 @@ static func _project_sight(
 	width: int,
 	height: int,
 	tiles: Dictionary,
-	out_visible: Dictionary
+	out_visible: Dictionary,
+	is_flying: bool = false,
+	has_radar: bool = false
 ) -> void:
+	var orig_tile: Dictionary = tiles.get(HexMath.key(origin), {})
+	var orig_ridge: bool = str(orig_tile.get("terrain", "")) == "ridge"
 	for pos in HexMath.hexes_in_radius(origin, radius, width, height):
 		var dist := HexMath.distance(origin, pos)
 		var tk := HexMath.key(pos)
 		var tile: Dictionary = tiles.get(tk, {})
-		# Dense Canopy dampens long-range spotting beyond range 2 unless high recon
+		# Ground vision is shadowed behind intervening Highland Ridges and Smoke curtains.
+		# Active Radar Arrays penetrate Smoke curtains, while only Flying recon looks over Highland Ridges!
+		if dist >= 2 and not is_flying:
+			var tgt_ridge: bool = str(tile.get("terrain", "")) == "ridge"
+			var lines := HexMath.interior_hex_lines(origin, pos)
+			var any_clear := false
+			for line in lines:
+				var blocked := false
+				for hp in line:
+					var ht: Dictionary = tiles.get(HexMath.key(hp), {})
+					if not has_radar and not ht.get("smoke", {}).is_empty():
+						blocked = true
+						break
+					if str(ht.get("terrain", "")) == "ridge" and not (orig_ridge and tgt_ridge):
+						blocked = true
+						break
+				if not blocked:
+					any_clear = true
+					break
+			if not any_clear:
+				continue
+		# Dense Canopy and Tactical Smoke dampen long-range spotting beyond range 2
 		var effective_recon := recon_power - maxi(0, dist - 2)
-		if dist > 1 and str(tile.get("terrain", "")) == "canopy":
+		if dist > 1 and (str(tile.get("terrain", "")) == "canopy" or not tile.get("smoke", {}).is_empty()):
 			effective_recon -= 1
 		if dist == 0:
 			effective_recon = maxi(effective_recon, recon_power + 1)
@@ -89,6 +125,14 @@ static func _project_sight(
 			var prev := int(out_visible.get(tk, -99))
 			if effective_recon > prev:
 				out_visible[tk] = maxi(1, effective_recon)
+
+
+static func _army_has_radar(army: Dictionary) -> bool:
+	for u in army.get("units", []):
+		if _has_ability(u, "radar_array"):
+			return true
+	var h: Dictionary = army.get("hero", {})
+	return not h.is_empty() and _has_ability(h, "radar_array")
 
 
 static func _army_recon(army: Dictionary, tile: Dictionary, radar_active: bool = true) -> int:
@@ -124,7 +168,8 @@ static func _army_stealth(army: Dictionary, tile: Dictionary) -> int:
 	if min_s == 99 or min_s <= 0:
 		return 0
 	var terrain_mod := HexMath.terrain_stealth_mod(str(tile.get("terrain", "clearing")))
-	return maxi(0, min_s + terrain_mod)
+	var smoke_mod := 2 if not tile.get("smoke", {}).is_empty() else 0
+	return maxi(0, min_s + terrain_mod + smoke_mod)
 
 
 static func _has_adjacent_friendly(state: Dictionary, player_idx: int, pos: Vector2i) -> bool:
@@ -157,6 +202,11 @@ static func project_for_player(state: Dictionary, player_idx: int) -> Dictionary
 
 	var enemy_idx := 1 - player_idx
 	var spy_active: bool = int(state["players"][player_idx].get("spy_intel_rounds", 0)) > 0
+	var sup0 := MatchEngine.compute_supplied_hexes_for_state(state, 0)
+	var sup1 := MatchEngine.compute_supplied_hexes_for_state(state, 1)
+	var inc0 := MatchEngine.compute_player_income_breakdown(state, 0, sup0, sup1)
+	var inc1 := MatchEngine.compute_player_income_breakdown(state, 1, sup0, sup1)
+	var incomes := [inc0, inc1]
 
 	# Sanitize tiles
 	var view_tiles: Dictionary = {}
@@ -173,8 +223,11 @@ static func project_for_player(state: Dictionary, player_idx: int) -> Dictionary
 				"resource": {},
 				"is_grove": t["is_grove"], # Orbital scans show Resonance Groves!
 				"owner": -1,
+				"grove_scoring_owner": -1,
+				"grove_contested": false,
 				"facility": {},
 				"enclave": {},
+				"smoke": {},
 			}
 		else:
 			var fac_copy: Dictionary = {}
@@ -188,6 +241,8 @@ static func project_for_player(state: Dictionary, player_idx: int) -> Dictionary
 			var enclave_copy: Dictionary = {}
 			if is_vis and not t.get("enclave", {}).is_empty():
 				enclave_copy = t["enclave"].duplicate(true)
+			var g_score_own: int = MatchEngine.compute_grove_scoring_owner(state, k, sup0, sup1) if bool(t["is_grove"]) else -1
+			var g_contested: bool = MatchEngine.is_grove_contested(state, k) if bool(t["is_grove"]) else false
 			view_tiles[k] = {
 				"x": t["x"],
 				"y": t["y"],
@@ -195,9 +250,12 @@ static func project_for_player(state: Dictionary, player_idx: int) -> Dictionary
 				"terrain": t["terrain"],
 				"resource": t["resource"].duplicate(true),
 				"is_grove": t["is_grove"],
-				"owner": t["owner"] if is_vis or t["is_grove"] else -1,
+				"owner": g_score_own if bool(t["is_grove"]) else (t["owner"] if is_vis else -1),
+				"grove_scoring_owner": g_score_own,
+				"grove_contested": g_contested,
 				"facility": fac_copy,
 				"enclave": enclave_copy,
+				"smoke": t.get("smoke", {}).duplicate(true),
 			}
 
 	# Sanitize armies
@@ -213,6 +271,9 @@ static func project_for_player(state: Dictionary, player_idx: int) -> Dictionary
 		if i == player_idx:
 			var self_copy := p.duplicate(true)
 			self_copy["deck_count"] = p["deck"].size()
+			self_copy["income"] = incomes[i]
+			self_copy["vp_per_round"] = int(incomes[i]["vp_per_round"])
+			self_copy["groves_held"] = int(incomes[i]["groves_held"])
 			self_copy.erase("deck") # Don't even leak future draw order to client
 			view_players.append(self_copy)
 		else:
@@ -222,6 +283,8 @@ static func project_for_player(state: Dictionary, player_idx: int) -> Dictionary
 				"primary_faction": p["primary_faction"],
 				"factions": p["factions"].duplicate(),
 				"vp": p["vp"],
+				"vp_per_round": int(incomes[i]["vp_per_round"]),
+				"groves_held": int(incomes[i]["groves_held"]),
 				"ap": p["ap"],
 				"max_ap": p["max_ap"],
 				"hand_limit": p["hand_limit"],

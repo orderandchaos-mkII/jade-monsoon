@@ -8,16 +8,16 @@ const PRESETS := {
 		"name": "Blitz Delta (30-45m)",
 		"width": 11,
 		"height": 7,
-		"vp_target": 14,
+		"vp_target": 10,
 		"max_rounds": 16,
-		"groves": 3,
+		"groves": 5,
 		"enclaves": 4,
 	},
 	"standard": {
 		"name": "Monsoon Sector (45-90m)",
 		"width": 13,
 		"height": 9,
-		"vp_target": 28,
+		"vp_target": 14,
 		"max_rounds": 22,
 		"groves": 5,
 		"enclaves": 6,
@@ -26,7 +26,7 @@ const PRESETS := {
 		"name": "Deep Canopy (75-110m)",
 		"width": 15,
 		"height": 11,
-		"vp_target": 32,
+		"vp_target": 16,
 		"max_rounds": 26,
 		"groves": 5,
 		"enclaves": 8,
@@ -43,7 +43,7 @@ const NEUTRAL_ENCLAVES := [
 			"faction": "neutral",
 			"card_type": "unit",
 			"subtype": "infantry",
-			"attack": 4, "defense": 4, "hp": 3, "max_hp": 3,
+			"attack": 2, "defense": 2, "hp": 3, "max_hp": 3,
 			"range": 1, "move": 2, "recon": 3, "stealth": 2,
 			"abilities": ["combined_arms"],
 		}
@@ -57,7 +57,7 @@ const NEUTRAL_ENCLAVES := [
 			"faction": "neutral",
 			"card_type": "unit",
 			"subtype": "air",
-			"attack": 5, "defense": 4, "hp": 3, "max_hp": 3,
+			"attack": 3, "defense": 2, "hp": 3, "max_hp": 3,
 			"range": 2, "move": 3, "recon": 4, "stealth": 0,
 			"supply_range": 1,
 			"abilities": ["airlift"],
@@ -72,7 +72,7 @@ const NEUTRAL_ENCLAVES := [
 			"faction": "neutral",
 			"card_type": "unit",
 			"subtype": "recon",
-			"attack": 4, "defense": 4, "hp": 3, "max_hp": 3,
+			"attack": 2, "defense": 2, "hp": 3, "max_hp": 3,
 			"range": 1, "move": 3, "recon": 4, "stealth": 4,
 			"abilities": ["regen", "stealth_strike"],
 		}
@@ -86,7 +86,7 @@ const NEUTRAL_ENCLAVES := [
 			"faction": "neutral",
 			"card_type": "unit",
 			"subtype": "armor",
-			"attack": 5, "defense": 6, "hp": 4, "max_hp": 4,
+			"attack": 3, "defense": 3, "hp": 4, "max_hp": 4,
 			"range": 2, "move": 2, "recon": 2, "stealth": 0,
 			"abilities": ["heavy_armor"],
 		}
@@ -130,12 +130,12 @@ static func generate(preset_id: String, map_seed: int) -> Dictionary:
 	tiles[HexMath.key(hq0)]["terrain"] = "clearing"
 	tiles[HexMath.key(hq1)]["terrain"] = "clearing"
 
-	# 3. Guarantee fair starter resource rings around both HQs (all 4 resource types within distance 2)
+	# 3. Guarantee fair starter resource rings around both HQs (modest yield-1 backyard nodes; contested mid-map stays yield 2-3!)
 	var starter_offsets := [
-		[Vector2i(1, -1), "manpower", 2],
-		[Vector2i(1, 1), "alloy", 2],
-		[Vector2i(0, -2), "juice", 2],
-		[Vector2i(0, 2), "resin", 2],
+		[Vector2i(1, -1), "manpower", 1],
+		[Vector2i(1, 1), "alloy", 1],
+		[Vector2i(0, -2), "juice", 1],
+		[Vector2i(0, 2), "resin", 1],
 	]
 	for item in starter_offsets:
 		var off: Vector2i = item[0]
@@ -146,21 +146,31 @@ static func generate(preset_id: String, map_seed: int) -> Dictionary:
 		tiles[HexMath.key(p0)]["resource"] = {"type": rtype, "yield": ryield}
 		tiles[HexMath.key(p1)]["resource"] = {"type": rtype, "yield": ryield}
 
-	# 4. Place contested Resin Groves / Orbital Relays (VP Objectives) along central belt
-	var grove_positions: Array[Vector2i] = [Vector2i(mid_x, mid_y)]
+	# 4. Place 5 Contested Resin Groves in an exact 180-degree odd-r Central Quincunx:
+	#    - Center Hub (Spore Bloom: +0 DEF — exposed tug-of-war anchor)
+	#    - North Flanks (Highland Ridge: +1 DEF, +1 Recon — air-cav & firepower lane)
+	#    - South Flanks (Dense Canopy: +1 DEF, +2 Stealth — ambush & infiltration lane)
+	var center_g := Vector2i(mid_x, mid_y)
+	var grove_specs: Array = [[center_g, "spore"]]
 	var grove_count: int = int(preset["groves"])
-	if grove_count >= 3:
-		grove_positions.append(Vector2i(mid_x, 1))
-		grove_positions.append(Vector2i(mid_x, height - 2))
 	if grove_count >= 5:
-		grove_positions.append(Vector2i(mid_x - 2, maxi(1, mid_y - 2)))
-		grove_positions.append(Vector2i(mid_x + 2, mini(height - 2, mid_y + 2)))
+		var ny := maxi(1, mid_y - 2)
+		var sy := mini(height - 2, mid_y + 2)
+		grove_specs.append([Vector2i(mid_x - 1, ny), "ridge"])
+		grove_specs.append([Vector2i(mid_x + 1, ny), "ridge"])
+		grove_specs.append([Vector2i(mid_x - 1, sy), "canopy"])
+		grove_specs.append([Vector2i(mid_x + 1, sy), "canopy"])
+	elif grove_count >= 3:
+		grove_specs.append([Vector2i(mid_x, 1), "ridge"])
+		grove_specs.append([Vector2i(mid_x, height - 2), "canopy"])
 
-	for gp in grove_positions:
+	for gs in grove_specs:
+		var gp: Vector2i = gs[0]
+		var gter: String = str(gs[1])
 		var gk := HexMath.key(gp)
 		tiles[gk]["is_grove"] = true
-		tiles[gk]["terrain"] = "spore" if gp == Vector2i(mid_x, mid_y) else "ruins"
-		tiles[gk]["resource"] = {"type": "resin", "yield": 3}
+		tiles[gk]["terrain"] = gter
+		tiles[gk]["resource"] = {"type": "resin", "yield": 2}
 
 	# 5. Sprinkle mirrored mid-map resource caches
 	var res_types := ["manpower", "alloy", "juice", "resin"]
@@ -213,6 +223,45 @@ static func generate(preset_id: String, map_seed: int) -> Dictionary:
 		"height": height,
 		"vp_target": int(preset["vp_target"]),
 		"max_rounds": int(preset["max_rounds"]),
+		"hq_spawns": [hq0, hq1],
+		"tiles": tiles,
+	}
+
+
+static func build_custom_map(spec: Dictionary) -> Dictionary:
+	var width: int = int(spec.get("width", 7))
+	var height: int = int(spec.get("height", 5))
+	var def_ter: String = str(spec.get("default_terrain", "canopy"))
+	var tiles: Dictionary = {}
+	for y in range(height):
+		for x in range(width):
+			var pos := Vector2i(x, y)
+			tiles[HexMath.key(pos)] = _make_tile(pos, def_ter)
+
+	var overrides: Dictionary = spec.get("tiles", {})
+	for k in overrides.keys():
+		if not tiles.has(k):
+			continue
+		var ov: Dictionary = overrides[k]
+		if ov.has("terrain"):
+			tiles[k]["terrain"] = str(ov["terrain"])
+		if ov.has("resource"):
+			tiles[k]["resource"] = ov["resource"].duplicate(true)
+		if ov.has("is_grove"):
+			tiles[k]["is_grove"] = bool(ov["is_grove"])
+		if ov.has("enclave") and ov["enclave"] is Dictionary:
+			tiles[k]["enclave"] = ov["enclave"].duplicate(true)
+
+	var raw_hqs: Array = spec.get("hq_spawns", ["1,2", "5,2"])
+	var hq0 := HexMath.parse_key(str(raw_hqs[0]))
+	var hq1 := HexMath.parse_key(str(raw_hqs[1]))
+	return {
+		"preset": str(spec.get("preset", "tutorial")),
+		"seed": int(spec.get("seed", 2026)),
+		"width": width,
+		"height": height,
+		"vp_target": int(spec.get("vp_target", 6)),
+		"max_rounds": int(spec.get("max_rounds", 10)),
 		"hq_spawns": [hq0, hq1],
 		"tiles": tiles,
 	}
