@@ -63,7 +63,7 @@ jobs:
 
       - name: Cache Godot ${{ env.GODOT_VERSION }} headless binary
         id: cache-godot
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.GODOT_DIR }}
           key: godot-linux-x86_64-${{ env.GODOT_VERSION }}
@@ -80,7 +80,7 @@ jobs:
           chmod +x "${GODOT_DIR}"/Godot_v*.x86_64
 
       - name: Cache Godot imported resources
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: .godot/imported
           key: godot-imported-${{ env.GODOT_VERSION }}-${{ hashFiles('assets/**', 'shaders/**', 'export_presets.cfg') }}
