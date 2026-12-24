@@ -528,6 +528,8 @@ func _rarity_border_color() -> Color:
 			return ThemePalette.SIGNAL_RED
 		if play_state == "combat_play_ready":
 			return ThemePalette.SIGNAL_VOLT
+		if play_state == "unaffordable" or play_state == "combat_locked":
+			return ThemePalette.LINE_CRISP
 	match _rarity:
 		"epic":
 			return ThemePalette.RARITY_COLORS["epic"].lerp(_accent, 0.25)
@@ -553,8 +555,8 @@ func _draw_card_graphics() -> void:
 
 	# 1. Clean Smoked Carbon Gradient Fade blending Full-Bleed Art into Lower Plate
 	if (play_state == "unaffordable" or play_state == "combat_wait_enemy" or play_state == "combat_locked") and not selected:
-		# Subtle dark carbon veil on currently non-playable hand cards so live playable cards pop immediately
-		var veil_a := 0.56 if play_state == "combat_locked" else (0.38 if play_state == "combat_wait_enemy" else 0.34)
+		# Clear dim veil on currently non-playable hand cards so playable cards pop at a 0.2s glance!
+		var veil_a := 0.68 if play_state == "combat_locked" else (0.50 if play_state == "unaffordable" else 0.42)
 		c.draw_rect(Rect2(3, 3, w - 6, h - 6), Color(0.02, 0.03, 0.04, veil_a), true)
 	var fade_top := h * 0.42
 	var fade_bot := h * 0.67
@@ -661,7 +663,7 @@ func _draw_card_graphics() -> void:
 			c.draw_rect(Rect2(30.0, 2.0, 44.0, 11.0), ccol, true)
 			c.draw_string(font_m, Vector2(30.0, 10.2), ctag, HORIZONTAL_ALIGNMENT_CENTER, 44, 7, ThemePalette.BG_CARBON)
 		elif play_state == "ready":
-			c.draw_rect(Rect2(30.0, 1.0, 24.0, 2.8), ThemePalette.SIGNAL_VOLT, true)
+			c.draw_rect(Rect2(30.0, 2.0, 32.0, 3.0), ThemePalette.SIGNAL_VOLT, true)
 
 	# 6. Bottom Tactical Graphic-Realism Geometric 4-Cell Tabular Stat Matrix (ATK | DEF | HP | M/R)
 	var ctype := str(card_data.get("card_type", "unit"))

@@ -115,56 +115,40 @@ func _build_ui() -> void:
 	left_vb.add_theme_constant_override("separation", 6)
 	add_child(left_vb)
 
-	# 4A. Top Industrial Signal Ribbon (Live Pill + Orange Index + Emblem + Barcode)
-	var tag_hb := HBoxContainer.new()
-	tag_hb.add_theme_constant_override("separation", 6)
-	tag_hb.alignment = BoxContainer.ALIGNMENT_CENTER
-	left_vb.add_child(tag_hb)
+	# 4A. Hyper-Stylized Swiss Brutalist Eyebrow + Monumental Poster Title Lockup (Tier-3 whisper graphic furniture!)
+	var eye_hb := HBoxContainer.new()
+	eye_hb.add_theme_constant_override("separation", 8)
+	eye_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	left_vb.add_child(eye_hb)
 
-	var tag_pill := PanelContainer.new()
-	var tp_sb := StyleBoxFlat.new()
-	tp_sb.bg_color = ThemePalette.SIGNAL_VOLT
-	tp_sb.content_margin_left = 7
-	tp_sb.content_margin_right = 7
-	tp_sb.content_margin_top = 2
-	tp_sb.content_margin_bottom = 2
-	tag_pill.add_theme_stylebox_override("panel", tp_sb)
-	tag_hb.add_child(tag_pill)
+	var ver_pill := PanelContainer.new()
+	var vp_sb := StyleBoxFlat.new()
+	vp_sb.bg_color = Color(0.06, 0.08, 0.095, 0.88)
+	vp_sb.border_color = ThemePalette.LINE_CRISP
+	vp_sb.set_border_width_all(1)
+	vp_sb.border_width_left = 3
+	vp_sb.content_margin_left = 6
+	vp_sb.content_margin_right = 6
+	vp_sb.content_margin_top = 1
+	vp_sb.content_margin_bottom = 1
+	ver_pill.add_theme_stylebox_override("panel", vp_sb)
+	eye_hb.add_child(ver_pill)
+	var ver_l := Label.new()
+	ver_l.text = "V.09"
+	ThemePalette.style_mono_label(ver_l, 8, ThemePalette.TEXT_MUTED, true)
+	ver_pill.add_child(ver_l)
 
-	var tag_l := Label.new()
-	tag_l.text = "● LIVE TELEMETRY"
-	ThemePalette.style_mono_label(tag_l, 9, ThemePalette.BG_CARBON, true)
-	tag_pill.add_child(tag_l)
+	var eyebrow := Label.new()
+	eyebrow.text = "VESPERA-IV"
+	eyebrow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ThemePalette.style_mono_label(eyebrow, 9, ThemePalette.TEXT_FAINT, true)
+	eye_hb.add_child(eyebrow)
 
-	var idx_pill := PanelContainer.new()
-	var ip_sb := StyleBoxFlat.new()
-	ip_sb.bg_color = ThemePalette.BG_ELEVATED
-	ip_sb.border_color = ThemePalette.LINE_BRIGHT
-	ip_sb.set_border_width_all(1)
-	ip_sb.content_margin_left = 6
-	ip_sb.content_margin_right = 6
-	ip_sb.content_margin_top = 1
-	ip_sb.content_margin_bottom = 1
-	idx_pill.add_theme_stylebox_override("panel", ip_sb)
-	tag_hb.add_child(idx_pill)
+	eye_hb.add_child(GraphicChrome.make_signal_barcode("VESPERA_IV_JM", ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.28), 52.0, 14.0))
+	eye_hb.add_child(GraphicChrome.make_emblem("star4", 16.0, ThemePalette.BG_CARBON, ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.42)))
 
-	var idx_l := Label.new()
-	idx_l.text = "V.09"
-	ThemePalette.style_mono_label(idx_l, 9, ThemePalette.INDUSTRIAL_WHITE, true)
-	idx_pill.add_child(idx_l)
-
-	var coord_l := Label.new()
-	coord_l.text = "VESPERA-IV // SEC.04"
-	coord_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ThemePalette.style_mono_label(coord_l, 9, ThemePalette.TEXT_MUTED, true)
-	tag_hb.add_child(coord_l)
-
-	tag_hb.add_child(GraphicChrome.make_signal_barcode("VESPERA_IV_JM", ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.78), 54.0, 16.0))
-	tag_hb.add_child(GraphicChrome.make_emblem("star4", 18.0, ThemePalette.BG_CARBON, ThemePalette.SIGNAL_VOLT))
-
-	# 4B. Unified Monumental Brutalist Poster Title Lockup (JADE + MONSOON tightly locked — zero mid-title split!)
 	var title_vb := VBoxContainer.new()
-	title_vb.add_theme_constant_override("separation", 0)
+	title_vb.add_theme_constant_override("separation", 6)
 	left_vb.add_child(title_vb)
 
 	var lockup_vb := VBoxContainer.new()
@@ -178,77 +162,32 @@ func _build_ui() -> void:
 
 	var title_top := Label.new()
 	title_top.text = "JADE"
-	ThemePalette.style_title_label(title_top, 82, ThemePalette.INDUSTRIAL_WHITE)
+	ThemePalette.style_title_label(title_top, 84, ThemePalette.INDUSTRIAL_WHITE)
 	top_word_hb.add_child(title_top)
 
-	# Superscript Brutalist Technical Spec Column beside "JADE" (SL24 / Ref 3 motif!)
-	var spec_col := VBoxContainer.new()
-	spec_col.alignment = BoxContainer.ALIGNMENT_CENTER
-	spec_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	spec_col.add_theme_constant_override("separation", 2)
-	top_word_hb.add_child(spec_col)
-
-	var s_code := Label.new()
-	s_code.text = "024"
-	ThemePalette.style_title_label(s_code, 34, ThemePalette.SIGNAL_ORANGE)
-	s_code.remove_theme_color_override("font_shadow_color")
-	spec_col.add_child(s_code)
-
-	var s_line1 := Label.new()
-	s_line1.text = "HEX WARDECK PROTOCOL"
-	ThemePalette.style_mono_label(s_line1, 8, ThemePalette.TEXT_MUTED, true)
-	spec_col.add_child(s_line1)
-
-	var s_line2 := Label.new()
-	s_line2.text = "350 CORE ASSETS // SYNCED"
-	ThemePalette.style_mono_label(s_line2, 8, ThemePalette.TEXT_FAINT)
-	spec_col.add_child(s_line2)
+	# Whisper-contrast brutalist ghosted edition numeral (pure Swiss architectural typography, zero noise!)
+	var ghost_num := Label.new()
+	ghost_num.text = "024"
+	ghost_num.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	ThemePalette.style_title_label(ghost_num, 42, ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.16))
+	ghost_num.remove_theme_color_override("font_shadow_color")
+	top_word_hb.add_child(ghost_num)
 
 	var title_bot := Label.new()
 	title_bot.text = "MONSOON"
-	ThemePalette.style_title_label(title_bot, 82, ThemePalette.SIGNAL_ORANGE)
+	ThemePalette.style_title_label(title_bot, 84, ThemePalette.SIGNAL_VOLT)
 	lockup_vb.add_child(title_bot)
 
-	var rib_pad := Control.new()
-	rib_pad.custom_minimum_size = Vector2(0, 4)
-	title_vb.add_child(rib_pad)
+	var sub_l := Label.new()
+	sub_l.text = "Collectible Hex Wardeck Strategy  ·  1–3 Faction Coalitions"
+	ThemePalette.style_grotesk_label(sub_l, 13, ThemePalette.TEXT_MUTED, false)
+	title_vb.add_child(sub_l)
 
-	# Full-Width Inverted Synthetic Logistics Telemetry Ribbon anchored cleanly BELOW the unified title lockup!
-	title_vb.add_child(GraphicChrome.make_telemetry_ribbon(
-		"SYS:// MONSOON_LIVE",
-		"COALITION_V0.9",
-		"ID: VSP-2389",
-		ThemePalette.INDUSTRIAL_WHITE,
-		ThemePalette.BG_CARBON,
-		19.0
-	))
-
-	# Calibrated Millimeter Ruler Strip + 3-Column Spec Metadata (Ref 3 & Ref 10!)
-	left_vb.add_child(GraphicChrome.make_ruler_strip(ThemePalette.SIGNAL_ORANGE, 10.0, 0.31, true))
-
-	var meta3 := HBoxContainer.new()
-	meta3.add_theme_constant_override("separation", 8)
-	left_vb.add_child(meta3)
-	for pair in [
-		["CLASS", "TACTICAL HEX"],
-		["COALITIONS", "1–3 FACTIONS"],
-		["LINK", "SOLO · ENET P2P"],
-	]:
-		var mvb := VBoxContainer.new()
-		mvb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		mvb.add_theme_constant_override("separation", 0)
-		var mk := Label.new()
-		mk.text = str(pair[0])
-		ThemePalette.style_mono_label(mk, 7, ThemePalette.TEXT_FAINT, true)
-		mvb.add_child(mk)
-		var mv := Label.new()
-		mv.text = str(pair[1])
-		ThemePalette.style_mono_label(mv, 9, ThemePalette.INDUSTRIAL_WHITE, true)
-		mvb.add_child(mv)
-		meta3.add_child(mvb)
+	# Whisper-contrast calibrated Swiss millimeter ruler hairline!
+	title_vb.add_child(GraphicChrome.make_ruler_strip(ThemePalette.SIGNAL_VOLT, 9.0, 0.28, true))
 
 	var gap := Control.new()
-	gap.custom_minimum_size = Vector2(0, 2)
+	gap.custom_minimum_size = Vector2(0, 6)
 	left_vb.add_child(gap)
 
 	# 4C. Bespoke Brutalist Command Rail Buttons (01 Pure Signal Orange Hero / 02 & 03 Forged Graphite + White!)
@@ -460,11 +399,6 @@ func _build_ui() -> void:
 	chdr_hb.add_theme_constant_override("separation", 6)
 	c_vb.add_child(chdr_hb)
 
-	var c_tag := Label.new()
-	c_tag.text = "C/01"
-	ThemePalette.style_mono_label(c_tag, 9, ThemePalette.SIGNAL_ORANGE, true)
-	chdr_hb.add_child(c_tag)
-
 	var chdr := Label.new()
 	chdr.text = "FIELD CONTRACTS"
 	chdr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -485,7 +419,7 @@ func _build_ui() -> void:
 	ThemePalette.style_mono_label(_contracts_count_lbl, 9, ThemePalette.BG_CARBON, true)
 	cnt_pill.add_child(_contracts_count_lbl)
 
-	c_vb.add_child(GraphicChrome.make_ruler_strip(ThemePalette.SIGNAL_ORANGE, 8.0, -1.0, false))
+	c_vb.add_child(GraphicChrome.make_ruler_strip(ThemePalette.SIGNAL_VOLT, 8.0, -1.0, false))
 
 	_contracts_box = VBoxContainer.new()
 	_contracts_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -523,23 +457,15 @@ func _build_ui() -> void:
 	bot_hb.alignment = BoxContainer.ALIGNMENT_CENTER
 	add_child(bot_hb)
 
-	# Module A: Split-Flap Odometer SCRIP Counter (XCR1 motif!)
+	# Module A: Split-Flap Odometer SCRIP Counter
 	var scrip_hb := HBoxContainer.new()
 	scrip_hb.add_theme_constant_override("separation", 7)
 	scrip_hb.alignment = BoxContainer.ALIGNMENT_CENTER
 	bot_hb.add_child(scrip_hb)
-	var scrip_lbl_v := VBoxContainer.new()
-	scrip_lbl_v.alignment = BoxContainer.ALIGNMENT_CENTER
-	scrip_lbl_v.add_theme_constant_override("separation", 0)
 	var sc_t := Label.new()
 	sc_t.text = "SCRIP"
-	ThemePalette.style_mono_label(sc_t, 8, ThemePalette.SIGNAL_ORANGE, true)
-	scrip_lbl_v.add_child(sc_t)
-	var sc_u := Label.new()
-	sc_u.text = "CRDT"
-	ThemePalette.style_mono_label(sc_u, 7, ThemePalette.TEXT_FAINT)
-	scrip_lbl_v.add_child(sc_u)
-	scrip_hb.add_child(scrip_lbl_v)
+	ThemePalette.style_mono_label(sc_t, 9, ThemePalette.SIGNAL_VOLT, true)
+	scrip_hb.add_child(sc_t)
 	_scrip_odo = GraphicChrome.make_odometer_counter(0, 4, true, 18.0, 26.0, ThemePalette.BONE_WHITE, ThemePalette.SIGNAL_VOLT)
 	scrip_hb.add_child(_scrip_odo)
 
@@ -550,18 +476,10 @@ func _build_ui() -> void:
 	scrap_hb.add_theme_constant_override("separation", 7)
 	scrap_hb.alignment = BoxContainer.ALIGNMENT_CENTER
 	bot_hb.add_child(scrap_hb)
-	var scrap_lbl_v := VBoxContainer.new()
-	scrap_lbl_v.alignment = BoxContainer.ALIGNMENT_CENTER
-	scrap_lbl_v.add_theme_constant_override("separation", 0)
 	var sr_t := Label.new()
 	sr_t.text = "SCRAP"
-	ThemePalette.style_mono_label(sr_t, 8, ThemePalette.INDUSTRIAL_WHITE, true)
-	scrap_lbl_v.add_child(sr_t)
-	var sr_u := Label.new()
-	sr_u.text = "SLVG"
-	ThemePalette.style_mono_label(sr_u, 7, ThemePalette.TEXT_FAINT)
-	scrap_lbl_v.add_child(sr_u)
-	scrap_hb.add_child(scrap_lbl_v)
+	ThemePalette.style_mono_label(sr_t, 9, ThemePalette.TEXT_MUTED, true)
+	scrap_hb.add_child(sr_t)
 	_scrap_odo = GraphicChrome.make_odometer_counter(0, 4, false, 18.0, 26.0, ThemePalette.INDUSTRIAL_WHITE, ThemePalette.INDUSTRIAL_WHITE)
 	scrap_hb.add_child(_scrap_odo)
 
@@ -597,7 +515,7 @@ func _build_ui() -> void:
 	ThemePalette.style_mono_label(_deck_meta_lbl, 8, ThemePalette.TEXT_MUTED, true)
 	deck_col.add_child(_deck_meta_lbl)
 
-	bot_hb.add_child(GraphicChrome.make_data_matrix("JM_VSP_2389_HUB", ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.85), 32.0))
+	bot_hb.add_child(GraphicChrome.make_data_matrix("JM_VSP_2389_HUB", ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.34), 30.0))
 
 
 func _make_vbar() -> ColorRect:

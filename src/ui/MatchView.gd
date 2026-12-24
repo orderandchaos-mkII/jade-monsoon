@@ -73,6 +73,12 @@ var _inspected_hex_key: String = ""
 var _bribe_enclave_btn: Button = null
 var _log_count_lbl: Label
 var _log_rtl: RichTextLabel
+var _log_frame: PanelContainer
+var _log_toggle_btn: Button
+var _top_bar_dim_nodes: Array[Control] = []
+var _combat_log_panel: PanelContainer
+var _combat_log_toggle_btn: Button
+var _combat_log_expanded: bool = false
 var _toast_panel: PanelContainer
 var _toast_lbl: Label
 var _toast_timer: float = 0.0
@@ -215,6 +221,8 @@ func _build_ui() -> void:
 	rnd_sb.content_margin_bottom = 3
 	rnd_slab.add_theme_stylebox_override("panel", rnd_sb)
 	top_left.add_child(rnd_slab)
+	_top_bar_dim_nodes.clear()
+	_top_bar_dim_nodes.append(rnd_slab)
 
 	var rnd_vb := VBoxContainer.new()
 	rnd_vb.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -256,6 +264,7 @@ func _build_ui() -> void:
 	vp_pad.add_theme_constant_override("margin_bottom", 4)
 	top_left.add_child(vp_pad)
 	_vp_pad = vp_pad
+	_top_bar_dim_nodes.append(vp_pad)
 
 	var vp_vb := VBoxContainer.new()
 	vp_vb.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -339,6 +348,7 @@ func _build_ui() -> void:
 	ph_pad.add_theme_constant_override("margin_top", 5)
 	ph_pad.add_theme_constant_override("margin_bottom", 4)
 	top_left.add_child(ph_pad)
+	_top_bar_dim_nodes.append(ph_pad)
 
 	var ph_vb := VBoxContainer.new()
 	ph_vb.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -459,6 +469,7 @@ func _build_ui() -> void:
 	ap_pad.add_theme_constant_override("margin_top", 4)
 	ap_pad.add_theme_constant_override("margin_bottom", 4)
 	top_left.add_child(ap_pad)
+	_top_bar_dim_nodes.append(ap_pad)
 
 	var ap_hb := HBoxContainer.new()
 	ap_hb.add_theme_constant_override("separation", 9)
@@ -498,6 +509,7 @@ func _build_ui() -> void:
 	top_right.add_theme_constant_override("margin_top", 6)
 	top_right.add_theme_constant_override("margin_bottom", 6)
 	top_root.add_child(top_right)
+	_top_bar_dim_nodes.append(top_right)
 
 	var tr_hb := HBoxContainer.new()
 	tr_hb.add_theme_constant_override("separation", 6)
@@ -815,8 +827,11 @@ func _build_ui() -> void:
 	_context_actions.add_theme_constant_override("separation", 4)
 	side_vb.add_child(_context_actions)
 
-	# --- MODULE C: STRUCTURED TELEMETRY FEED ---
-	side_vb.add_child(GraphicChrome.make_hatch_divider(ThemePalette.INDUSTRIAL_WHITE, 5.0))
+	# --- MODULE C: COMPACT COLLAPSIBLE MATCH LOG (zero barcode clutter!) ---
+	var log_rule := ColorRect.new()
+	log_rule.custom_minimum_size = Vector2(0, 1)
+	log_rule.color = ThemePalette.LINE_CRISP
+	side_vb.add_child(log_rule)
 
 	var log_hdr_hb := HBoxContainer.new()
 	log_hdr_hb.add_theme_constant_override("separation", 6)
@@ -824,23 +839,35 @@ func _build_ui() -> void:
 	side_vb.add_child(log_hdr_hb)
 
 	var log_hdr := Label.new()
-	log_hdr.text = "TELEMETRY // FEED"
-	ThemePalette.style_expanded_label(log_hdr, 8, ThemePalette.INDUSTRIAL_WHITE)
+	log_hdr.text = "MATCH LOG"
+	ThemePalette.style_expanded_label(log_hdr, 8, ThemePalette.TEXT_MUTED)
 	log_hdr_hb.add_child(log_hdr)
 
 	_log_count_lbl = Label.new()
-	_log_count_lbl.text = "00 EVT"
+	_log_count_lbl.text = "00"
 	_log_count_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_log_count_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	ThemePalette.style_mono_label(_log_count_lbl, 8, ThemePalette.TEXT_MUTED)
+	ThemePalette.style_mono_label(_log_count_lbl, 8, ThemePalette.TEXT_FAINT)
 	log_hdr_hb.add_child(_log_count_lbl)
 
-	log_hdr_hb.add_child(GraphicChrome.make_signal_barcode("TELEM_FEED_JM", ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.55), 42.0, 10.0))
+	_log_toggle_btn = Button.new()
+	_log_toggle_btn.text = "HIDE"
+	_log_toggle_btn.custom_minimum_size = Vector2(46, 18)
+	ThemePalette.apply_button_theme(_log_toggle_btn, ThemePalette.LINE_BRIGHT)
+	_log_toggle_btn.add_theme_font_size_override("font_size", 9)
+	_log_toggle_btn.pressed.connect(func():
+		NoirAudio.play_sfx("click")
+		if _log_frame != null:
+			_log_frame.visible = not _log_frame.visible
+			_log_toggle_btn.text = "HIDE" if _log_frame.visible else "SHOW"
+	)
+	log_hdr_hb.add_child(_log_toggle_btn)
 
-	var log_frame := PanelContainer.new()
-	log_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	log_frame.add_theme_stylebox_override("panel", ThemePalette.make_panel_style(ThemePalette.BG_VOID, ThemePalette.LINE_FAINT, 1, 0, 7))
-	side_vb.add_child(log_frame)
+	_log_frame = PanelContainer.new()
+	_log_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_log_frame.add_theme_stylebox_override("panel", ThemePalette.make_panel_style(ThemePalette.BG_VOID, ThemePalette.LINE_FAINT, 1, 0, 7))
+	side_vb.add_child(_log_frame)
+	var log_frame := _log_frame
 
 	_log_rtl = RichTextLabel.new()
 	_log_rtl.bbcode_enabled = true
@@ -896,7 +923,7 @@ func _build_ui() -> void:
 	_tray_bg.draw.connect(_draw_hand_tray_bg)
 	hand_root.add_child(_tray_bg)
 
-	# Crisp 22px Tray Header Strip
+	# Crisp 22px Tray Header Strip (clean single-line status, zero redundant count badges or keybind spam!)
 	var tray_hdr := HBoxContainer.new()
 	tray_hdr.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	tray_hdr.offset_left = 12
@@ -908,47 +935,26 @@ func _build_ui() -> void:
 	tray_hdr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hand_root.add_child(tray_hdr)
 
-	var tc_pill := PanelContainer.new()
-	var tcp_sb := StyleBoxFlat.new()
-	tcp_sb.bg_color = ThemePalette.SIGNAL_VOLT
-	tcp_sb.content_margin_left = 6
-	tcp_sb.content_margin_right = 6
-	tcp_sb.content_margin_top = 0
-	tcp_sb.content_margin_bottom = 0
-	tc_pill.add_theme_stylebox_override("panel", tcp_sb)
-	tc_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	tray_hdr.add_child(tc_pill)
-
-	_tray_count_lbl = Label.new()
-	_tray_count_lbl.text = "00"
-	_tray_count_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ThemePalette.style_header_label(_tray_count_lbl, 13, ThemePalette.BG_CARBON)
-	tc_pill.add_child(_tray_count_lbl)
-
 	var tray_tag := Label.new()
-	tray_tag.text = "ACTIVE HAND"
+	tray_tag.text = "HAND"
 	tray_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ThemePalette.style_expanded_label(tray_tag, 8, ThemePalette.BONE_WHITE)
+	ThemePalette.style_expanded_label(tray_tag, 8, ThemePalette.TEXT_MUTED)
 	tray_hdr.add_child(tray_tag)
 
-	var tray_sl := Label.new()
-	tray_sl.text = "//"
-	tray_sl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ThemePalette.style_mono_label(tray_sl, 9, ThemePalette.SIGNAL_VOLT, true)
-	tray_hdr.add_child(tray_sl)
-
 	_tray_status_lbl = Label.new()
-	_tray_status_lbl.text = "COMMAND TRAY READY"
+	_tray_status_lbl.text = "READY"
 	_tray_status_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_tray_status_lbl.clip_text = true
 	_tray_status_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ThemePalette.style_mono_label(_tray_status_lbl, 8, ThemePalette.TEXT_MUTED)
+	ThemePalette.style_mono_label(_tray_status_lbl, 8, ThemePalette.SIGNAL_VOLT, true)
 	tray_hdr.add_child(_tray_status_lbl)
 
+	_tray_count_lbl = Label.new()
+	_tray_count_lbl.visible = false
+	tray_hdr.add_child(_tray_count_lbl)
+
 	_tray_hint_lbl = Label.new()
-	_tray_hint_lbl.text = "[LMB] DEPLOY   ·   [RMB] 3D INSPECT"
-	_tray_hint_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ThemePalette.style_mono_label(_tray_hint_lbl, 8, ThemePalette.TEXT_FAINT)
+	_tray_hint_lbl.visible = false
 	tray_hdr.add_child(_tray_hint_lbl)
 
 	# Dynamic Centered Card Stage (clip_contents = false so hovered cards rise & pop smoothly above the rail!)
@@ -988,15 +994,13 @@ func _build_ui() -> void:
 
 	var dh_l := Label.new()
 	dh_l.text = "WARDECK"
-	ThemePalette.style_expanded_label(dh_l, 9, ThemePalette.INDUSTRIAL_WHITE)
+	ThemePalette.style_expanded_label(dh_l, 8, ThemePalette.TEXT_MUTED)
 	d_hdr.add_child(dh_l)
 
 	_coalition_pips_box = HBoxContainer.new()
 	_coalition_pips_box.add_theme_constant_override("separation", 3)
 	_coalition_pips_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	d_hdr.add_child(_coalition_pips_box)
-
-	d_hdr.add_child(GraphicChrome.make_signal_barcode("WARDECK_DOCK", ThemePalette.BONE_WHITE * Color(1, 1, 1, 0.55), 52.0, 11.0))
 
 	# Main Wardeck Split: Left Physical Draw Stack + Right Hand Slots, Secondary Stats & Tactic Synthesizer
 	var dock_hb := HBoxContainer.new()
@@ -1102,38 +1106,21 @@ func _build_ui() -> void:
 	dock_rvb.add_theme_constant_override("separation", 8)
 	dock_hb.add_child(dock_rvb)
 
-	# 1. Segmented Hand Capacity Gauge (matching Header AP style!)
-	var hc_vb := VBoxContainer.new()
-	hc_vb.add_theme_constant_override("separation", 3)
-	dock_rvb.add_child(hc_vb)
+	# 1. Single Canonical Hand Counter + Discard/Forces (replaces 4x duplicated hand count & 8-pip bar!)
+	var hand_cell_hb := HBoxContainer.new()
+	hand_cell_hb.add_theme_constant_override("separation", 6)
+	dock_rvb.add_child(hand_cell_hb)
+	_hand_count_lbl = _add_dock_stat_cell(hand_cell_hb, "HAND", "0/8", ThemePalette.SIGNAL_VOLT)
+	_forces_stat_lbl = _add_dock_stat_cell(hand_cell_hb, "FORCES", "00", ThemePalette.INDUSTRIAL_WHITE)
 
-	var hc_hdr := HBoxContainer.new()
-	hc_hdr.alignment = BoxContainer.ALIGNMENT_CENTER
-	hc_vb.add_child(hc_hdr)
-	var hc_tag := Label.new()
-	hc_tag.text = "HAND SLOTS"
-	hc_tag.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ThemePalette.style_mono_label(hc_tag, 8, ThemePalette.TEXT_MUTED, true)
-	hc_hdr.add_child(hc_tag)
-	_hand_count_lbl = Label.new()
-	_hand_count_lbl.text = "00/08"
-	ThemePalette.style_title_label(_hand_count_lbl, 17, ThemePalette.SIGNAL_VOLT)
-	_hand_count_lbl.remove_theme_color_override("font_shadow_color")
-	hc_hdr.add_child(_hand_count_lbl)
-
-	_hand_cap_meter = Control.new()
-	_hand_cap_meter.custom_minimum_size = Vector2(0, 15)
-	_hand_cap_meter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_hand_cap_meter.draw.connect(_draw_hand_cap_meter)
-	hc_vb.add_child(_hand_cap_meter)
-
-	# 2. Secondary 2-Cell Telemetry Matrix: DISCARD + ACTIVE FORCES (zero duplicate Deck number!)
 	var stats_hb := HBoxContainer.new()
 	stats_hb.add_theme_constant_override("separation", 6)
 	dock_rvb.add_child(stats_hb)
-
 	_discard_stat_lbl = _add_dock_stat_cell(stats_hb, "DISCARD", "00", ThemePalette.TEXT_MUTED)
-	_forces_stat_lbl = _add_dock_stat_cell(stats_hb, "FORCES", "00", ThemePalette.INDUSTRIAL_WHITE)
+
+	_hand_cap_meter = Control.new()
+	_hand_cap_meter.visible = false
+	dock_rvb.add_child(_hand_cap_meter)
 
 	var dock_sp := Control.new()
 	dock_sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1265,7 +1252,7 @@ func _build_bid_modal() -> void:
 	vb.add_theme_constant_override("separation", 9)
 	pad.add_child(vb)
 
-	# 1. Top Telemetry Ribbon + Vector Barcode
+	# 1. Clean Swiss Header Ribbon (whisper-contrast barcode & data-matrix anchor!)
 	var rib := HBoxContainer.new()
 	rib.add_theme_constant_override("separation", 8)
 	rib.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -1273,7 +1260,7 @@ func _build_bid_modal() -> void:
 
 	var r_pill := PanelContainer.new()
 	var rp_sb := StyleBoxFlat.new()
-	rp_sb.bg_color = ThemePalette.SIGNAL_ORANGE
+	rp_sb.bg_color = ThemePalette.SIGNAL_VOLT
 	rp_sb.content_margin_left = 7
 	rp_sb.content_margin_right = 7
 	rp_sb.content_margin_top = 2
@@ -1286,18 +1273,16 @@ func _build_bid_modal() -> void:
 	ThemePalette.style_expanded_label(_bid_round_pill, 9, ThemePalette.BG_CARBON, true)
 	r_pill.add_child(_bid_round_pill)
 
-	var proto_l := Label.new()
-	proto_l.text = "INITIATIVE PROTOCOL  ·  ESCALATING BID COST"
-	proto_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ThemePalette.style_mono_label(proto_l, 9, ThemePalette.TEXT_MUTED)
-	rib.add_child(proto_l)
+	var rib_sp := Control.new()
+	rib_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rib.add_child(rib_sp)
 
-	rib.add_child(GraphicChrome.make_signal_barcode("INITIATIVE_BID_JM", ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.72), 60.0, 18.0))
-	rib.add_child(GraphicChrome.make_data_matrix("INIT_BID_SL24", ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.85), 20.0))
+	rib.add_child(GraphicChrome.make_signal_barcode("INITIATIVE_BID_JM", ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.28), 54.0, 16.0))
+	rib.add_child(GraphicChrome.make_data_matrix("INIT_BID_SL24", ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.34), 18.0))
 
-	# 2. Monumental Title + Calibrated Micro-Ruler Strip (SL24 motif!)
+	# 2. Monumental Title + Whisper Calibrated Swiss Ruler
 	var title_vb := VBoxContainer.new()
-	title_vb.add_theme_constant_override("separation", 3)
+	title_vb.add_theme_constant_override("separation", 4)
 	vb.add_child(title_vb)
 
 	var title_l := Label.new()
@@ -1306,7 +1291,7 @@ func _build_bid_modal() -> void:
 	title_l.remove_theme_color_override("font_shadow_color")
 	title_vb.add_child(title_l)
 
-	title_vb.add_child(GraphicChrome.make_ruler_strip(ThemePalette.SIGNAL_ORANGE, 9.0, 0.50, true))
+	title_vb.add_child(GraphicChrome.make_ruler_strip(ThemePalette.SIGNAL_VOLT, 8.0, 0.50, true))
 
 	# 3. Crisp 3-Chip Scannable Rules Strip (Zero Prose Wall!)
 	var chips_hb := HBoxContainer.new()
@@ -1747,7 +1732,19 @@ func _build_combat_modal() -> void:
 	_combat_stepper_host.alignment = BoxContainer.ALIGNMENT_END
 	hdr_hb.add_child(_combat_stepper_host)
 
-	hdr_hb.add_child(GraphicChrome.make_data_matrix("COMBAT_STACK", ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.85), 18.0))
+	_combat_log_toggle_btn = Button.new()
+	_combat_log_toggle_btn.text = "LOG (0)"
+	_combat_log_toggle_btn.custom_minimum_size = Vector2(68, 22)
+	_combat_log_toggle_btn.tooltip_text = "Toggle step-by-step battle play-by-play log"
+	ThemePalette.apply_button_theme(_combat_log_toggle_btn, ThemePalette.LINE_BRIGHT)
+	_combat_log_toggle_btn.add_theme_font_size_override("font_size", 9)
+	_combat_log_toggle_btn.pressed.connect(func():
+		NoirAudio.play_sfx("click")
+		_combat_log_expanded = not _combat_log_expanded
+		if _combat_log_panel != null:
+			_combat_log_panel.visible = _combat_log_expanded
+	)
+	hdr_hb.add_child(_combat_log_toggle_btn)
 
 	# 2. DYNAMIC PLAIN-ENGLISH PRIORITY & OPPONENT-ACTION BANNER
 	_combat_directive_panel = PanelContainer.new()
@@ -1866,16 +1863,18 @@ func _build_combat_modal() -> void:
 
 	var lifo_hint := Label.new()
 	lifo_hint.name = "CombatStackHint"
-	lifo_hint.text = "TOP RESOLVES FIRST ▲  ·  CLICK CARD TO INSPECT"
+	lifo_hint.text = "LIFO"
+	lifo_hint.tooltip_text = "Last card played resolves first. Click any card to inspect in 3D."
+	lifo_hint.mouse_filter = Control.MOUSE_FILTER_STOP
 	lifo_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lifo_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	ThemePalette.style_mono_label(lifo_hint, 7, ThemePalette.TEXT_MUTED, true)
+	ThemePalette.style_mono_label(lifo_hint, 7, ThemePalette.TEXT_FAINT, true)
 	st_hdr_hb.add_child(lifo_hint)
 
 	var st_scroll := ScrollContainer.new()
 	st_scroll.name = "CombatStackScroll"
 	st_scroll.custom_minimum_size = Vector2(0, 52)
-	st_scroll.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	st_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	st_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	var st_vbar := st_scroll.get_v_scroll_bar()
 	if st_vbar != null:
@@ -1887,11 +1886,13 @@ func _build_combat_modal() -> void:
 	_combat_stack_box.add_theme_constant_override("separation", 4)
 	st_scroll.add_child(_combat_stack_box)
 
-	# 3B-3. FULL SCROLLABLE BATTLE LOG (Every opponent move, roll, and casualty!)
-	var log_panel := PanelContainer.new()
-	log_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	log_panel.add_theme_stylebox_override("panel", ThemePalette.make_panel_style(ThemePalette.BG_VOID, ThemePalette.LINE_CRISP, 1, 0, 6))
-	center_vb.add_child(log_panel)
+	# 3B-3. COLLAPSIBLE BATTLE LOG (Hidden by default so Dice + Stack breathe cleanly; click [LOG] in header!)
+	_combat_log_panel = PanelContainer.new()
+	_combat_log_panel.visible = false
+	_combat_log_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_combat_log_panel.add_theme_stylebox_override("panel", ThemePalette.make_panel_style(ThemePalette.BG_VOID, ThemePalette.LINE_CRISP, 1, 0, 6))
+	center_vb.add_child(_combat_log_panel)
+	var log_panel := _combat_log_panel
 
 	var log_vb := VBoxContainer.new()
 	log_vb.add_theme_constant_override("separation", 4)
@@ -2019,8 +2020,8 @@ func _build_gameover_modal() -> void:
 	_gameover_badge.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ThemePalette.style_expanded_label(_gameover_badge, 9, ThemePalette.SIGNAL_CYAN)
 	rib.add_child(_gameover_badge)
-	rib.add_child(GraphicChrome.make_signal_barcode("DEBRIEF_JM", ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.72), 60.0, 18.0))
-	rib.add_child(GraphicChrome.make_data_matrix("JM_DEBRIEF", ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.88), 22.0))
+	rib.add_child(GraphicChrome.make_signal_barcode("DEBRIEF_JM", ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.28), 54.0, 16.0))
+	rib.add_child(GraphicChrome.make_data_matrix("JM_DEBRIEF", ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.34), 20.0))
 
 	_gameover_title = Label.new()
 	_gameover_title.text = "VICTORY ON VP"
@@ -2028,7 +2029,7 @@ func _build_gameover_modal() -> void:
 	_gameover_title.remove_theme_color_override("font_shadow_color")
 	vb.add_child(_gameover_title)
 
-	vb.add_child(GraphicChrome.make_ruler_strip(ThemePalette.SIGNAL_ORANGE, 9.0, 0.50, true))
+	vb.add_child(GraphicChrome.make_ruler_strip(ThemePalette.SIGNAL_VOLT, 8.0, 0.50, true))
 
 	# 3-Column XCR1 Monumental Metric Strip (ROUNDS | FINAL VP | SCRIP PAYOUT)
 	var go_stats := HBoxContainer.new()
@@ -2212,16 +2213,17 @@ func apply_view(new_view: Dictionary) -> void:
 		if contested_cnt > 0:
 			_phase_sub_lbl.text = "%d CONTESTED — REINFORCE OR END" % contested_cnt
 		else:
-			_phase_sub_lbl.text = "VESPERA-IV // MONSOON"
+			_phase_sub_lbl.text = ""
 		_banner_lbl.text = "YOUR ACTION PHASE"
 		_banner_lbl.add_theme_color_override("font_color", ThemePalette.BONE_WHITE)
 	else:
 		pp_sb.bg_color = ThemePalette.SIGNAL_AMBER
 		_phase_pill_lbl.text = "OPPONENT"
 		_phase_pill_lbl.add_theme_color_override("font_color", ThemePalette.BG_CARBON)
-		_phase_sub_lbl.text = "WATCHING OPPONENT MOVES LIVE..."
+		_phase_sub_lbl.text = "LIVE MOVES"
 		_banner_lbl.text = str(opp["name"]).to_upper()
 		_banner_lbl.add_theme_color_override("font_color", ThemePalette.AMBER_LIGHT)
+	_phase_sub_lbl.visible = (_phase_sub_lbl.text != "")
 	_phase_pill_panel.add_theme_stylebox_override("panel", pp_sb)
 
 	var ap_draws_used: int = int(me.get("ap_draws_this_round", 0))
@@ -2259,9 +2261,8 @@ func apply_view(new_view: Dictionary) -> void:
 	_deck_stack_count_lbl.text = "%02d" % deck_cnt
 	_discard_stat_lbl.text = "%02d" % disc_cnt
 	_forces_stat_lbl.text = "%02d" % my_forces
-	_hand_count_lbl.text = "%02d/%02d" % [_hand_cur_count, _hand_max_count]
+	_hand_count_lbl.text = "%d/%d" % [_hand_cur_count, _hand_max_count]
 	_tray_count_lbl.text = "%02d" % _hand_cur_count
-	_hand_cap_meter.queue_redraw()
 
 	# Coalition Faction Color Pips
 	for ch in _coalition_pips_box.get_children():
@@ -2420,46 +2421,40 @@ func _rebuild_hand(hand: Array) -> void:
 		_hand_stage.add_child(cw)
 		_hand_cards.append(cw)
 
-	# Live Command Tray contextual status line + input hint
+	# Live Command Tray concise status line (zero duplicate counts or keybind banner noise!)
 	if in_combat_prio:
-		if _tray_hint_lbl != null:
-			_tray_hint_lbl.text = "[LMB] CAST ONTO STACK (0 AP)   ·   [RMB] 3D INSPECT"
 		if is_my_combat_prio and combat_counter_ready_cnt > 0 and not top_enemy_target.is_empty():
-			_tray_status_lbl.text = "⚡ COUNTER ARMED — CLICK A SIGNAL CARD BELOW TO CANCEL [%s] (0 AP)" % str(top_enemy_target.get("title", "ENEMY CARD"))
-			_tray_status_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_ORANGE)
+			_tray_status_lbl.text = "⚡ COUNTER ARMED VS [%s]" % str(top_enemy_target.get("title", "ENEMY CARD"))
+			_tray_status_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_RED)
 		elif is_my_combat_prio and combat_play_ready_cnt > 0:
-			_tray_status_lbl.text = "▶ %02d PLAYABLE NOW — CLICK ANY HIGHLIGHTED CARD BELOW TO CAST ONTO STACK (0 AP)" % combat_play_ready_cnt
-			_tray_status_lbl.add_theme_color_override("font_color", ThemePalette.INDUSTRIAL_WHITE)
+			_tray_status_lbl.text = "%d COMBAT CARD%s READY" % [combat_play_ready_cnt, "" if combat_play_ready_cnt == 1 else "S"]
+			_tray_status_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_VOLT)
 		elif is_my_combat_prio and combat_counter_wait_cnt > 0:
-			_tray_status_lbl.text = "◆ COUNTER CARD HELD — PASS PRIORITY ABOVE; IT LIGHTS UP IF ENEMY CASTS"
-			_tray_status_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_ORANGE)
+			_tray_status_lbl.text = "COUNTER HELD (LIGHTS UP IF ENEMY CASTS)"
+			_tray_status_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_AMBER)
 		elif is_my_combat_prio:
-			_tray_status_lbl.text = "NO PLAYABLE HAND CARDS THIS WINDOW — SPEND FATE OR PASS PRIORITY ABOVE"
-			_tray_status_lbl.add_theme_color_override("font_color", ThemePalette.TEXT_MUTED)
+			_tray_status_lbl.text = "NO PLAYABLE CARDS THIS WINDOW"
+			_tray_status_lbl.add_theme_color_override("font_color", ThemePalette.TEXT_FAINT)
 		else:
-			_tray_status_lbl.text = "OPPONENT HOLDS STACK PRIORITY — WAIT FOR YOUR RESPONSE WINDOW"
+			_tray_status_lbl.text = "OPPONENT PRIORITY"
 			_tray_status_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_AMBER)
 	elif phase == "combat_resolved":
-		if _tray_hint_lbl != null:
-			_tray_hint_lbl.text = "[RMB] 3D INSPECT"
-		_tray_status_lbl.text = "ENGAGEMENT RESOLVED — CLICK CONTINUE ABOVE"
-		_tray_status_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_VOLT)
+		_tray_status_lbl.text = "COMBAT RESOLVED"
+		_tray_status_lbl.add_theme_color_override("font_color", ThemePalette.TEXT_MUTED)
 	else:
-		if _tray_hint_lbl != null:
-			_tray_hint_lbl.text = "[LMB] DEPLOY   ·   [RMB] 3D INSPECT"
 		if _selected_hand_idx >= 0 and _selected_hand_idx < hand.size():
 			var sc: Dictionary = hand[_selected_hand_idx]
-			_tray_status_lbl.text = "SELECTED: %s  —  CLICK HIGHLIGHTED HEX" % str(sc.get("name", "")).to_upper()
+			_tray_status_lbl.text = "SELECTED: %s — CLICK HIGHLIGHTED HEX" % str(sc.get("name", "")).to_upper()
 			_tray_status_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_VOLT)
 		elif phase == "initiative_bid":
-			_tray_status_lbl.text = "OPENING HAND PREVIEW  ·  PLAN YOUR INITIATIVE BID"
+			_tray_status_lbl.text = "OPENING HAND PREVIEW"
 			_tray_status_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_AMBER)
 		elif my_turn:
-			_tray_status_lbl.text = "%02d DEPLOYABLE NOW  ·  %02d IN HAND" % [ready_cnt, hand.size()]
+			_tray_status_lbl.text = "%d PLAYABLE" % ready_cnt
 			_tray_status_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_VOLT if ready_cnt > 0 else ThemePalette.TEXT_MUTED)
 		else:
-			_tray_status_lbl.text = "STANDBY  ·  RIGHT-CLICK ANY CARD FOR 3D DOSSIER"
-			_tray_status_lbl.add_theme_color_override("font_color", ThemePalette.TEXT_MUTED)
+			_tray_status_lbl.text = "STANDBY"
+			_tray_status_lbl.add_theme_color_override("font_color", ThemePalette.TEXT_FAINT)
 
 	_layout_hand_cards()
 
@@ -2518,42 +2513,25 @@ func _draw_hand_tray_bg() -> void:
 	var h := c.size.y
 	if w < 40.0 or h < 40.0:
 		return
-	var fm: Font = ThemePalette.font_mono_bold if ThemePalette.font_mono_bold != null else ThemeDB.fallback_font
-	# Recessed physical command tray floor + studio lip shadow
+	# Clean recessed command tray floor + active card launch rail (zero ruler ticks or 01..08 slot noise!)
 	c.draw_rect(Rect2(0.0, 22.0, w, h - 22.0), Color(0.018, 0.026, 0.035, 0.96), true)
-	for i in range(6):
-		var alpha := (1.0 - float(i) / 6.0) * 0.34
+	for i in range(5):
+		var alpha := (1.0 - float(i) / 5.0) * 0.28
 		c.draw_rect(Rect2(0.0, 22.0 + float(i) * 2.0, w, 2.0), Color(0.0, 0.0, 0.0, alpha), true)
-	c.draw_line(Vector2(0.0, 22.0), Vector2(w, 22.0), ThemePalette.LINE_CRISP, 1.0)
-	# Precision Swiss architectural bottom index rail cleanly beneath every card!
-	var rail_y := h - 13.0
-	c.draw_line(Vector2(14.0, rail_y), Vector2(w - 14.0, rail_y), ThemePalette.LINE_CRISP, 1.0)
-	# Subtle calibrated Swiss ruler ticks along tray floor edge
-	var tx := 18.0
-	var tidx := 0
-	while tx < w - 18.0:
-		var tlen := 4.0 if (tidx % 5 == 0) else 2.0
-		c.draw_line(Vector2(tx, rail_y), Vector2(tx, rail_y + tlen), Color(1, 1, 1, 0.14), 1.0)
-		tx += 12.0
-		tidx += 1
+	c.draw_line(Vector2(0.0, 22.0), Vector2(w, 22.0), ThemePalette.LINE_FAINT, 1.0)
+	var rail_y := h - 6.0
+	c.draw_line(Vector2(14.0, rail_y), Vector2(w - 14.0, rail_y), Color(1, 1, 1, 0.12), 1.0)
 	for i in range(_hand_card_centers.size()):
 		var cx: float = _hand_card_centers[i]
 		var is_sel: bool = (i == _selected_hand_idx)
 		var pstate_i: String = _hand_cards[i].play_state if i < _hand_cards.size() else ""
 		var is_ctr_i: bool = (pstate_i == "combat_counter_ready")
 		var is_cmb_i: bool = (pstate_i == "combat_play_ready")
-		# Soft grounded shadow cast behind card onto tray floor
-		c.draw_rect(Rect2(cx - 66.0, 28.0, 132.0, h - 42.0), Color(0.0, 0.0, 0.0, 0.36), true)
-		var rail_col := ThemePalette.SIGNAL_ORANGE if is_ctr_i else ThemePalette.INDUSTRIAL_WHITE
+		c.draw_rect(Rect2(cx - 66.0, 28.0, 132.0, h - 38.0), Color(0.0, 0.0, 0.0, 0.34), true)
 		if is_sel or is_ctr_i or is_cmb_i:
-			# Blazing Crimson (Counter) or Acid Volt (Ready/Selected) launch rail directly beneath card!
+			var rail_col := ThemePalette.SIGNAL_RED if is_ctr_i else ThemePalette.SIGNAL_VOLT
 			c.draw_rect(Rect2(cx - 66.0, rail_y - 1.5, 132.0, 3.0), rail_col, true)
 			c.draw_rect(Rect2(cx - 22.0, 22.0, 44.0, 2.5), rail_col, true)
-		else:
-			c.draw_rect(Rect2(cx - 18.0, rail_y - 0.5, 36.0, 2.0), ThemePalette.LINE_BRIGHT * Color(1, 1, 1, 0.65), true)
-		# Crisp readable Swiss slot index stamp directly beneath each card (01..08)
-		var stamp_col := rail_col if (is_sel or is_ctr_i or is_cmb_i) else ThemePalette.TEXT_MUTED
-		c.draw_string(fm, Vector2(cx - 14.0, h - 2.5), "%02d" % (i + 1), HORIZONTAL_ALIGNMENT_CENTER, 28, 9, stamp_col)
 
 
 func _draw_hand_cap_meter() -> void:
@@ -3166,7 +3144,21 @@ func _refresh_inspector(tile_key: String) -> void:
 	_inspect_sector_tag.text = "IN SUPPLY" if is_sup else "FRONTIER"
 	_inspect_sector_tag.add_theme_color_override("font_color", ThemePalette.SIGNAL_VOLT if is_sup else ThemePalette.TEXT_MUTED)
 	_inspect_terrain_lbl.text = str(tinfo["name"]).to_upper()
-	_inspect_desc_lbl.text = str(tinfo["description"])
+	# Show ONLY special non-stat rules (the 3 stat boxes below already display DEF / STEALTH / MOVE!)
+	var special_rule := ""
+	match terrain:
+		"canopy":
+			special_rule = "2+ Canopy hexes block low-ground direct fire."
+		"ridge":
+			special_rule = "Blocks low-ground LOS & spotting. Elevated firing position."
+		"river":
+			special_rule = "Slow ground crossing. Open line of sight."
+		"spore":
+			special_rule = "Dense spore mist — ideal for stealth & ambush."
+		"unknown":
+			special_rule = "Send Recon scouts to lift Fog of War."
+	_inspect_desc_lbl.text = special_rule
+	_inspect_desc_lbl.visible = (special_rule != "")
 	_inspect_ter_tex.texture = CardDB.get_terrain_art(terrain) if terrain != "unknown" else null
 
 	# 3-Cell Terrain Modifier Matrix
@@ -3691,19 +3683,31 @@ func _refresh_battle_order_modal() -> void:
 		hb.add_child(pick_b)
 
 
+func _sync_top_bar_combat_dim(combat_open: bool) -> void:
+	var mod := Color(0.36, 0.40, 0.44, 1.0) if combat_open else Color.WHITE
+	for n in _top_bar_dim_nodes:
+		if n != null:
+			n.modulate = mod
+
+
 func _refresh_combat_modal() -> void:
 	var phase := str(view.get("phase", ""))
 	if phase == "game_over" or (phase != "combat_priority" and phase != "combat_resolved"):
 		_combat_modal.visible = false
+		_sync_top_bar_combat_dim(false)
 		_combat_last_roll_sig = ""
 		return
 	var combat: Dictionary = view.get("combat", {})
 	if combat.is_empty():
 		_combat_modal.visible = false
+		_sync_top_bar_combat_dim(false)
 		_combat_last_roll_sig = ""
 		return
 
 	_combat_modal.visible = true
+	_sync_top_bar_combat_dim(true)
+	if _combat_log_panel != null:
+		_combat_log_panel.visible = _combat_log_expanded
 	var viewer := int(view["viewer"])
 	var att_idx := int(combat["attacker_idx"])
 	var def_idx := int(combat["defender_idx"])
@@ -4743,15 +4747,28 @@ func _render_combat_dice_arena(
 	_combat_dice_box.add_child(hdr)
 
 	var ht := Label.new()
-	ht.text = "TACTICAL SYMBOL DICE" if stage != "pre_combat" else "SYMBOL DICE POOLS (READY TO ROLL)"
+	ht.text = "DICE ROLL" if stage != "pre_combat" else "DICE POOLS (READY TO ROLL)"
 	ht.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ThemePalette.style_expanded_label(ht, 8, ThemePalette.SIGNAL_ORANGE, true)
+	ThemePalette.style_expanded_label(ht, 8, ThemePalette.SIGNAL_VOLT, true)
 	hdr.add_child(ht)
 
-	var legend := Label.new()
-	legend.text = "✦ CRIT PIERCES SHD  ·  ⚡ COUNTER HITS ATT"
-	ThemePalette.style_mono_label(legend, 7, ThemePalette.TEXT_MUTED, true)
-	hdr.add_child(legend)
+	var help_pill := PanelContainer.new()
+	var hpsb := StyleBoxFlat.new()
+	hpsb.bg_color = ThemePalette.GRAPHITE_CELL
+	hpsb.border_color = ThemePalette.LINE_CRISP
+	hpsb.set_border_width_all(1)
+	hpsb.content_margin_left = 6
+	hpsb.content_margin_right = 6
+	hpsb.content_margin_top = 1
+	hpsb.content_margin_bottom = 1
+	help_pill.add_theme_stylebox_override("panel", hpsb)
+	help_pill.mouse_filter = Control.MOUSE_FILTER_STOP
+	help_pill.tooltip_text = "ATK DIE: ✦ CRIT (pierces Shields) · ✕ HIT (1 dmg) · ◆ SURGE (+1 hit with Hero)\nDEF DIE: FRT (blocks Crit + 1 Counter) · SHD (blocks Hit) · ⚡ CTR (+1 counter-fire)"
+	var help_l := Label.new()
+	help_l.text = "? SYMBOLS"
+	ThemePalette.style_mono_label(help_l, 7, ThemePalette.TEXT_MUTED, true)
+	help_pill.add_child(help_l)
+	hdr.add_child(help_pill)
 
 	var att_stats: Dictionary = combat.get("att_stats", {})
 	var def_stats: Dictionary = combat.get("def_stats", {})
@@ -4856,21 +4873,22 @@ func _render_combat_dice_arena(
 		if att_cancel > 0:
 			att_eq += " −%d WARD" % att_cancel
 
-	var eq_hb := HBoxContainer.new()
-	eq_hb.add_theme_constant_override("separation", 6)
-	_combat_dice_box.add_child(eq_hb)
-	eq_hb.add_child(_make_clash_math_cell(
-		"DEF (%s) TAKES" % ("YOU" if you_are_def else "FOE"),
-		"-%d DMG" % dmg_to_def if dmg_to_def > 0 else "0 DMG",
+	# Concise single-line symbol clash equation (red damage pills already live on each Army panel!)
+	var math_bar := PanelContainer.new()
+	math_bar.add_theme_stylebox_override("panel", ThemePalette.make_panel_style(ThemePalette.BG_VOID, ThemePalette.LINE_FAINT, 1, 0, 5))
+	_combat_dice_box.add_child(math_bar)
+	var math_l := Label.new()
+	math_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	math_l.clip_text = true
+	math_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	math_l.text = "DEF: %s → %s   |   ATT: %s → %s" % [
 		def_eq,
-		dmg_to_def > 0
-	))
-	eq_hb.add_child(_make_clash_math_cell(
-		"ATT (%s) TAKES" % ("YOU" if you_are_att else "FOE"),
-		"-%d DMG" % dmg_to_att if dmg_to_att > 0 else "0 DMG",
+		("-%d DMG" % dmg_to_def) if dmg_to_def > 0 else "0 DMG",
 		att_eq,
-		dmg_to_att > 0
-	))
+		("-%d DMG" % dmg_to_att) if dmg_to_att > 0 else "0 DMG",
+	]
+	ThemePalette.style_mono_label(math_l, 8, ThemePalette.TEXT_MUTED, true)
+	math_bar.add_child(math_l)
 
 	if not is_active:
 		var att_won := bool(combat.get("attacker_won", false))
@@ -5199,11 +5217,12 @@ func _render_combat_stack(
 	_combat_stack_hdr_lbl.text = "CARDS ON STACK" if not stack.is_empty() else "CARDS PLAYED THIS BATTLE"
 	var st_hint := _combat_stack_panel.find_child("CombatStackHint", true, false) as Label
 	if st_hint != null:
-		st_hint.text = "TOP RESOLVES FIRST ▲  ·  CLICK TO INSPECT" if not stack.is_empty() else "CLICK ANY CARD TO INSPECT"
+		st_hint.text = "LIFO" if not stack.is_empty() else "HISTORY"
 	var st_sc := _combat_stack_panel.find_child("CombatStackScroll", true, false) as ScrollContainer
 	if st_sc != null:
-		var est_h := float(stack.size()) * 54.0 + float(resolved_stack.size()) * 26.0
-		st_sc.custom_minimum_size = Vector2(0, clampf(est_h, 26.0, 74.0))
+		var est_h := float(stack.size()) * 56.0 + float(resolved_stack.size()) * 28.0
+		var max_h := 74.0 if _combat_log_expanded else 156.0
+		st_sc.custom_minimum_size = Vector2(0, clampf(est_h, 30.0, max_h))
 	var viewer_side := "attacker" if viewer == att_idx else "defender"
 
 	# Render ACTIVE LIFO STACK TOP-TO-BOTTOM (index stack.size()-1 resolves FIRST!)
@@ -5399,6 +5418,8 @@ func _render_combat_battle_log(phase_log: Array) -> void:
 	for ch in _combat_log_box.get_children():
 		ch.queue_free()
 	_combat_log_count_lbl.text = "%02d EVT" % phase_log.size()
+	if _combat_log_toggle_btn != null:
+		_combat_log_toggle_btn.text = "LOG (%d)" % phase_log.size()
 
 	for i in range(phase_log.size() - 1, -1, -1):
 		var raw := str(phase_log[i])
@@ -5890,7 +5911,7 @@ func _make_order_button(label_txt: String, cost_txt: String, accent: Color, on_p
 
 
 func _format_telemetry_line(raw: String) -> String:
-	var rnd_tag: String = "SYS"
+	var rnd_tag: String = ""
 	var body: String = raw
 	if raw.begins_with("[R") and raw.find("]") > 0:
 		var br: int = raw.find("]")
@@ -5898,28 +5919,20 @@ func _format_telemetry_line(raw: String) -> String:
 		body = raw.substr(br + 1).strip_edges()
 
 	var upper: String = body.to_upper()
-	var cat_tag: String = "SYS "
-	var cat_col: String = "#8D9297"
-	var body_col: String = "#D6D9DC"
-	if upper.begins_with("MATCH START"):
-		cat_tag = "SYS "
-		cat_col = "#8D9297"
-		body_col = "#B8BDC2"
-	elif "COMBAT" in upper or "CRITICAL" in upper or "ASSASSIN" in upper or "SABOTAGE" in upper or "DESTROY" in upper:
-		cat_tag = "CMBT"
-		cat_col = "#FF3B30"
+	var dot_col: String = "#6E808C"
+	var body_col: String = "#C9D1D7"
+	if "COMBAT" in upper or "CRITICAL" in upper or "ASSASSIN" in upper or "SABOTAGE" in upper or "DESTROY" in upper:
+		dot_col = "#FF3B30"
 		body_col = "#FFD7D4"
 	elif "EXTRACTION" in upper or "VICTORY" in upper or "GROVE" in upper or " VP" in upper:
-		cat_tag = "CTRL"
-		cat_col = "#C8FF2E"
+		dot_col = "#C8FF2E"
 		body_col = "#F3EFE8"
 	elif "INITIATIVE" in upper or "ROUND " in upper:
-		cat_tag = "INIT"
-		cat_col = "#00E5FF"
-		body_col = "#F3EFE8"
+		dot_col = "#00E5FF"
+		body_col = "#E2EAEE"
 	elif "DEPLOY" in upper or "CONSTRUCT" in upper or "DRAW" in upper or "TACTIC" in upper:
-		cat_tag = "OPS "
-		cat_col = "#F2A93B"
+		dot_col = "#F2A93B"
 		body_col = "#D6DDE2"
 
-	return "[code][color=#676D73][%s][/color][/code] [color=%s][b]%s[/b][/color] [color=%s]%s[/color]" % [rnd_tag, cat_col, cat_tag, body_col, body]
+	var prefix := ("[color=#6E808C]%s[/color] " % rnd_tag) if rnd_tag != "" else ""
+	return "%s[color=%s]■[/color] [color=%s]%s[/color]" % [prefix, dot_col, body_col, body]

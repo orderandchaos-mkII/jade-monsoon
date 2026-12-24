@@ -28,9 +28,9 @@ func _draw() -> void:
 	if w < 100.0 or h < 100.0:
 		return
 
-	var line_col := Color(1.0, 1.0, 1.0, 0.12)
-	var tick_col := Color(0.86, 0.87, 0.85, 0.42)
-	var orange_col := secondary_accent * Color(1, 1, 1, 0.72)
+	var line_col := Color(1.0, 1.0, 1.0, 0.08)
+	var tick_col := Color(0.86, 0.87, 0.85, 0.24)
+	var orange_col := secondary_accent * Color(1, 1, 1, 0.40)
 	var font := ThemePalette.font_mono if ThemePalette.font_mono != null else ThemeDB.fallback_font
 
 	# Outer 7px architectural margin crop marks (L-brackets)
@@ -68,7 +68,7 @@ func _draw() -> void:
 		draw_line(Vector2(w * 0.5 + 134.0, h - m), Vector2(w - m - 22.0, h - m), line_col, 1.0)
 		draw_rect(Rect2(w * 0.5 - 130.0, h - m - 2.0, 4.0, 4.0), orange_col, true)
 		draw_rect(Rect2(w * 0.5 + 126.0, h - m - 2.0, 4.0, 4.0), orange_col, true)
-		draw_string(font, Vector2(w * 0.5 - 120.0, h - 3.5), sector_code, HORIZONTAL_ALIGNMENT_CENTER, 240, 8, Color(1, 1, 1, 0.36))
+		draw_string(font, Vector2(w * 0.5 - 120.0, h - 3.5), sector_code, HORIZONTAL_ALIGNMENT_CENTER, 240, 8, Color(1, 1, 1, 0.20))
 
 
 static func draw_resource_glyph(c: Control, rk: String, center: Vector2, r: float, col: Color) -> void:
@@ -130,49 +130,37 @@ static func draw_resource_glyph(c: Control, rk: String, center: Vector2, r: floa
 
 
 static func make_ap_pip_bar(cur_ap: int, max_ap: int) -> Control:
-	# Tactical Industrial 2x5 Tactile AP Reactor Matrix (chunky notched cells + hollow spent bezels)
+	# Clean single-row 10-pip AP gauge (zero micro-numeral clutter inside pips!)
 	var ctrl := Control.new()
 	var cap: int = maxi(10, max_ap)
-	var cols: int = 5
-	var rows: int = int(ceil(float(cap) / float(cols)))
-	var cw: float = 20.0
-	var ch: float = 15.0
+	var cw: float = 8.5
+	var ch: float = 16.0
 	var gx: float = 3.0
-	var gy: float = 3.0
-	var total_w: float = float(cols) * cw + float(cols - 1) * gx + 2.0
-	var total_h: float = float(rows) * ch + float(rows - 1) * gy + 2.0
+	var total_w: float = float(cap) * cw + float(cap - 1) * gx + 2.0
+	var total_h: float = ch + 2.0
 	ctrl.custom_minimum_size = Vector2(total_w, total_h)
 	ctrl.draw.connect(func():
-		var f: Font = ThemePalette.font_mono_bold if ThemePalette.font_mono_bold != null else ThemeDB.fallback_font
 		for i in range(cap):
-			var col_i: int = i % cols
-			var row_i: int = i / cols
-			var rx: float = 1.0 + float(col_i) * (cw + gx)
-			var ry: float = 1.0 + float(row_i) * (ch + gy)
+			var rx: float = 1.0 + float(i) * (cw + gx)
+			var ry: float = 1.0
 			var rect := Rect2(rx, ry, cw, ch)
 			if i < cur_ap:
-				# Crisp Industrial White active AP cells; last 2 reserve AP flip to Ochre Amber caution with Jet Carbon ink!
 				var is_crit := (cur_ap <= 2)
 				var fill_c := ThemePalette.SIGNAL_AMBER if is_crit else ThemePalette.INDUSTRIAL_WHITE
 				var poly := PackedVector2Array([
 					Vector2(rx, ry),
-					Vector2(rx + cw - 3.5, ry),
-					Vector2(rx + cw, ry + 3.5),
+					Vector2(rx + cw - 2.5, ry),
+					Vector2(rx + cw, ry + 2.5),
 					Vector2(rx + cw, ry + ch),
 					Vector2(rx, ry + ch),
 				])
 				ctrl.draw_colored_polygon(poly, fill_c)
-				ctrl.draw_string(f, Vector2(rx, ry + ch - 3.2), "%02d" % (i + 1), HORIZONTAL_ALIGNMENT_CENTER, int(cw - 1.0), 8, ThemePalette.BG_CARBON)
 			elif i < max_ap:
-				# Spent slot within current round's AP pool (hollow precision bezel)
-				ctrl.draw_rect(rect, Color(0.06, 0.085, 0.105, 0.92), true)
-				ctrl.draw_rect(rect, ThemePalette.LINE_BRIGHT, false, 1.0)
-				ctrl.draw_line(Vector2(rx + 3.0, ry + ch - 3.0), Vector2(rx + cw - 3.0, ry + 3.0), Color(1, 1, 1, 0.16), 1.0)
+				ctrl.draw_rect(rect, Color(0.05, 0.07, 0.09, 0.90), true)
+				ctrl.draw_rect(rect, ThemePalette.LINE_CRISP, false, 1.0)
 			else:
-				# Unallocated capacity slot (e.g. slots 8-10 when runner-up with 7 AP)
-				ctrl.draw_rect(rect, Color(0.03, 0.04, 0.05, 0.72), true)
+				ctrl.draw_rect(rect, Color(0.025, 0.035, 0.045, 0.65), true)
 				ctrl.draw_rect(rect, ThemePalette.LINE_FAINT, false, 1.0)
-				ctrl.draw_rect(Rect2(rx + cw * 0.5 - 1.0, ry + ch * 0.5 - 1.0, 2.0, 2.0), ThemePalette.LINE_FAINT, true)
 	)
 	return ctrl
 
@@ -253,9 +241,9 @@ static func make_ruler_strip(accent: Color = Color("#C8FF2E"), height: float = 1
 		var h := ctrl.size.y
 		if w < 24.0:
 			return
-		var line_c := Color(1.0, 1.0, 1.0, 0.24)
-		var tick_minor := Color(1.0, 1.0, 1.0, 0.16)
-		var tick_major := Color(1.0, 1.0, 1.0, 0.42)
+		var line_c := Color(1.0, 1.0, 1.0, 0.14)
+		var tick_minor := Color(1.0, 1.0, 1.0, 0.10)
+		var tick_major := Color(1.0, 1.0, 1.0, 0.28)
 		ctrl.draw_line(Vector2(0.0, 0.5), Vector2(w, 0.5), line_c, 1.0)
 		var step := 6.0
 		var idx := 0
@@ -264,13 +252,13 @@ static func make_ruler_strip(accent: Color = Color("#C8FF2E"), height: float = 1
 			var is_major := (idx % 10 == 0)
 			var is_mid := (idx % 5 == 0)
 			var tlen := (h - 2.0) if is_major else ((h * 0.58) if is_mid else (h * 0.34))
-			var col := accent if (is_major and idx == 0) else (tick_major if is_major else tick_minor)
+			var col := accent * Color(1, 1, 1, 0.65) if (is_major and idx == 0) else (tick_major if is_major else tick_minor)
 			ctrl.draw_line(Vector2(x, 1.0), Vector2(x, 1.0 + tlen), col, 1.0)
 			x += step
 			idx += 1
 		if show_center_cross and w > 120.0:
 			var cx := w * 0.5
-			ctrl.draw_line(Vector2(cx, 0.0), Vector2(cx, h), accent * Color(1, 1, 1, 0.85), 1.2)
+			ctrl.draw_line(Vector2(cx, 0.0), Vector2(cx, h), accent * Color(1, 1, 1, 0.55), 1.2)
 		if pointer_t >= 0.0:
 			var px := clampf(pointer_t, 0.02, 0.98) * w
 			var tri := PackedVector2Array([
@@ -278,7 +266,7 @@ static func make_ruler_strip(accent: Color = Color("#C8FF2E"), height: float = 1
 				Vector2(px - 4.0, h),
 				Vector2(px + 4.0, h),
 			])
-			ctrl.draw_colored_polygon(tri, accent)
+			ctrl.draw_colored_polygon(tri, accent * Color(1, 1, 1, 0.78))
 	)
 	return ctrl
 
@@ -636,10 +624,10 @@ static func make_blueprint_bg(accent: Color = Color("#EFEFE9"), show_hatch_band:
 		if w < 100.0:
 			return
 		# Subtle macro architectural silhouette slabs
-		ctrl.draw_rect(Rect2(w * 0.62, 0.0, w * 0.16, h * 0.34), Color(1, 1, 1, 0.018), true)
-		ctrl.draw_rect(Rect2(w * 0.24, h * 0.10, w * 0.14, h * 0.28), Color(1, 1, 1, 0.014), true)
-		# Fine 48px blueprint grid
-		var gcol := Color(1.0, 1.0, 1.0, 0.025)
+		ctrl.draw_rect(Rect2(w * 0.62, 0.0, w * 0.16, h * 0.34), Color(1, 1, 1, 0.010), true)
+		ctrl.draw_rect(Rect2(w * 0.24, h * 0.10, w * 0.14, h * 0.28), Color(1, 1, 1, 0.008), true)
+		# Fine 48px blueprint grid (whisper-quiet atmospheric framing)
+		var gcol := Color(1.0, 1.0, 1.0, 0.015)
 		var step := 48.0
 		var gx := step
 		while gx < w:
@@ -649,20 +637,18 @@ static func make_blueprint_bg(accent: Color = Color("#EFEFE9"), show_hatch_band:
 		while gy < h:
 			ctrl.draw_line(Vector2(0, gy), Vector2(w, gy), gcol, 1.0)
 			gy += step
-		# Subtle XCR1 horizontal diagonal-hatch band across upper-mid viewport
 		if show_hatch_band:
 			var by0 := h * 0.22
 			var bh := 96.0
 			var hx := -bh
-			var hcol := accent * Color(1, 1, 1, 0.028)
+			var hcol := accent * Color(1, 1, 1, 0.014)
 			while hx < w + bh:
 				ctrl.draw_line(Vector2(hx, by0 + bh), Vector2(hx + bh, by0), hcol, 1.0)
-				hx += 10.0
-		# Precision alignment dots (+)
+				hx += 12.0
 		for px in [w * 0.33, w * 0.66]:
 			for py in [h * 0.22, h * 0.78]:
-				ctrl.draw_line(Vector2(px - 4, py), Vector2(px + 4, py), Color(1, 1, 1, 0.10), 1.0)
-				ctrl.draw_line(Vector2(px, py - 4), Vector2(px, py + 4), Color(1, 1, 1, 0.10), 1.0)
+				ctrl.draw_line(Vector2(px - 4, py), Vector2(px + 4, py), Color(1, 1, 1, 0.055), 1.0)
+				ctrl.draw_line(Vector2(px, py - 4), Vector2(px, py + 4), Color(1, 1, 1, 0.055), 1.0)
 	)
 	return ctrl
 

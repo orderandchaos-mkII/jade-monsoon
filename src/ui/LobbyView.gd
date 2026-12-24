@@ -37,6 +37,11 @@ var _cfg_deck_sub: Label
 var _cfg_map_sub: Label
 var _cfg_clk_sub: Label
 var _cfg_bud_sub: Label
+var _tab_solo_btn: Button
+var _tab_p2p_btn: Button
+var _solo_host: Control
+var _p2p_host: Control
+var _active_mode_tab: String = "solo"
 
 var _preset_ids: Array[String] = ["blitz", "standard", "campaign"]
 var _clock_vals: Array[int] = [1800, 2400, 3000, 5400]
@@ -106,37 +111,42 @@ func _build_ui() -> void:
 	)
 	top_hb.add_child(back_btn)
 
-	var hdr_box := GraphicChrome.make_index_header("01", "THEATER DISPATCH", "SOLO SKIRMISH & ENET P2P TABLES", ThemePalette.INDUSTRIAL_WHITE, ThemePalette.SIGNAL_ORANGE)
+	var hdr_box := GraphicChrome.make_index_header("01", "THEATER DISPATCH", "WARDECK & SECTOR", ThemePalette.INDUSTRIAL_WHITE, ThemePalette.SIGNAL_VOLT)
 	hdr_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_hb.add_child(hdr_box)
 
-	var proto_chip := PanelContainer.new()
-	var pc_sb := StyleBoxFlat.new()
-	pc_sb.bg_color = ThemePalette.GRAPHITE_CELL
-	pc_sb.border_color = ThemePalette.LINE_CRISP
-	pc_sb.set_border_width_all(1)
-	pc_sb.border_width_left = 3
-	pc_sb.content_margin_left = 8
-	pc_sb.content_margin_right = 8
-	pc_sb.content_margin_top = 3
-	pc_sb.content_margin_bottom = 3
-	proto_chip.add_theme_stylebox_override("panel", pc_sb)
-	top_hb.add_child(proto_chip)
-	var proto_l := Label.new()
-	proto_l.text = "PROTO // UDP 4550–4551"
-	ThemePalette.style_mono_label(proto_l, 9, ThemePalette.TEXT_MUTED, true)
-	proto_chip.add_child(proto_l)
+	top_hb.add_child(GraphicChrome.make_signal_barcode("THEATER_DISPATCH_01", ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.28), 52.0, 20.0))
 
-	top_hb.add_child(GraphicChrome.make_signal_barcode("THEATER_DISPATCH_01", ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.75), 58.0, 22.0))
-	top_hb.add_child(GraphicChrome.make_data_matrix("JM_LOBBY_01", ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.88), 28.0))
+	# Clean 2-Tab Mode Switcher (Solo Skirmish vs Multiplayer P2P — hides dead P2P forms during solo setup!)
+	var mode_hb := HBoxContainer.new()
+	mode_hb.add_theme_constant_override("separation", 6)
+	top_hb.add_child(mode_hb)
 
-	root_vb.add_child(GraphicChrome.make_ruler_strip(ThemePalette.SIGNAL_ORANGE, 9.0, 0.25, true))
+	_tab_solo_btn = Button.new()
+	_tab_solo_btn.text = "01 // SOLO VS. AI"
+	_tab_solo_btn.custom_minimum_size = Vector2(146, 34)
+	_tab_solo_btn.pressed.connect(func():
+		NoirAudio.play_sfx("click")
+		_set_mode_tab("solo")
+	)
+	mode_hb.add_child(_tab_solo_btn)
 
-	# 2. CONTIGUOUS 4-COLUMN MISSION MANIFEST BAR
+	_tab_p2p_btn = Button.new()
+	_tab_p2p_btn.text = "02 // P2P (DESKTOP)" if OS.has_feature("web") else "02 // MULTIPLAYER P2P"
+	_tab_p2p_btn.custom_minimum_size = Vector2(174, 34)
+	_tab_p2p_btn.pressed.connect(func():
+		NoirAudio.play_sfx("click")
+		_set_mode_tab("p2p")
+	)
+	mode_hb.add_child(_tab_p2p_btn)
+
+	root_vb.add_child(GraphicChrome.make_ruler_strip(ThemePalette.SIGNAL_VOLT, 8.0, 0.25, true))
+
+	# 2. CONTIGUOUS 4-COLUMN MISSION CONFIG BAR (clean titles, zero C/01 or repeated specs!)
 	var cfg_panel := PanelContainer.new()
 	var cfg_sb := StyleBoxFlat.new()
 	cfg_sb.bg_color = Color(0.032, 0.042, 0.052, 0.94)
-	cfg_sb.border_color = ThemePalette.LINE_BRIGHT
+	cfg_sb.border_color = ThemePalette.LINE_CRISP
 	cfg_sb.set_border_width_all(1)
 	cfg_sb.border_width_bottom = 2
 	cfg_sb.set_content_margin_all(0)
@@ -153,7 +163,7 @@ func _build_ui() -> void:
 	_player_deck_opt.clip_text = true
 	_player_deck_opt.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_player_deck_opt.item_selected.connect(func(_i): _refresh_briefing_widgets())
-	_cfg_deck_sub = _add_cfg_cell(cfg_hb, "C/01", "YOUR WARDECK", ThemePalette.SIGNAL_VOLT, _player_deck_opt)
+	_cfg_deck_sub = _add_cfg_cell(cfg_hb, "01", "YOUR WARDECK", ThemePalette.SIGNAL_VOLT, _player_deck_opt)
 	cfg_hb.add_child(_make_vsep())
 
 	_preset_opt = OptionButton.new()
@@ -165,7 +175,7 @@ func _build_ui() -> void:
 		_preset_opt.add_item(str(MapGenerator.PRESETS[pid]["name"]))
 	_preset_opt.select(1)
 	_preset_opt.item_selected.connect(func(_i): _refresh_briefing_widgets())
-	_cfg_map_sub = _add_cfg_cell(cfg_hb, "C/02", "SECTOR MAP", ThemePalette.SIGNAL_CYAN, _preset_opt)
+	_cfg_map_sub = _add_cfg_cell(cfg_hb, "02", "SECTOR MAP", ThemePalette.SIGNAL_CYAN, _preset_opt)
 	cfg_hb.add_child(_make_vsep())
 
 	_clock_opt = OptionButton.new()
@@ -179,7 +189,7 @@ func _build_ui() -> void:
 	_clock_opt.add_item("90 min / player")
 	_clock_opt.select(1)
 	_clock_opt.item_selected.connect(func(_i): _refresh_briefing_widgets())
-	_cfg_clk_sub = _add_cfg_cell(cfg_hb, "C/03", "CHESS CLOCK", ThemePalette.INDUSTRIAL_WHITE, _clock_opt)
+	_cfg_clk_sub = _add_cfg_cell(cfg_hb, "03", "CHESS CLOCK", ThemePalette.INDUSTRIAL_WHITE, _clock_opt)
 	cfg_hb.add_child(_make_vsep())
 
 	_budget_opt = OptionButton.new()
@@ -192,82 +202,58 @@ func _build_ui() -> void:
 	_budget_opt.add_item("250 pts")
 	_budget_opt.select(1)
 	_budget_opt.item_selected.connect(func(_i): _refresh_briefing_widgets())
-	_cfg_bud_sub = _add_cfg_cell(cfg_hb, "C/04", "DECK BUDGET", ThemePalette.SIGNAL_AMBER, _budget_opt)
+	_cfg_bud_sub = _add_cfg_cell(cfg_hb, "04", "DECK BUDGET", ThemePalette.SIGNAL_AMBER, _budget_opt)
 
-	# 3. MAIN SPLIT: LEFT M/01 SOLO SKIRMISH (460px) | RIGHT M/02 P2P DISPATCH (EXPAND)
-	var cols := HBoxContainer.new()
+	# 3. TABBED MAIN STAGE: Spacious Solo Skirmish OR Multiplayer P2P (zero split-screen noise!)
+	var cols := Control.new()
+	cols.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	cols.add_theme_constant_override("separation", 14)
 	root_vb.add_child(cols)
 
-	# === LEFT: M/01 SOLO SKIRMISH CHAMFERED MODULE ===
-	var solo_host := Control.new()
-	solo_host.custom_minimum_size = Vector2(464, 0)
-	solo_host.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	solo_host.clip_contents = true
-	cols.add_child(solo_host)
+	# === TAB 1: SOLO SKIRMISH (Spacious 2-column layout: Left Map Schematic | Right Matchup & Launch!) ===
+	_solo_host = Control.new()
+	_solo_host.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_solo_host.clip_contents = true
+	cols.add_child(_solo_host)
 
-	solo_host.add_child(GraphicChrome.make_chamfer_backdrop(
-		Color(0.044, 0.046, 0.050, 0.95),
-		ThemePalette.LINE_BRIGHT,
-		ThemePalette.SIGNAL_ORANGE,
+	_solo_host.add_child(GraphicChrome.make_chamfer_backdrop(
+		Color(0.040, 0.045, 0.052, 0.95),
+		ThemePalette.LINE_CRISP,
+		ThemePalette.SIGNAL_VOLT,
 		18.0,
-		ThemePalette.SIGNAL_ORANGE,
-		true
+		ThemePalette.SIGNAL_VOLT,
+		false
 	))
 
 	var solo_pad := MarginContainer.new()
 	solo_pad.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	solo_pad.add_theme_constant_override("margin_left", 16)
-	solo_pad.add_theme_constant_override("margin_right", 16)
-	solo_pad.add_theme_constant_override("margin_top", 12)
-	solo_pad.add_theme_constant_override("margin_bottom", 16)
-	solo_host.add_child(solo_pad)
+	solo_pad.add_theme_constant_override("margin_left", 24)
+	solo_pad.add_theme_constant_override("margin_right", 24)
+	solo_pad.add_theme_constant_override("margin_top", 20)
+	solo_pad.add_theme_constant_override("margin_bottom", 22)
+	_solo_host.add_child(solo_pad)
 
-	var solo_vb := VBoxContainer.new()
-	solo_vb.add_theme_constant_override("separation", 9)
-	solo_pad.add_child(solo_vb)
+	var solo_split := HBoxContainer.new()
+	solo_split.add_theme_constant_override("separation", 24)
+	solo_pad.add_child(solo_split)
 
-	# Module Header
-	var shdr_hb := HBoxContainer.new()
-	shdr_hb.alignment = BoxContainer.ALIGNMENT_CENTER
-	shdr_hb.add_theme_constant_override("separation", 8)
-	solo_vb.add_child(shdr_hb)
+	# Left half of Solo card: Map Schematic + Single Authoritative 4-Cell Spec Bar
+	var solo_left := VBoxContainer.new()
+	solo_left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	solo_left.size_flags_stretch_ratio = 1.15
+	solo_left.add_theme_constant_override("separation", 12)
+	solo_split.add_child(solo_left)
 
-	var sm_code := PanelContainer.new()
-	var sm_sb := StyleBoxFlat.new()
-	sm_sb.bg_color = ThemePalette.SIGNAL_ORANGE
-	sm_sb.content_margin_left = 6
-	sm_sb.content_margin_right = 6
-	sm_sb.content_margin_top = 1
-	sm_sb.content_margin_bottom = 1
-	sm_code.add_theme_stylebox_override("panel", sm_sb)
-	shdr_hb.add_child(sm_code)
-	var sml := Label.new()
-	sml.text = "M/01"
-	ThemePalette.style_mono_label(sml, 9, ThemePalette.BG_CARBON, true)
-	sm_code.add_child(sml)
-
-	var shdr := Label.new()
-	shdr.text = "SOLO SKIRMISH VS. AI"
-	shdr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ThemePalette.style_title_label(shdr, 25, ThemePalette.INDUSTRIAL_WHITE)
-	shdr.remove_theme_color_override("font_shadow_color")
-	shdr_hb.add_child(shdr)
-
-	shdr_hb.add_child(GraphicChrome.make_emblem("reticle", 18.0, ThemePalette.BG_CARBON, ThemePalette.SIGNAL_ORANGE))
-
-	# LIVE PROCEDURAL HEX-SECTOR BLUEPRINT PREVIEW (XCR1 Patrol Map + Wireframe Elevation feel!)
 	var map_frame := PanelContainer.new()
 	map_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	map_frame.custom_minimum_size = Vector2(0, 174)
+	map_frame.custom_minimum_size = Vector2(0, 220)
 	var mf_sb := StyleBoxFlat.new()
 	mf_sb.bg_color = Color(0.020, 0.028, 0.036, 0.98)
 	mf_sb.border_color = ThemePalette.LINE_CRISP
 	mf_sb.set_border_width_all(1)
 	mf_sb.set_content_margin_all(0)
 	map_frame.add_theme_stylebox_override("panel", mf_sb)
-	solo_vb.add_child(map_frame)
+	solo_left.add_child(map_frame)
 
 	_sector_schematic = Control.new()
 	_sector_schematic.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -275,31 +261,48 @@ func _build_ui() -> void:
 	_sector_schematic.draw.connect(_draw_sector_schematic)
 	map_frame.add_child(_sector_schematic)
 
-	# Contiguous 4-Cell Sector Spec Bar directly beneath the schematic!
 	var spec_hb := HBoxContainer.new()
-	spec_hb.add_theme_constant_override("separation", 4)
-	solo_vb.add_child(spec_hb)
+	spec_hb.add_theme_constant_override("separation", 6)
+	solo_left.add_child(spec_hb)
 	_spec_grid_lbl = _add_mini_spec(spec_hb, "HEX GRID", "13×09", ThemePalette.INDUSTRIAL_WHITE)
 	_spec_vp_lbl = _add_mini_spec(spec_hb, "VP TARGET", "14 VP", ThemePalette.SIGNAL_VOLT)
 	_spec_rnd_lbl = _add_mini_spec(spec_hb, "MAX ROUNDS", "22 RND", ThemePalette.INDUSTRIAL_WHITE)
 	_spec_grv_lbl = _add_mini_spec(spec_hb, "GROVES", "05", ThemePalette.SIGNAL_AMBER)
 
-	# AI Opponent Selector + Engine Selector (Heuristic vs Neural)
+	# Right half of Solo card: Title, Opponent + Engine Selectors, Matchup Summary, Hero Launch CTA
+	var solo_vb := VBoxContainer.new()
+	solo_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	solo_vb.size_flags_stretch_ratio = 1.0
+	solo_vb.add_theme_constant_override("separation", 14)
+	solo_split.add_child(solo_vb)
+
+	var shdr_hb := HBoxContainer.new()
+	shdr_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	shdr_hb.add_theme_constant_override("separation", 10)
+	solo_vb.add_child(shdr_hb)
+
+	var shdr := Label.new()
+	shdr.text = "SOLO SKIRMISH VS. AI"
+	shdr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ThemePalette.style_title_label(shdr, 32, ThemePalette.INDUSTRIAL_WHITE)
+	shdr.remove_theme_color_override("font_shadow_color")
+	shdr_hb.add_child(shdr)
+
+	shdr_hb.add_child(GraphicChrome.make_emblem("reticle", 20.0, ThemePalette.BG_CARBON, ThemePalette.SIGNAL_VOLT * Color(1, 1, 1, 0.55)))
+
+	solo_vb.add_child(GraphicChrome.make_ruler_strip(ThemePalette.SIGNAL_VOLT, 8.0, -1.0, false))
+
 	var ai_hdr_hb := HBoxContainer.new()
 	ai_hdr_hb.alignment = BoxContainer.ALIGNMENT_CENTER
 	solo_vb.add_child(ai_hdr_hb)
 	var ai_lbl := Label.new()
-	ai_lbl.text = "OPFOR // WARDECK & AI ENGINE"
+	ai_lbl.text = "OPPONENT WARDECK & AI ENGINE"
 	ai_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ThemePalette.style_expanded_label(ai_lbl, 8, ThemePalette.INDUSTRIAL_WHITE, true)
+	ThemePalette.style_expanded_label(ai_lbl, 8, ThemePalette.TEXT_MUTED, true)
 	ai_hdr_hb.add_child(ai_lbl)
-	var ai_r := Label.new()
-	ai_r.text = "SCRIP + CONTRACTS ACTIVE"
-	ThemePalette.style_mono_label(ai_r, 8, ThemePalette.TEXT_MUTED)
-	ai_hdr_hb.add_child(ai_r)
 
 	var ai_sel_hb := HBoxContainer.new()
-	ai_sel_hb.add_theme_constant_override("separation", 6)
+	ai_sel_hb.add_theme_constant_override("separation", 8)
 	solo_vb.add_child(ai_sel_hb)
 
 	_ai_deck_opt = OptionButton.new()
@@ -311,164 +314,155 @@ func _build_ui() -> void:
 	ai_sel_hb.add_child(_ai_deck_opt)
 
 	_ai_engine_opt = OptionButton.new()
-	_ai_engine_opt.custom_minimum_size = Vector2(126, 0)
+	_ai_engine_opt.custom_minimum_size = Vector2(142, 0)
 	_ai_engine_opt.fit_to_longest_item = false
 	_ai_engine_opt.clip_text = true
 	_ai_engine_opt.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_ai_engine_opt.add_item("HEURISTIC AI")
 	_ai_engine_opt.add_item("NEURAL AI")
 	_ai_engine_opt.select(1 if NetworkManager.use_neural_ai else 0)
-	_ai_engine_opt.tooltip_text = "NEURAL AI: retrained distilled neural student (Range 1-6, LOS, Smoke & Majority VP).\nHEURISTIC AI: rule-based SkirmishAI."
+	_ai_engine_opt.tooltip_text = "NEURAL AI: distilled RL neural student (Range 1–6, LOS, Smoke & Majority VP).\nHEURISTIC AI: rule-based SkirmishAI."
 	_ai_engine_opt.item_selected.connect(func(idx: int):
 		NetworkManager.use_neural_ai = (idx == 1)
 		_refresh_briefing_widgets()
 	)
 	ai_sel_hb.add_child(_ai_engine_opt)
 
-	# Side-by-Side Coalition Force Comparison Strip
+	# Side-by-Side Coalition Matchup Strip
 	var vs_panel := PanelContainer.new()
-	vs_panel.add_theme_stylebox_override("panel", ThemePalette.make_panel_style(Color(0.025, 0.035, 0.044, 0.96), ThemePalette.LINE_CRISP, 1, 0, 8))
+	vs_panel.add_theme_stylebox_override("panel", ThemePalette.make_panel_style(Color(0.025, 0.035, 0.044, 0.96), ThemePalette.LINE_CRISP, 1, 0, 12))
 	solo_vb.add_child(vs_panel)
 
 	var vs_hb := HBoxContainer.new()
-	vs_hb.add_theme_constant_override("separation", 10)
+	vs_hb.add_theme_constant_override("separation", 12)
 	vs_hb.alignment = BoxContainer.ALIGNMENT_CENTER
 	vs_panel.add_child(vs_hb)
 
 	var p_col := VBoxContainer.new()
 	p_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	p_col.add_theme_constant_override("separation", 3)
+	p_col.add_theme_constant_override("separation", 4)
 	vs_hb.add_child(p_col)
 	var p_t := Label.new()
-	p_t.text = "YOU // DEPLOYING"
-	ThemePalette.style_mono_label(p_t, 7, ThemePalette.SIGNAL_VOLT, true)
+	p_t.text = "YOU"
+	ThemePalette.style_mono_label(p_t, 8, ThemePalette.SIGNAL_VOLT, true)
 	p_col.add_child(p_t)
 	_p_fac_lbl = Label.new()
 	_p_fac_lbl.clip_text = true
 	_p_fac_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	ThemePalette.style_header_label(_p_fac_lbl, 13, ThemePalette.INDUSTRIAL_WHITE)
+	ThemePalette.style_header_label(_p_fac_lbl, 16, ThemePalette.INDUSTRIAL_WHITE)
 	p_col.add_child(_p_fac_lbl)
 	_p_fac_bars = HBoxContainer.new()
-	_p_fac_bars.add_theme_constant_override("separation", 3)
+	_p_fac_bars.add_theme_constant_override("separation", 4)
 	p_col.add_child(_p_fac_bars)
 
 	var vs_badge := PanelContainer.new()
 	var vs_sb := StyleBoxFlat.new()
-	vs_sb.bg_color = ThemePalette.SIGNAL_ORANGE
-	vs_sb.content_margin_left = 7
-	vs_sb.content_margin_right = 7
-	vs_sb.content_margin_top = 3
-	vs_sb.content_margin_bottom = 3
+	vs_sb.bg_color = ThemePalette.BG_ELEVATED
+	vs_sb.border_color = ThemePalette.LINE_BRIGHT
+	vs_sb.set_border_width_all(1)
+	vs_sb.content_margin_left = 8
+	vs_sb.content_margin_right = 8
+	vs_sb.content_margin_top = 4
+	vs_sb.content_margin_bottom = 4
 	vs_badge.add_theme_stylebox_override("panel", vs_sb)
 	vs_hb.add_child(vs_badge)
 	var vs_l := Label.new()
 	vs_l.text = "VS"
-	ThemePalette.style_title_label(vs_l, 16, ThemePalette.BG_CARBON)
+	ThemePalette.style_title_label(vs_l, 16, ThemePalette.TEXT_MUTED)
 	vs_l.remove_theme_color_override("font_shadow_color")
 	vs_badge.add_child(vs_l)
 
 	var ai_col := VBoxContainer.new()
 	ai_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ai_col.add_theme_constant_override("separation", 3)
+	ai_col.add_theme_constant_override("separation", 4)
 	vs_hb.add_child(ai_col)
 	var a_t := Label.new()
-	a_t.text = "OPFOR // HOSTILE"
+	a_t.text = "OPPONENT"
 	a_t.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	ThemePalette.style_mono_label(a_t, 7, ThemePalette.SIGNAL_RED, true)
+	ThemePalette.style_mono_label(a_t, 8, ThemePalette.SIGNAL_RED, true)
 	ai_col.add_child(a_t)
 	_ai_fac_lbl = Label.new()
 	_ai_fac_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_ai_fac_lbl.clip_text = true
 	_ai_fac_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	ThemePalette.style_header_label(_ai_fac_lbl, 13, ThemePalette.INDUSTRIAL_WHITE)
+	ThemePalette.style_header_label(_ai_fac_lbl, 16, ThemePalette.INDUSTRIAL_WHITE)
 	ai_col.add_child(_ai_fac_lbl)
 	_ai_fac_bars = HBoxContainer.new()
 	_ai_fac_bars.alignment = BoxContainer.ALIGNMENT_END
-	_ai_fac_bars.add_theme_constant_override("separation", 3)
+	_ai_fac_bars.add_theme_constant_override("separation", 4)
 	ai_col.add_child(_ai_fac_bars)
 
-	# Hero Launch CTA — Pure Signal Orange slab with crisp Jet Carbon ink & dot-matrix chevrons!
+	var solo_sp := Control.new()
+	solo_sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	solo_vb.add_child(solo_sp)
+
 	var solo_go := Button.new()
 	solo_go.text = ""
-	solo_go.custom_minimum_size = Vector2(0, 50)
-	ThemePalette.apply_solid_cta_button(solo_go, ThemePalette.SIGNAL_ORANGE)
+	solo_go.custom_minimum_size = Vector2(0, 56)
+	ThemePalette.apply_solid_cta_button(solo_go, ThemePalette.SIGNAL_VOLT)
 	solo_go.pressed.connect(_on_launch_solo)
 	solo_vb.add_child(solo_go)
 
 	var sg_hb := HBoxContainer.new()
 	sg_hb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	sg_hb.alignment = BoxContainer.ALIGNMENT_CENTER
-	sg_hb.add_theme_constant_override("separation", 10)
+	sg_hb.add_theme_constant_override("separation", 12)
 	sg_hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	solo_go.add_child(sg_hb)
-	sg_hb.add_child(GraphicChrome.make_dot_chevrons(2, ThemePalette.BG_CARBON, 13.0, 1))
+	sg_hb.add_child(GraphicChrome.make_dot_chevrons(2, ThemePalette.BG_CARBON, 14.0, 1))
 	var sg_l := Label.new()
-	sg_l.text = "01 // LAUNCH SOLO SKIRMISH"
+	sg_l.text = "LAUNCH SOLO SKIRMISH"
 	sg_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ThemePalette.style_title_label(sg_l, 21, ThemePalette.BG_CARBON)
+	ThemePalette.style_title_label(sg_l, 23, ThemePalette.BG_CARBON)
 	sg_l.remove_theme_color_override("font_shadow_color")
 	sg_hb.add_child(sg_l)
-	sg_hb.add_child(GraphicChrome.make_dot_chevrons(2, ThemePalette.BG_CARBON, 13.0, 1))
+	sg_hb.add_child(GraphicChrome.make_dot_chevrons(2, ThemePalette.BG_CARBON, 14.0, 1))
 
-	# === RIGHT: M/02 P2P MULTIPLAYER DISPATCH CHAMFERED MODULE ===
-	var p2p_host := Control.new()
-	p2p_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	p2p_host.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	cols.add_child(p2p_host)
+	# === TAB 2: MULTIPLAYER P2P TABLE ===
+	_p2p_host = Control.new()
+	_p2p_host.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_p2p_host.visible = false
+	cols.add_child(_p2p_host)
 
-	p2p_host.add_child(GraphicChrome.make_chamfer_backdrop(
-		Color(0.044, 0.048, 0.052, 0.95),
-		ThemePalette.LINE_BRIGHT,
+	_p2p_host.add_child(GraphicChrome.make_chamfer_backdrop(
+		Color(0.040, 0.045, 0.052, 0.95),
+		ThemePalette.LINE_CRISP,
 		ThemePalette.INDUSTRIAL_WHITE,
 		18.0,
 		ThemePalette.INDUSTRIAL_WHITE,
-		true
+		false
 	))
 
 	var p2p_pad := MarginContainer.new()
 	p2p_pad.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	p2p_pad.add_theme_constant_override("margin_left", 16)
-	p2p_pad.add_theme_constant_override("margin_right", 16)
-	p2p_pad.add_theme_constant_override("margin_top", 12)
-	p2p_pad.add_theme_constant_override("margin_bottom", 16)
-	p2p_host.add_child(p2p_pad)
+	p2p_pad.add_theme_constant_override("margin_left", 24)
+	p2p_pad.add_theme_constant_override("margin_right", 24)
+	p2p_pad.add_theme_constant_override("margin_top", 18)
+	p2p_pad.add_theme_constant_override("margin_bottom", 20)
+	_p2p_host.add_child(p2p_pad)
 
 	var p2p_vb := VBoxContainer.new()
-	p2p_vb.add_theme_constant_override("separation", 9)
+	p2p_vb.add_theme_constant_override("separation", 10)
 	p2p_pad.add_child(p2p_vb)
 
 	var phdr_hb := HBoxContainer.new()
 	phdr_hb.alignment = BoxContainer.ALIGNMENT_CENTER
-	phdr_hb.add_theme_constant_override("separation", 8)
+	phdr_hb.add_theme_constant_override("separation", 10)
 	p2p_vb.add_child(phdr_hb)
-
-	var pm_code := PanelContainer.new()
-	var pm_sb := StyleBoxFlat.new()
-	pm_sb.bg_color = ThemePalette.INDUSTRIAL_WHITE
-	pm_sb.content_margin_left = 6
-	pm_sb.content_margin_right = 6
-	pm_sb.content_margin_top = 1
-	pm_sb.content_margin_bottom = 1
-	pm_code.add_theme_stylebox_override("panel", pm_sb)
-	phdr_hb.add_child(pm_code)
-	var pml := Label.new()
-	pml.text = "M/02"
-	ThemePalette.style_mono_label(pml, 9, ThemePalette.BG_CARBON, true)
-	pm_code.add_child(pml)
 
 	var phdr := Label.new()
 	phdr.text = "P2P MULTIPLAYER TABLE"
-	ThemePalette.style_title_label(phdr, 25, ThemePalette.INDUSTRIAL_WHITE)
+	ThemePalette.style_title_label(phdr, 28, ThemePalette.INDUSTRIAL_WHITE)
 	phdr.remove_theme_color_override("font_shadow_color")
 	phdr_hb.add_child(phdr)
 
 	var psub := Label.new()
-	psub.text = "// LAN · DIRECT IP · TAILSCALE"
+	psub.text = "LAN · Direct IP · Tailscale (UDP 4550)"
 	psub.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ThemePalette.style_mono_label(psub, 9, ThemePalette.TEXT_MUTED, true)
+	ThemePalette.style_grotesk_label(psub, 11, ThemePalette.TEXT_MUTED)
 	phdr_hb.add_child(psub)
 
-	phdr_hb.add_child(GraphicChrome.make_emblem("cube", 20.0, ThemePalette.BG_CARBON, ThemePalette.INDUSTRIAL_WHITE))
+	phdr_hb.add_child(GraphicChrome.make_emblem("cube", 20.0, ThemePalette.BG_CARBON, ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.55)))
 
 	# Structured Connection Matrix (Host Row + Join Row)
 	var conn_box := PanelContainer.new()
@@ -659,9 +653,27 @@ func _build_ui() -> void:
 	var chrome := GraphicChrome.new()
 	chrome.accent_color = ThemePalette.SIGNAL_VOLT
 	chrome.secondary_accent = ThemePalette.SIGNAL_ORANGE
-	chrome.show_bottom_ruler = true
-	chrome.sector_code = "DISPATCH // ENET P2P · VESPERA-IV"
+	chrome.show_bottom_ruler = false
+	chrome.sector_code = "VESPERA-IV"
 	add_child(chrome)
+	_set_mode_tab("solo")
+
+
+func _set_mode_tab(mode_id: String) -> void:
+	_active_mode_tab = mode_id
+	if _solo_host != null:
+		_solo_host.visible = (mode_id == "solo")
+	if _p2p_host != null:
+		_p2p_host.visible = (mode_id == "p2p")
+	if _tab_solo_btn != null and _tab_p2p_btn != null:
+		if mode_id == "solo":
+			ThemePalette.apply_solid_cta_button(_tab_solo_btn, ThemePalette.SIGNAL_VOLT)
+			ThemePalette.apply_button_theme(_tab_p2p_btn, ThemePalette.LINE_BRIGHT)
+		else:
+			ThemePalette.apply_button_theme(_tab_solo_btn, ThemePalette.LINE_BRIGHT)
+			ThemePalette.apply_solid_cta_button(_tab_p2p_btn, ThemePalette.INDUSTRIAL_WHITE)
+		_tab_solo_btn.add_theme_font_size_override("font_size", 13)
+		_tab_p2p_btn.add_theme_font_size_override("font_size", 13)
 
 
 func _make_vsep() -> ColorRect:
@@ -688,18 +700,19 @@ func _add_cfg_cell(parent: HBoxContainer, code: String, title: String, accent: C
 	var hdr := HBoxContainer.new()
 	hdr.add_theme_constant_override("separation", 6)
 	vb.add_child(hdr)
-	var cl := Label.new()
-	cl.text = code
-	ThemePalette.style_mono_label(cl, 8, accent, true)
-	hdr.add_child(cl)
+	if code != "":
+		var cl := Label.new()
+		cl.text = code
+		ThemePalette.style_mono_label(cl, 8, ThemePalette.TEXT_FAINT, true)
+		hdr.add_child(cl)
 	var tl := Label.new()
 	tl.text = title
 	tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ThemePalette.style_expanded_label(tl, 8, ThemePalette.INDUSTRIAL_WHITE)
+	ThemePalette.style_expanded_label(tl, 8, ThemePalette.TEXT_MUTED)
 	hdr.add_child(tl)
 	var sub := Label.new()
-	sub.text = "--"
-	ThemePalette.style_mono_label(sub, 8, ThemePalette.TEXT_MUTED)
+	sub.text = ""
+	ThemePalette.style_mono_label(sub, 8, accent, true)
 	hdr.add_child(sub)
 
 	vb.add_child(opt)
@@ -843,13 +856,19 @@ func _draw_sector_schematic() -> void:
 	c.draw_circle(c0, 3.0, ThemePalette.SIGNAL_VOLT)
 	c.draw_circle(c1, 3.0, ThemePalette.SIGNAL_RED)
 
-	# Crisp corner crosshairs & HUD stamp overlays
+	# Minimal Swiss optical framing + clean legend (zero duplicated counts!)
 	var fm: Font = ThemePalette.font_mono_bold if ThemePalette.font_mono_bold != null else ThemeDB.fallback_font
-	c.draw_rect(Rect2(8, 7, 46, 13), ThemePalette.SIGNAL_VOLT, true)
-	c.draw_string(fm, Vector2(8, 17), "● RECON", HORIZONTAL_ALIGNMENT_CENTER, 46, 7, ThemePalette.BG_CARBON)
-	c.draw_string(fm, Vector2(60, 17), "SECTOR SCHEMATIC // %s" % pid.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, int(w - 110), 8, ThemePalette.TEXT_MUTED)
-	c.draw_string(fm, Vector2(w - 96, h - 7), "HQ1 ◀─▶ HQ2", HORIZONTAL_ALIGNMENT_RIGHT, 88, 8, ThemePalette.TEXT_MUTED)
-	c.draw_string(fm, Vector2(8, h - 7), "GROVES: %02d  ·  ENCLAVES: %02d" % [groves, int(preset["enclaves"])], HORIZONTAL_ALIGNMENT_LEFT, 240, 8, ThemePalette.INDUSTRIAL_WHITE)
+	var bcol := ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.24)
+	c.draw_line(Vector2(10, 10), Vector2(22, 10), bcol, 1.4)
+	c.draw_line(Vector2(10, 10), Vector2(10, 22), bcol, 1.4)
+	c.draw_line(Vector2(w - 10, 10), Vector2(w - 22, 10), bcol, 1.4)
+	c.draw_line(Vector2(w - 10, 10), Vector2(w - 10, 22), bcol, 1.4)
+	c.draw_line(Vector2(10, h - 10), Vector2(22, h - 10), bcol, 1.4)
+	c.draw_line(Vector2(10, h - 10), Vector2(10, h - 22), bcol, 1.4)
+	c.draw_line(Vector2(w - 10, h - 10), Vector2(w - 22, h - 10), bcol, 1.4)
+	c.draw_line(Vector2(w - 10, h - 10), Vector2(w - 10, h - 22), bcol, 1.4)
+	c.draw_string(fm, Vector2(18, 22), "SECTOR // %s" % pid.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, int(w - 120), 8, ThemePalette.TEXT_MUTED)
+	c.draw_string(fm, Vector2(w - 116, h - 14), "YOU ◀─▶ FOE", HORIZONTAL_ALIGNMENT_RIGHT, 98, 8, ThemePalette.TEXT_FAINT)
 
 
 func _refresh_briefing_widgets() -> void:
@@ -862,16 +881,15 @@ func _refresh_briefing_widgets() -> void:
 	_spec_rnd_lbl.text = "%02d RND" % int(preset["max_rounds"])
 	_spec_grv_lbl.text = "%02d" % int(preset["groves"])
 
-	_cfg_map_sub.text = "%dx%d · %dVP" % [int(preset["width"]), int(preset["height"]), int(preset["vp_target"])]
-	var clk_m := _clock_vals[clampi(_clock_opt.selected, 0, _clock_vals.size() - 1)] / 60
-	_cfg_clk_sub.text = "%02d:00 / SIDE" % clk_m
+	_cfg_map_sub.text = ""
+	_cfg_clk_sub.text = ""
 	var bud := _budget_vals[clampi(_budget_opt.selected, 0, _budget_vals.size() - 1)]
-	_cfg_bud_sub.text = "%03d PTS CAP" % bud
+	_cfg_bud_sub.text = ""
 
 	var pdeck := _selected_player_deck()
 	var pfacs: Array = pdeck.get("factions", [])
 	var pval := WardeckValidator.validate(pdeck, CardDB, bud)
-	_cfg_deck_sub.text = "%03d/%03dP · %s" % [int(pval["stats"]["points"]), bud, "MONO" if pfacs.size() == 1 else ("%d-FAC" % pfacs.size())]
+	_cfg_deck_sub.text = "%d/%dP · %s" % [int(pval["stats"]["points"]), bud, "MONO" if pfacs.size() == 1 else ("%d-FAC" % pfacs.size())]
 	_p_fac_lbl.text = str(pdeck.get("name", "WARDECK")).to_upper()
 	_populate_faction_bars(_p_fac_bars, pfacs)
 
@@ -1123,7 +1141,7 @@ func _update_lobby_ui() -> void:
 		if occupied and str(pl.get("deck_name", "")) != "":
 			sub_l.text = "%s  [%s]" % [str(pl["deck_name"]).to_upper(), "+".join(facs).to_upper()]
 		else:
-			sub_l.text = "ROUTING GATE B%02d · PORT %s" % [11 + s, _port_edit.text]
+			sub_l.text = "Port %s" % _port_edit.text
 		sub_l.clip_text = true
 		sub_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		ThemePalette.style_mono_label(sub_l, 8, ThemePalette.SIGNAL_CYAN if occupied else ThemePalette.TEXT_FAINT)

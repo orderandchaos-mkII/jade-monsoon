@@ -183,10 +183,11 @@ func _build_ui() -> void:
 	_hq_opt.item_selected.connect(_on_hq_selected)
 	row2.add_child(_hq_opt)
 
-	# Segmented Wardeck Points Bar (SL24 Industrial White + Signal Orange reserve!)
-	_pts_bar = GraphicChrome.make_segmented_slat_bar(0, 20, 3, ThemePalette.INDUSTRIAL_WHITE, ThemePalette.SIGNAL_ORANGE, 12.0)
+	# Restrained Swiss segmented points bar (proper vertical centering, industrial white slats!)
+	_pts_bar = GraphicChrome.make_segmented_slat_bar(0, 20, 0, ThemePalette.INDUSTRIAL_WHITE, ThemePalette.SIGNAL_VOLT, 11.0)
 	_pts_bar.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	_pts_bar.custom_minimum_size = Vector2(118, 12)
+	_pts_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_pts_bar.custom_minimum_size = Vector2(108, 11)
 	row2.add_child(_pts_bar)
 
 	_status_lbl = Label.new()
@@ -235,18 +236,10 @@ func _build_ui() -> void:
 	left_vb.add_theme_constant_override("separation", 6)
 	left_panel.add_child(left_vb)
 
-	var dl_hdr_hb := HBoxContainer.new()
-	dl_hdr_hb.alignment = BoxContainer.ALIGNMENT_CENTER
-	left_vb.add_child(dl_hdr_hb)
-	var dl_c := Label.new()
-	dl_c.text = "D/01"
-	ThemePalette.style_mono_label(dl_c, 8, ThemePalette.SIGNAL_ORANGE, true)
-	dl_hdr_hb.add_child(dl_c)
 	var dl_hdr := Label.new()
-	dl_hdr.text = " SAVED WARDECKS"
-	dl_hdr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ThemePalette.style_expanded_label(dl_hdr, 8, ThemePalette.INDUSTRIAL_WHITE, true)
-	dl_hdr_hb.add_child(dl_hdr)
+	dl_hdr.text = "SAVED WARDECKS"
+	ThemePalette.style_expanded_label(dl_hdr, 8, ThemePalette.TEXT_MUTED, true)
+	left_vb.add_child(dl_hdr)
 
 	var new_btn := Button.new()
 	new_btn.text = "+ NEW WARDECK"
@@ -275,11 +268,11 @@ func _build_ui() -> void:
 	jm_hdr.alignment = BoxContainer.ALIGNMENT_CENTER
 	left_vb.add_child(jm_hdr)
 	var jm_l := Label.new()
-	jm_l.text = "JM1 // CODE"
+	jm_l.text = "DECK CODE"
 	jm_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ThemePalette.style_mono_label(jm_l, 8, ThemePalette.TEXT_MUTED, true)
 	jm_hdr.add_child(jm_l)
-	jm_hdr.add_child(GraphicChrome.make_signal_barcode("JM1_TRANSFER", ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.55), 54.0, 10.0))
+	jm_hdr.add_child(GraphicChrome.make_signal_barcode("JM1_TRANSFER", ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.28), 46.0, 9.0))
 
 	_code_edit = LineEdit.new()
 	_code_edit.placeholder_text = "JM1:... deck code"
@@ -358,14 +351,9 @@ func _build_ui() -> void:
 	)
 	filt_hb.add_child(unowned_chk)
 
-	var tip_r := Label.new()
-	tip_r.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tip_r.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	tip_r.clip_text = true
-	tip_r.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	tip_r.text = "[LMB] ADD · [RMB] 3D"
-	ThemePalette.style_mono_label(tip_r, 8, ThemePalette.TEXT_MUTED, true)
-	filt_hb.add_child(tip_r)
+	var filt_sp := Control.new()
+	filt_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	filt_hb.add_child(filt_sp)
 
 	var cat_scroll := ScrollContainer.new()
 	cat_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -396,21 +384,17 @@ func _build_ui() -> void:
 	var r_hdr_hb := HBoxContainer.new()
 	r_hdr_hb.alignment = BoxContainer.ALIGNMENT_CENTER
 	r_vb.add_child(r_hdr_hb)
-	var r_c := Label.new()
-	r_c.text = "D/02"
-	ThemePalette.style_mono_label(r_c, 8, ThemePalette.SIGNAL_ORANGE, true)
-	r_hdr_hb.add_child(r_c)
 	var r_hdr := Label.new()
-	r_hdr.text = " WARDECK ROSTER"
+	r_hdr.text = "ROSTER"
 	r_hdr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ThemePalette.style_expanded_label(r_hdr, 8, ThemePalette.INDUSTRIAL_WHITE, true)
+	ThemePalette.style_expanded_label(r_hdr, 8, ThemePalette.TEXT_MUTED, true)
 	r_hdr_hb.add_child(r_hdr)
 	_roster_count_lbl = Label.new()
 	_roster_count_lbl.text = "00/45"
 	ThemePalette.style_mono_label(_roster_count_lbl, 9, ThemePalette.SIGNAL_VOLT, true)
 	r_hdr_hb.add_child(_roster_count_lbl)
 
-	r_vb.add_child(GraphicChrome.make_ruler_strip(ThemePalette.SIGNAL_ORANGE, 7.0, -1.0, false))
+	r_vb.add_child(GraphicChrome.make_ruler_strip(ThemePalette.SIGNAL_VOLT, 7.0, -1.0, false))
 
 	var dc_scroll := ScrollContainer.new()
 	dc_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -730,10 +714,9 @@ func _rebuild_catalog() -> void:
 		cell.add_theme_constant_override("separation", 2)
 		_catalog_grid.add_child(cell)
 
-		var badge := "%d/%d%s" % [in_deck, owned, (" ★" if foils > 0 else "")]
-		if not tier_ok:
-			badge = "LOCKED"
+		var badge := "LOCKED" if not tier_ok else ""
 		var cw := CardWidget.new()
+		cw.tooltip_text = "Left-click to add to deck · Right-click to inspect in 3D"
 		cw.setup(card, -1, in_deck > 0, badge, true, foils > 0, false)
 		cw.card_clicked.connect(func(_c, _i):
 			if tier_ok:
@@ -780,15 +763,16 @@ func _rebuild_catalog() -> void:
 			foot.add_child(fhb)
 
 			var fl1 := Label.new()
-			fl1.text = "DECK %d/%d" % [in_deck, max_c] if in_deck > 0 else "OWNED %02d" % owned
+			fl1.text = "IN DECK %d/%d" % [in_deck, max_c] if in_deck > 0 else "OWNED %d" % owned
 			fl1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			ThemePalette.style_mono_label(fl1, 8, ThemePalette.SIGNAL_VOLT if in_deck > 0 else ThemePalette.TEXT_MUTED, true)
 			fhb.add_child(fl1)
 
-			var fl2 := Label.new()
-			fl2.text = "★ HOLO" if foils > 0 else ("T%d" % int(card.get("tier", 1)))
-			ThemePalette.style_mono_label(fl2, 8, ThemePalette.SIGNAL_AMBER if foils > 0 else ThemePalette.TEXT_FAINT, true)
-			fhb.add_child(fl2)
+			if foils > 0:
+				var fl2 := Label.new()
+				fl2.text = "★ HOLO"
+				ThemePalette.style_mono_label(fl2, 8, ThemePalette.SIGNAL_AMBER, true)
+				fhb.add_child(fl2)
 
 
 func _rebuild_deck_roster() -> void:
@@ -924,13 +908,12 @@ func _refresh_validation() -> void:
 		lsb.bg_color = ThemePalette.SIGNAL_VOLT
 		_legal_lbl.text = "LEGAL"
 		_legal_lbl.add_theme_color_override("font_color", ThemePalette.BG_CARBON)
-		_errors_lbl.text = "READY FOR SOLO & P2P DISPATCH"
-		_errors_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_VOLT)
+		_errors_lbl.text = ""
 	else:
 		lsb.bg_color = ThemePalette.SIGNAL_RED
 		_legal_lbl.text = "INVALID"
 		_legal_lbl.add_theme_color_override("font_color", Color.WHITE)
-		_errors_lbl.text = str(val["errors"][0]).to_upper()
+		_errors_lbl.text = str(val["errors"][0])
 		_errors_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_RED)
 	_legal_pill.add_theme_stylebox_override("panel", lsb)
 
