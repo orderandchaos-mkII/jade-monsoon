@@ -659,7 +659,7 @@ func _build_face_up_stage(sv: SubViewport) -> void:
 	art_win.clip_contents = true
 	root_c.add_child(art_win)
 
-	var cid := str(card_data.get("id", ""))
+	var cid := str(card_data.get("id", card_data.get("card_id", "")))
 	var bg_tex: Texture2D = CardDB.get_card_bg(cid)
 	var fg_tex: Texture2D = CardDB.get_card_fg(cid)
 	var depth_tex: Texture2D = CardDB.get_card_depth(cid)

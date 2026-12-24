@@ -144,10 +144,11 @@ func _run() -> void:
 				total_rounds += rnd
 				min_r = mini(min_r, rnd)
 				max_r = maxi(max_r, rnd)
+				var wtype := str(eng.state.get("win_type", ""))
 				var reason := str(eng.state["win_reason"])
-				if "Decapitation" in reason or "Mutual HQ" in reason:
+				if wtype == "hq" or "Command HQ" in reason or "Decapitation" in reason or "Mutual HQ" in reason:
 					win_types["HQ_KILL"] += 1
-				elif "Canopy Dominion" in reason:
+				elif wtype == "vp" or "Canopy Dominion" in reason or "reached" in reason:
 					win_types["VP_DOMINION"] += 1
 				else:
 					win_types["ROUND_LIMIT"] += 1

@@ -273,7 +273,7 @@ func _build_ui() -> void:
 	vp_top.add_child(vp_tag)
 
 	_vp_rate_lbl = Label.new()
-	_vp_rate_lbl.text = "+0/R"
+	_vp_rate_lbl.text = "0/R"
 	_vp_rate_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ThemePalette.style_mono_label(_vp_rate_lbl, 8, ThemePalette.TEXT_MUTED, true)
 	vp_top.add_child(_vp_rate_lbl)
@@ -2023,8 +2023,8 @@ func _build_gameover_modal() -> void:
 	rib.add_child(GraphicChrome.make_data_matrix("JM_DEBRIEF", ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.88), 22.0))
 
 	_gameover_title = Label.new()
-	_gameover_title.text = "SECTOR SECURED"
-	ThemePalette.style_title_label(_gameover_title, 46, ThemePalette.SIGNAL_VOLT)
+	_gameover_title.text = "VICTORY ON VP"
+	ThemePalette.style_title_label(_gameover_title, 44, ThemePalette.SIGNAL_VOLT)
 	_gameover_title.remove_theme_color_override("font_shadow_color")
 	vb.add_child(_gameover_title)
 
@@ -2113,16 +2113,16 @@ func apply_view(new_view: Dictionary) -> void:
 	_vp_goal_lbl.text = "/%02d" % tgt_vp
 	if _vp_rate_lbl != null:
 		if my_vp_rate > 0:
-			_vp_rate_lbl.text = "+%d/R" % my_vp_rate
+			_vp_rate_lbl.text = "YOU +%d" % my_vp_rate
 			_vp_rate_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_VOLT)
 		elif opp_vp_rate > 0:
-			_vp_rate_lbl.text = "-%d/R" % opp_vp_rate
+			_vp_rate_lbl.text = "FOE +%d" % opp_vp_rate
 			_vp_rate_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_RED)
 		elif my_groves_cnt > 0 and my_groves_cnt == opp_groves_cnt:
 			_vp_rate_lbl.text = "TIED"
 			_vp_rate_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_AMBER)
 		else:
-			_vp_rate_lbl.text = "+0/R"
+			_vp_rate_lbl.text = "0/R"
 			_vp_rate_lbl.add_theme_color_override("font_color", ThemePalette.TEXT_FAINT)
 	if _vp_pad != null:
 		_vp_pad.tooltip_text = "MAJORITY VP EXTRACTION — First to %d VP wins!\n• You: %d VP (%d Groves held → +%d VP/round)\n• Opponent: %d VP (%d Groves held → +%d VP/round)\nMajority Rule: Only the player holding MORE ★ Resin Groves at Upkeep scores the difference (e.g. 3–2 = +1 VP, 4–1 = +3 VP, 2–2 tie = 0 VP)!" % [
@@ -4327,7 +4327,9 @@ func _inspect_combat_entity(ent: Dictionary) -> void:
 		return
 	var cid := str(ent.get("id", ent.get("card_id", "")))
 	var full_c := CardDB.get_card(cid) if cid != "" else {}
-	var card_to_show := full_c if not full_c.is_empty() else ent
+	var card_to_show := full_c if not full_c.is_empty() else ent.duplicate(true)
+	if str(card_to_show.get("id", "")) == "" and cid != "":
+		card_to_show["id"] = cid
 	_inspect_modal.show_card(card_to_show, bool(ent.get("is_foil", false)), false)
 
 
@@ -5427,9 +5429,43 @@ func _show_gameover_modal() -> void:
 		return
 	var viewer := int(view["viewer"])
 	var won := int(view["winner"]) == viewer
+	var wtype := str(view.get("win_type", ""))
+	var reason_raw := str(view.get("win_reason", ""))
+	if wtype == "":
+		var rl := reason_raw.to_lower()
+		if "hq" in rl or "firebase" in rl or "decapitation" in rl:
+			wtype = "hq"
+		elif "limit" in rl or "blackout" in rl:
+			wtype = "round_limit"
+		elif "clock" in rl or "time" in rl:
+			wtype = "clock"
+		elif "forfeit" in rl:
+			wtype = "forfeit"
+		elif "bootcamp" in rl or "advanced ops" in rl:
+			wtype = "tutorial"
+		elif "vp" in rl or "victory point" in rl or "dominion" in rl:
+			wtype = "vp"
+
+	var title_txt := "VICTORY" if won else "DEFEAT"
+	match wtype:
+		"hq":
+			title_txt = "ENEMY HQ DESTROYED" if won else "YOUR HQ FELL"
+		"vp":
+			title_txt = "VICTORY ON VP" if won else "DEFEAT ON VP"
+		"round_limit":
+			title_txt = "VICTORY — VP DECISION" if won else "DEFEAT — VP DECISION"
+		"clock":
+			title_txt = "VICTORY — TIME OUT" if won else "TIME EXPIRED"
+		"forfeit":
+			title_txt = "OPPONENT FORFEITED" if won else "MATCH FORFEITED"
+		"tutorial":
+			title_txt = "DRILL COMPLETE" if won else "DRILL FAILED"
+
 	var reward := NetworkManager.claim_match_rewards_once()
 	_gameover_top_bar.color = ThemePalette.SIGNAL_VOLT if won else ThemePalette.SIGNAL_RED
-	_gameover_title.text = "SECTOR SECURED" if won else "EXTRACTION FAILED"
+	_gameover_badge.text = ("VICTORY // AFTER-ACTION DEBRIEF" if won else "DEFEAT // AFTER-ACTION DEBRIEF")
+	_gameover_badge.add_theme_color_override("font_color", ThemePalette.SIGNAL_CYAN if won else ThemePalette.SIGNAL_RED)
+	_gameover_title.text = title_txt
 	_gameover_title.add_theme_color_override("font_color", ThemePalette.SIGNAL_VOLT if won else ThemePalette.SIGNAL_RED)
 
 	_gameover_stat_rnd.text = "%02d" % int(view["round"])
@@ -5437,7 +5473,7 @@ func _show_gameover_modal() -> void:
 	_gameover_stat_scrip.text = "+%03d" % int(reward.get("total_scrip", 0))
 
 	var lines: Array[String] = [
-		"[b]%s[/b]" % str(view.get("win_reason", "")).to_upper(),
+		"[b]%s[/b]" % reason_raw.to_upper(),
 	]
 	if not reward.is_empty():
 		lines.append("")
@@ -5446,7 +5482,7 @@ func _show_gameover_modal() -> void:
 		if int(reward["win_bonus"]) > 0:
 			lines.append("  • Victory Bonus: [color=#C8FF2E]+%d Scrip[/color]" % int(reward["win_bonus"]))
 		if int(reward["vp_bonus"]) > 0:
-			lines.append("  • Extraction VP Bonus: [color=#F3EFE8]+%d Scrip[/color]" % int(reward["vp_bonus"]))
+			lines.append("  • Victory Points Bonus: [color=#F3EFE8]+%d Scrip[/color]" % int(reward["vp_bonus"]))
 		if int(reward["contract_bonus"]) > 0:
 			lines.append("  • Completed Contracts (%s): [color=#C8FF2E]+%d Scrip[/color]" % [", ".join(reward["completed_contracts"]), int(reward["contract_bonus"])])
 
@@ -5670,7 +5706,7 @@ func _make_hero_dossier_card(hero: Dictionary, accent: Color) -> PanelContainer:
 	hb.add_child(port_frame)
 
 	var ptr := TextureRect.new()
-	ptr.texture = CardDB.get_card_art(str(hero.get("id", "")))
+	ptr.texture = CardDB.get_card_art(str(hero.get("id", hero.get("card_id", ""))))
 	ptr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	ptr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	ptr.custom_minimum_size = Vector2(40, 40)
@@ -5762,7 +5798,7 @@ func _make_unit_strip_card(u: Dictionary, accent: Color) -> PanelContainer:
 	hb.add_child(pf)
 
 	var ptr := TextureRect.new()
-	ptr.texture = CardDB.get_card_art(str(u.get("id", "")))
+	ptr.texture = CardDB.get_card_art(str(u.get("id", u.get("card_id", ""))))
 	ptr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	ptr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	ptr.custom_minimum_size = Vector2(26, 26)

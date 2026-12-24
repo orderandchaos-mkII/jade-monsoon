@@ -640,9 +640,9 @@ func _draw_army_token(c: Vector2, r: float, army: Dictionary, viewer: int, font_
 
 	var lead_id := ""
 	if has_hero:
-		lead_id = str(hero.get("id", ""))
+		lead_id = str(hero.get("id", hero.get("card_id", "")))
 	elif not units.is_empty():
-		lead_id = str(units[0].get("id", ""))
+		lead_id = str(units[0].get("id", units[0].get("card_id", "")))
 
 	var tc := c + Vector2(0, -r * 0.06)
 	var tr := r * 0.66

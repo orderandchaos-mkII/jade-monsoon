@@ -123,13 +123,22 @@ func format_cost(cost: Dictionary) -> String:
 	return " ".join(parts) if not parts.is_empty() else "FREE"
 
 
+const ENCLAVE_ART_MAP := {
+	"neutral_raiders": "merc_raiders",
+	"neutral_skiff": "merc_gunship",
+	"neutral_hermits": "merc_scouts",
+	"neutral_walker": "merc_siege_crawler",
+}
+
+
 func get_card_art(card_id: String) -> Texture2D:
 	if _art_cache.has(card_id):
 		return _art_cache[card_id]
-	var tex := _load_texture("res://assets/art/cards/%s.png" % card_id)
+	var art_key: String = str(ENCLAVE_ART_MAP.get(card_id, card_id))
+	var tex := _load_texture("res://assets/art/cards/%s.png" % art_key)
 	if tex == null:
-		# Fallback to bespoke faction-archetype illustration so all 70 cards have full painted art
-		var card := get_card(card_id)
+		# Fallback to bespoke faction-archetype illustration so all cards have full painted art
+		var card := get_card(art_key)
 		var arch_id := _archetype_art_id(card)
 		if arch_id != "":
 			tex = _load_texture("res://assets/art/cards/%s.png" % arch_id)
@@ -141,9 +150,10 @@ func get_card_depth(card_id: String) -> Texture2D:
 	var ck := "depth_" + card_id
 	if _art_cache.has(ck):
 		return _art_cache[ck]
-	var tex := _load_texture("res://assets/art/depth/%s_depth.png" % card_id)
+	var art_key: String = str(ENCLAVE_ART_MAP.get(card_id, card_id))
+	var tex := _load_texture("res://assets/art/depth/%s_depth.png" % art_key)
 	if tex == null:
-		var arch_id := _archetype_art_id(get_card(card_id))
+		var arch_id := _archetype_art_id(get_card(art_key))
 		if arch_id != "":
 			tex = _load_texture("res://assets/art/depth/%s_depth.png" % arch_id)
 	_art_cache[ck] = tex
@@ -154,9 +164,10 @@ func get_card_fg(card_id: String) -> Texture2D:
 	var ck := "fg_" + card_id
 	if _art_cache.has(ck):
 		return _art_cache[ck]
-	var tex := _load_texture("res://assets/art/depth/%s_fg.png" % card_id)
+	var art_key: String = str(ENCLAVE_ART_MAP.get(card_id, card_id))
+	var tex := _load_texture("res://assets/art/depth/%s_fg.png" % art_key)
 	if tex == null:
-		var arch_id := _archetype_art_id(get_card(card_id))
+		var arch_id := _archetype_art_id(get_card(art_key))
 		if arch_id != "":
 			tex = _load_texture("res://assets/art/depth/%s_fg.png" % arch_id)
 	_art_cache[ck] = tex
@@ -167,9 +178,10 @@ func get_card_bg(card_id: String) -> Texture2D:
 	var ck := "bg_" + card_id
 	if _art_cache.has(ck):
 		return _art_cache[ck]
-	var tex := _load_texture("res://assets/art/depth/%s_bg.png" % card_id)
+	var art_key: String = str(ENCLAVE_ART_MAP.get(card_id, card_id))
+	var tex := _load_texture("res://assets/art/depth/%s_bg.png" % art_key)
 	if tex == null:
-		var arch_id := _archetype_art_id(get_card(card_id))
+		var arch_id := _archetype_art_id(get_card(art_key))
 		if arch_id != "":
 			tex = _load_texture("res://assets/art/depth/%s_bg.png" % arch_id)
 	_art_cache[ck] = tex

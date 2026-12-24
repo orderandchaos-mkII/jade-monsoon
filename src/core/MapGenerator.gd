@@ -38,6 +38,7 @@ const NEUTRAL_ENCLAVES := [
 		"name": "Delta River Raiders",
 		"bribe_cost": {"manpower": 1, "alloy": 1, "juice": 1, "resin": 0},
 		"unit": {
+			"id": "neutral_raiders",
 			"card_id": "neutral_raiders",
 			"name": "Delta River Raiders",
 			"faction": "neutral",
@@ -52,6 +53,7 @@ const NEUTRAL_ENCLAVES := [
 		"name": "Rogue Gunship Crew",
 		"bribe_cost": {"manpower": 0, "alloy": 1, "juice": 2, "resin": 1},
 		"unit": {
+			"id": "neutral_skiff",
 			"card_id": "neutral_skiff",
 			"name": "Mercenary Patrol Skiff",
 			"faction": "neutral",
@@ -67,6 +69,7 @@ const NEUTRAL_ENCLAVES := [
 		"name": "Spore-Touched Hermits",
 		"bribe_cost": {"manpower": 1, "alloy": 0, "juice": 0, "resin": 2},
 		"unit": {
+			"id": "neutral_hermits",
 			"card_id": "neutral_hermits",
 			"name": "Spore-Touched Stalkers",
 			"faction": "neutral",
@@ -81,6 +84,7 @@ const NEUTRAL_ENCLAVES := [
 		"name": "Derelict Auto-Turret",
 		"bribe_cost": {"manpower": 0, "alloy": 2, "juice": 2, "resin": 0},
 		"unit": {
+			"id": "neutral_walker",
 			"card_id": "neutral_walker",
 			"name": "Salvaged Siege Walker",
 			"faction": "neutral",

@@ -352,6 +352,7 @@ static func project_for_player(state: Dictionary, player_idx: int) -> Dictionary
 		"turn_order": state["turn_order"].duplicate(),
 		"turn_order_pos": state["turn_order_pos"],
 		"winner": state["winner"],
+		"win_type": str(state.get("win_type", "")),
 		"win_reason": state["win_reason"],
 		"map": {
 			"preset": state["map"]["preset"],

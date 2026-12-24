@@ -1157,3 +1157,19 @@ func _test_1upt_transports_and_air_overflight(card_db: Node) -> void:
 	var res_dis_cloak := eng_los.execute_action(0, {"type": "TOGGLE_STEALTH", "army_id": "spy_p0"})
 	_assert(bool(res_dis_cloak["ok"]) and int(eng_los.state["players"][0]["ap"]) == ap_before_cloak - 1 and bool(eng_los.state["armies"]["spy_p0"]["stealthed"]), "Disengaged stealth unit spends 1 AP to slip back into Stealth")
 	_assert(eng_los.get_valid_attack_hexes(0, "spy_p0").is_empty(), "Freshly cloaked unit cannot Ambush-attack on the same round (next-round Ambush)")
+
+	# 10. Bribed Neutral Mercenary Enclave portrait art & id regression check
+	var all_enc_art_ok := true
+	for enc_tpl in MapGenerator.NEUTRAL_ENCLAVES:
+		var u_enc: Dictionary = enc_tpl["unit"]
+		var u_id := str(u_enc.get("id", u_enc.get("card_id", "")))
+		if u_id == "" or card_db.get_card_art(u_id) == null:
+			all_enc_art_ok = false
+	_assert(all_enc_art_ok, "All 4 Neutral Enclave mercenary units carry valid id and resolve painted portrait artwork")
+	eng_los.state["map"]["tiles"]["2,2"]["enclave"] = MapGenerator.NEUTRAL_ENCLAVES[0].duplicate(true)
+	eng_los.state["players"][0]["ap"] = 5
+	eng_los.state["players"][0]["resources"] = {"manpower": 5, "alloy": 5, "juice": 5, "resin": 5}
+	var res_bribe_art := eng_los.execute_action(0, {"type": "BRIBE_ENCLAVE", "target_key": "2,2"})
+	var bribed_aid := eng_los._find_army_at("2,2", 0)
+	var bribed_u: Dictionary = eng_los.state["armies"][bribed_aid]["units"][0] if bribed_aid != "" else {}
+	_assert(bool(res_bribe_art["ok"]) and str(bribed_u.get("id", "")) == "neutral_raiders" and card_db.get_card_art(str(bribed_u.get("id", ""))) != null, "Bribed Neutral Enclave mercenary spawns with populated id and non-null portrait texture")

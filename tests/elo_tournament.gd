@@ -179,11 +179,12 @@ func _run() -> void:
 				if t1_dep[1]:
 					deck_t1_deploy[i1] += 1
 
+				var wtype := str(eng.state.get("win_type", ""))
 				var reason := str(eng.state["win_reason"])
-				if "Decapitation" in reason or "Mutual HQ" in reason:
+				if wtype == "hq" or "Command HQ" in reason or "Decapitation" in reason or "Mutual HQ" in reason:
 					hq_kills += 1
 					deck_hq_wins[w_deck] += 1
-				elif "Canopy Dominion" in reason:
+				elif wtype == "vp" or "Canopy Dominion" in reason or "reached" in reason:
 					vp_wins += 1
 				else:
 					limit_wins += 1

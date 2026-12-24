@@ -222,7 +222,8 @@ func _run() -> void:
 	eng.state["winner"] = 0
 	eng.state["players"][0]["vp"] = 28
 	eng.state["players"][1]["vp"] = 19
-	eng.state["win_reason"] = "Canopy Dominion — Commander reached 28 Extraction VP!"
+	eng.state["win_type"] = "vp"
+	eng.state["win_reason"] = "Commander reached 14 Victory Points (14–9)."
 	NetworkManager._push_views_to_all()
 	await get_tree().create_timer(0.15).timeout
 	await _snap("14_gameover_debrief.png")

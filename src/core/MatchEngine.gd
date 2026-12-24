@@ -211,6 +211,7 @@ func init_match(config: Dictionary, card_db: Node) -> Dictionary:
 		"turn_order": [0, 1],
 		"turn_order_pos": 0,
 		"winner": -1,
+		"win_type": "",
 		"win_reason": "",
 		"map": map_data,
 		"armies": {},
@@ -298,7 +299,8 @@ func tick_clock(delta_sec: float) -> void:
 		var rem: float = float(state["players"][target_p]["clock_seconds"]) - delta_sec
 		state["players"][target_p]["clock_seconds"] = maxf(0.0, rem)
 		if rem <= 0.0:
-			_finish_game(1 - target_p, "Opponent ran out of time on the tactical clock.")
+			var timed_out_name := str(state["players"][target_p]["name"])
+			_finish_game(1 - target_p, "%s ran out of time on the tactical clock." % timed_out_name, "clock")
 
 
 func execute_action(player_idx: int, action: Dictionary) -> Dictionary:
@@ -311,8 +313,9 @@ func execute_action(player_idx: int, action: Dictionary) -> Dictionary:
 
 	var atype := str(action.get("type", ""))
 	if atype == "FORFEIT":
-		_log("%s concedes the sector." % state["players"][player_idx]["name"])
-		_finish_game(1 - player_idx, "Opponent forfeited.")
+		var forfeiter_name := str(state["players"][player_idx]["name"])
+		_log("%s concedes the sector." % forfeiter_name)
+		_finish_game(1 - player_idx, "%s forfeited the match." % forfeiter_name, "forfeit")
 		return {"ok": true}
 
 	match state["phase"]:
@@ -1392,6 +1395,8 @@ func _handle_bribe_enclave(player_idx: int, action: Dictionary) -> Dictionary:
 	p["stats"]["enclaves_bribed"] = int(p["stats"]["enclaves_bribed"]) + 1
 
 	var unit_tpl: Dictionary = tile["enclave"]["unit"].duplicate(true)
+	if str(unit_tpl.get("id", "")) == "":
+		unit_tpl["id"] = str(unit_tpl.get("card_id", ""))
 	unit_tpl["instance_id"] = "ent_%d" % _alloc_uid()
 	unit_tpl["owner"] = player_idx
 	var ename := str(tile["enclave"]["name"])
@@ -1412,7 +1417,7 @@ func _handle_bribe_enclave(player_idx: int, action: Dictionary) -> Dictionary:
 		"committed_to": "",
 	}
 	_refresh_explored(player_idx)
-	_emit_event("bribe", player_idx, "", target_key, "", "%s bribes [%s] at [%s]!" % [p["name"], ename, target_key])
+	_emit_event("bribe", player_idx, "", target_key, str(unit_tpl.get("id", "")), "%s bribes [%s] at [%s]!" % [p["name"], ename, target_key])
 	_log("%s bribes [%s] at %s — they join the coalition!" % [p["name"], ename, target_key])
 	return {"ok": true}
 
@@ -1888,9 +1893,9 @@ func _advance_round() -> void:
 		var vp0 := int(state["players"][0]["vp"])
 		var vp1 := int(state["players"][1]["vp"])
 		var w := _resolve_vp_tiebreaker(vp0, vp1)
-		_finish_game(w, "Monsoon Blackout (Round %d limit): %s leads in Extraction VP (%d vs %d)." % [
+		_finish_game(w, "Round %d limit reached — %s wins on Victory Points (%d–%d)." % [
 			int(state["map"]["max_rounds"]), state["players"][w]["name"], int(state["players"][w]["vp"]), int(state["players"][1 - w]["vp"])
-		])
+		], "round_limit")
 		return
 
 	state["phase"] = "initiative_bid"
@@ -1905,13 +1910,13 @@ func _check_victory_conditions() -> bool:
 	var alive0 := bool(state["players"][0]["hq_alive"])
 	var alive1 := bool(state["players"][1]["hq_alive"])
 	if not alive0 and not alive1:
-		_finish_game(0, "Mutual HQ destruction; Player 1 claims sector priority.")
+		_finish_game(0, "Mutual HQ destruction — %s claims sector priority." % str(state["players"][0]["name"]), "hq")
 		return true
 	if not alive0:
-		_finish_game(1, "Decapitation Victory — Command Firebase destroyed!")
+		_finish_game(1, "%s destroyed %s's Command HQ!" % [str(state["players"][1]["name"]), str(state["players"][0]["name"])], "hq")
 		return true
 	if not alive1:
-		_finish_game(0, "Decapitation Victory — Command Firebase destroyed!")
+		_finish_game(0, "%s destroyed %s's Command HQ!" % [str(state["players"][0]["name"]), str(state["players"][1]["name"])], "hq")
 		return true
 
 	var target := int(state["map"]["vp_target"])
@@ -1919,7 +1924,9 @@ func _check_victory_conditions() -> bool:
 	var vp1 := int(state["players"][1]["vp"])
 	if vp0 >= target or vp1 >= target:
 		var w := _resolve_vp_tiebreaker(vp0, vp1)
-		_finish_game(w, "Canopy Dominion — %s reached %d Extraction VP!" % [state["players"][w]["name"], int(state["players"][w]["vp"])])
+		_finish_game(w, "%s reached %d Victory Points (%d–%d)." % [
+			state["players"][w]["name"], int(state["players"][w]["vp"]), int(state["players"][w]["vp"]), int(state["players"][1 - w]["vp"])
+		], "vp")
 		return true
 	return false
 
@@ -1950,9 +1957,10 @@ func _resolve_vp_tiebreaker(vp0: int, vp1: int) -> int:
 	return 0 if rng.randi_range(0, 1) == 0 else 1
 
 
-func _finish_game(winner_idx: int, reason: String) -> void:
+func _finish_game(winner_idx: int, reason: String, win_type: String = "") -> void:
 	state["phase"] = "game_over"
 	state["winner"] = winner_idx
+	state["win_type"] = win_type
 	state["win_reason"] = reason
 	state["active_player"] = -1
 	_log("MATCH COMPLETE: %s WINS! (%s)" % [state["players"][winner_idx]["name"], reason])
@@ -2572,6 +2580,7 @@ func build_match_summary(player_idx: int) -> Dictionary:
 	var p: Dictionary = state["players"][player_idx]
 	return {
 		"won": int(state["winner"]) == player_idx,
+		"win_type": str(state.get("win_type", "")),
 		"win_reason": str(state["win_reason"]),
 		"rounds": int(state["round"]),
 		"vp": int(p["vp"]),
@@ -2603,9 +2612,9 @@ func _emit_event(etype: String, actor: int, from_key: String, to_key: String, ca
 
 func _army_lead_card_id(army: Dictionary) -> String:
 	if not army.get("hero", {}).is_empty():
-		return str(army["hero"].get("id", ""))
+		return str(army["hero"].get("id", army["hero"].get("card_id", "")))
 	if not army.get("units", []).is_empty():
-		return str(army["units"][0].get("id", ""))
+		return str(army["units"][0].get("id", army["units"][0].get("card_id", "")))
 	return ""
 
 

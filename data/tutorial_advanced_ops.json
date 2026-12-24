@@ -33,6 +33,7 @@
           "name": "Delta River Raiders",
           "bribe_cost": { "manpower": 1, "alloy": 1, "juice": 1, "resin": 0 },
           "unit": {
+            "id": "neutral_raiders",
             "card_id": "neutral_raiders",
             "name": "Delta River Raiders",
             "faction": "neutral",
@@ -143,7 +144,7 @@
       "id": "adv_03_tie_vp",
       "tag": "03 // MAJORITY VP CONTROL (1–1 = 0 VP)",
       "headline": "SEIZE SOUTH GROVE [3,3] TO NEUTRALIZE ENEMY VP",
-      "body": "Enemy holds Center Grove [3,2] (-1/R against you). March your bribed Mercenaries [2,3] → [3,3] to tie Groves 1–1. Watch top-left flip to TIED (0 VP/R) — only a MAJORITY scores VP!",
+      "body": "Enemy holds Center Grove [3,2] (FOE +1 VP/round). March your bribed Mercenaries [2,3] → [3,3] to tie Groves 1–1. Watch top-left flip to TIED (0 VP/R) — only a MAJORITY scores VP!",
       "allowed": { "type": "MOVE_ARMY", "from_key": "2,3", "target_key": "3,3" },
       "reject_hint": "Click your bribed Delta River Raiders on [2,3], then click South Grove [3,3]."
     },
