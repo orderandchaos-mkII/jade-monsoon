@@ -468,9 +468,17 @@ func _test_ai_policy() -> void:
 	game.state.map.tiles["4,4"].facility = game._instantiate_entity(_db.get_card("riv_outpost"), 0)
 	var hidden := _place(game, 1, "3,4", "kur_ghost")
 	game.state.armies[hidden].units[0].stealth = 9
+	var obs := ObservationBuilder.build_observation(game, 0)
+	var weights := PackedFloat32Array()
+	weights.resize(8)
+	var ranges := DistilledNeuralAI.Ranges.new(obs.grid, weights)
+	_check(ranges.foes.is_empty() and ranges.threats.is_empty(), "Neural range planning cannot see a cloaked enemy")
 	action = SkirmishAI.choose_next_action(game, 0)
 	_check(action.get("target_key") == "4,4", "Hidden enemies cannot trigger emergency HQ defense")
 	game.state.armies[hidden].stealthed = false
+	obs = ObservationBuilder.build_observation(game, 0)
+	ranges = DistilledNeuralAI.Ranges.new(obs.grid, weights)
+	_check(Vector2i(3, 4) in ranges.threats, "The revealed army registers as an HQ threat")
 	action = SkirmishAI.choose_next_action(game, 0)
 	_check(action.get("target_key") == "1,4", "Detected enemies still trigger emergency HQ defense")
 

@@ -4,6 +4,7 @@ from concurrent.futures import Future
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
+import struct
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
@@ -12,11 +13,12 @@ from unittest.mock import Mock, patch
 import numpy as np
 import torch
 
+from check_student import compare
 from distill_student import collect_teacher_rollouts, epoch_paths, initial_student
 import eval_arena
 import train_ppo
 from generate_bc_data import shard_ranges
-from model import JadeMonsoonStudent, JadeMonsoonTeacher, select_device, with_order_priors
+from model import JadeMonsoonStudent, JadeMonsoonTeacher, select_device, with_order_priors, with_range_priors
 from protocol import ACTION_DIM, COORD_DIM, CRITIC_DIM, GLOBAL_DIM, GRID_C, GRID_H, GRID_W, PROTOCOL_VERSION, rollout_layout
 from student_weights import export_jmnet
 from train_bc import LengthBucketBatchSampler, split_sizes
@@ -191,6 +193,23 @@ class RolloutTests(unittest.TestCase):
 
 
 class ArenaTests(unittest.TestCase):
+    def test_parity_checks_all_scores_and_the_exact_choice_even_on_a_near_tie(self):
+        student = JadeMonsoonStudent(hidden_dim=8)
+        with torch.no_grad():
+            for param in student.parameters():
+                param.zero_()
+        obs = observation(2)
+        data = b"".join(x.tobytes() for x in (obs.grid, obs.global_vec, obs.action_feats, obs.action_coords))
+        with TemporaryDirectory() as folder, redirect_stdout(StringIO()):
+            path = Path(folder) / "sample.bin"
+            path.write_bytes(struct.pack("<ifff", 2, 0., 0., 0.) + data)
+            compare(student, path)
+            for other in (-0.001, 1e-7):
+                path.write_bytes(struct.pack("<ifff", 2, 0., 0., other) + data)
+                with self.assertRaises(AssertionError):
+                    compare(student, path)
+        self.assertEqual(next(student.parameters()).dtype, torch.float32)
+
     def test_short_suites_rotate_opponents_without_skipping_decks(self):
         self.worker.reset.return_value = SimpleNamespace(done=True, winner=0, round_num=10)
         for preset in ("blitz", "standard", "campaign"):
@@ -321,6 +340,80 @@ class ArenaTests(unittest.TestCase):
                 )
                 self.assertTrue(choices[0] in range(2) and choices[1] in range(3))
                 self.assertTrue(np.isfinite(values).all())
+
+    def test_range_features_use_visible_units_and_changes_in_coverage(self):
+        grid = torch.zeros(1, GRID_C, GRID_H, GRID_W)
+        grid[:, 0] = 1
+        grid[0, 18, 2, 0] = grid[0, 19, 2, 7] = 1  # Friendly and opposing HQ
+        grid[0, 28, 2, 3] = 1
+        grid[0, 32, 2, 3] = 1 / 3  # Visible enemy with range one
+        phase = torch.zeros(1, GLOBAL_DIM)
+        phase[0, 1] = 1
+        actions = torch.zeros(1, 4, ACTION_DIM)
+        actions[0, 0, 15] = actions[0, 1, 15] = 1
+        actions[0, 2, 16] = actions[0, 2, 67] = 1
+        actions[0, 3, 11] = 1
+        actions[0, :, 34] = .5
+        actions[0, :, 37] = 2 / 3
+        coords = torch.tensor([[[0, 2, 1, 2], [4, 2, 5, 2], [1, 2, 3, 2], [-1, -1, 0, 2]]])
+        mask = torch.ones(1, 4, dtype=torch.bool)
+        plain = JadeMonsoonStudent(hidden_dim=16)
+        student = with_range_priors(plain, [1., 2., 3., 4., 5., 6., 7., 8.])
+        inputs = grid, phase, actions, coords, mask
+        orig = plain(*inputs)
+        scored = student(*inputs)
+        torch.testing.assert_close(scored["v_obs"], orig["v_obs"])
+        torch.testing.assert_close(scored["logits"] - orig["logits"], torch.tensor([[6., 6., 15., 6.]]))
+        scored["logits"].sum().backward()
+        torch.testing.assert_close(student.range_weights.grad, torch.tensor([1., 1., 2., 1., 1., 0., 1., 1.]))
+        grid[0, 28, 2, 3] = 0
+        torch.testing.assert_close(student(*inputs)["logits"] - plain(*inputs)["logits"],
+                                   torch.tensor([[0., 3., 8., 0.]]))
+        phase.zero_()
+        torch.testing.assert_close(student(*inputs), plain(*inputs))
+
+    def test_range_scores_handle_odd_rows_exposure_and_missing_tiles(self):
+        # A range-two battery moving from an even row toward an odd row
+        # can hit the same target from two tiles. Only one avoids return fire.
+        plain = JadeMonsoonStudent(hidden_dim=16)
+        student = with_range_priors(plain, [0., 0., 4., 0., 1., 0., 0., 0.])
+        grid = torch.zeros(1, GRID_C, GRID_H, GRID_W)
+        grid[:, 0] = 1
+        grid[0, 18, 1, 0] = grid[0, 19, 1, 8] = 1
+        grid[0, 28, 3, 4] = 1
+        grid[0, 32, 3, 4] = 1 / 3
+        phase = torch.zeros(1, GLOBAL_DIM)
+        phase[0, 1] = 1
+        actions = torch.zeros(1, 5, ACTION_DIM)
+        actions[..., 15] = actions[..., 34] = 1
+        actions[..., 37] = 2 / 3
+        coords = torch.tensor([[[1, 2, 3, 2], [1, 2, 4, 2], [3, 2, 1, 2],
+                                [1, 2, GRID_W, GRID_H], [-1, -1, 3, 2]]])
+        inputs = grid, phase, actions, coords, torch.ones(1, 5, dtype=torch.bool)
+        def delta():
+            return student(*inputs)["logits"] - plain(*inputs)["logits"]
+
+        torch.testing.assert_close(delta(), torch.tensor([[5., 1., -5., 0., 0.]]))
+        grid[0, 32, 3, 4] = 2 / 3
+        torch.testing.assert_close(delta(), torch.tensor([[1., 1., -1., 0., 0.]]))
+
+    def test_optional_range_weights_round_trip_and_require_a_complete_tensor(self):
+        student = with_range_priors(JadeMonsoonStudent(hidden_dim=16), [float(i) for i in range(8)])
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "range.jmnet"
+            for quantize in (True, False):
+                export_jmnet(student, str(path), quantize)
+                loaded = eval_arena.load_policy(str(path), torch.device("cpu"))
+                torch.testing.assert_close(loaded.range_weights, student.range_weights, atol=.0002, rtol=0)
+                data = path.read_bytes()
+                for invalid in (data[:-1], data + b"x", data[:24] + (4).to_bytes(4, "little") + data[28:]):
+                    path.write_bytes(invalid)
+                    with self.assertRaises(ValueError):
+                        eval_arena.load_policy(str(path), torch.device("cpu"))
+            checkpoint = Path(folder) / "range.pt"
+            torch.save(dict(protocol_version=PROTOCOL_VERSION, hidden_dim=16, model_state=student.state_dict()), checkpoint)
+            restored = eval_arena.load_policy(str(checkpoint), torch.device("cpu"))
+            torch.testing.assert_close(student.range_weights, restored.range_weights)
 
     def test_student_prior_channels_preserve_the_distilled_policy(self):
         with torch.random.fork_rng(devices=[]):

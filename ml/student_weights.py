@@ -27,14 +27,19 @@ STUDENT_TENSOR_ORDER = [
 ]
 
 
+def _tensors(student: JadeMonsoonStudent) -> list[str]:
+    return STUDENT_TENSOR_ORDER + (["range_weights"] if student.range_weights is not None else [])
+
+
 def export_jmnet(student: JadeMonsoonStudent, out_path: str, quant_int16: bool = True) -> int:
     """Exports JadeMonsoonStudent into compact little-endian .jmnet binary readable by DistilledNeuralAI.gd."""
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
     sd = {k: v.detach().cpu().float().contiguous().numpy() for k, v in student.state_dict().items()}
-    for name in STUDENT_TENSOR_ORDER:
+    for name in _tensors(student):
         if not np.isfinite(sd[name]).all():
             raise ValueError(f"Cannot export nonfinite weights for {name}")
-    qmode = 1 if quant_int16 else 0
+    # Bit 0 selects int16. Bit 1 announces the optional range weights.
+    qmode = int(quant_int16) | (2 if student.range_weights is not None else 0)
 
     with open(out_path, "wb") as f:
         f.write(
@@ -48,10 +53,10 @@ def export_jmnet(student: JadeMonsoonStudent, out_path: str, quant_int16: bool =
                 qmode,
             )
         )
-        for name in STUDENT_TENSOR_ORDER:
+        for name in _tensors(student):
             arr = sd[name].ravel().astype(np.float32)
             n = int(arr.size)
-            if qmode == 0:
+            if not quant_int16:
                 f.write(_TENSOR.pack(n, 1.0))
                 f.write(arr.astype("<f4").tobytes())
             else:
@@ -76,18 +81,18 @@ def load_student(weights: Path) -> JadeMonsoonStudent:
         magic, version, channels, gdim, adim, hidden, mode = read_header(_HEADER)
         if (magic, version, channels, gdim, adim) != (JMNT_MAGIC, JMNT_VERSION, GRID_C, GLOBAL_DIM, ACTION_DIM):
             raise ValueError(f"Unexpected model schema in {weights}")
-        if mode not in (0, 1) or not 2 <= hidden <= weights.stat().st_size ** 0.5:
+        if mode not in range(4) or not 2 <= hidden <= weights.stat().st_size ** 0.5:
             raise ValueError(f"Invalid model dimensions or encoding in {weights}")
-        student = JadeMonsoonStudent(hidden_dim=hidden)
+        student = JadeMonsoonStudent(hidden_dim=hidden, use_ranges=bool(mode & 2))
         tensors = student.state_dict()
-        for name in STUDENT_TENSOR_ORDER:
+        for name in _tensors(student):
             size, scale = read_header(_TENSOR)
             if size != tensors[name].numel():
                 raise ValueError(f"Unexpected shape for {name}")
-            raw = np.fromfile(f, dtype="<i2" if mode else "<f4", count=size)
+            raw = np.fromfile(f, dtype="<i2" if mode & 1 else "<f4", count=size)
             if raw.size != size or not np.isfinite(scale) or scale <= 0:
                 raise ValueError(f"Invalid student weights for {name}")
-            data = raw.astype(np.float32) * scale if mode else raw
+            data = raw.astype(np.float32) * scale if mode & 1 else raw
             if not np.isfinite(data).all():
                 raise ValueError(f"Nonfinite student weights for {name}")
             tensors[name] = torch.from_numpy(data).view_as(tensors[name])

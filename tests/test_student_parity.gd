@@ -157,9 +157,17 @@ func _play(preset: String, game_seed: int, left: int, right: int, seat: int) -> 
 
 func _sample_decision(eng: MatchEngine, p: int, action: Dictionary) -> bool:
 	var phase: String = eng.state.order_phase if eng.state.phase == "action" else eng.state.phase
+	# The opening Operations sample rarely has an enemy in sight. Also check
+	# a real move against a visible enemy in the desktop and web parity tests.
+	if phase == "operations" and _sampled.has(phase) and action.type == "MOVE_ARMY":
+		phase = "contact"
 	if _sampled.has(phase):
 		return true
 	var obs := ObsBuilder.build_observation(eng, p, false)
+	if phase == "contact":
+		var plane := ObsBuilder.GRID_W * ObsBuilder.GRID_H
+		if not obs.grid.slice(28 * plane, 29 * plane).has(1.0):
+			return true
 	var choices := ActionEnum.enumerate(eng, p, obs.view)
 	var count: int = choices.actions.size()
 	if count < 2:

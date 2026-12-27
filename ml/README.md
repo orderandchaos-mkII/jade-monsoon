@@ -75,11 +75,13 @@ python -m pip install -r ml/requirements.txt
 "$GODOT" --headless --path . --import
 ```
 
-To play against the teacher, supply a trained checkpoint at `ml/checkpoints/alternating/ppo_best.pt`, run the server below and select **Local PyTorch** in the game. The server chooses CUDA when available and CPU otherwise. Stop it with Ctrl+C.
+To play against a teacher, pass its checkpoint to the server and select **Local PyTorch** in the game. The server chooses CUDA when available and CPU otherwise. Stop it with Ctrl+C.
 
 ```sh
 python ml/inference_server.py --ckpt ml/checkpoints/alternating/ppo_best.pt
 ```
+
+For a deterministic comparison with the teacher used in the second distillation run, use `--ckpt ml/checkpoints/round2/teacher.pt --temp 0` if you have that local checkpoint. The repository only ships the compact student.
 
 While the server runs, start `godot --headless --path . --script tests/test_neural_client.gd` in a second terminal to play a full Blitz match through the desktop client.
 
@@ -98,7 +100,7 @@ dump="$PWD/ml/runs/student-decision.bin"
 python ml/check_student.py "$dump" --weights "$weights"
 ```
 
-The Godot test plays a fixed-seed match and saves the first nontrivial decision in each phase it encounters. [The Python check](check_student.py) loads the same quantized weights and compares every candidate score, the chosen action and the value prediction. Godot multiplies four rows at a time with `Vector4` and `Projection` and skips empty blocks in the action features.
+The Godot test plays a fixed-seed match and saves the first nontrivial decision in each phase. It also samples a later move with an enemy in sight when available. Godot multiplies four rows at a time with `Vector4` and `Projection`, so its rounding order differs from PyTorch's. [The Python check](check_student.py) loads the same quantized weights and checks every score against a reference that accumulates the linear layers in double precision. It also compares action probabilities with the float32 model. Both PyTorch runs must agree with Godot on the value estimate and pick exactly the same action.
 
 To check WebAssembly, [build and serve the site](../README.md#build-the-website) and run the commands below with Playwright and Chromium installed. The first page loads an isolated test pack into the site's WebAssembly engine. It replays the native decisions above, checks the scores, move and position value, then closes. The remaining browser tests load the actual game. The test pack stays outside the published site.
 
@@ -158,6 +160,10 @@ By default the student with the most validation moves in common with the teacher
 PPO trains against current and earlier policies and the live heuristic. It keeps the best mirrored win rate, including the initial policy, and exports `neural_student.jmnet` next to `student_best.pt`. Start with the distilled student. For a separate imitation baseline, `train_bc.py --student` can also learn directly from the demonstration shards.
 
 The optional `--order-priors` argument adds trainable channels to a teacher or student before PPO. Its four coefficients control the initial preferences for saving initiative resources, holding groves, fielding units and approaching the enemy HQ. Add `--defense-prior 4` to encourage deploying near a threatened HQ. Both networks use the same player-visible inputs. Apply this initialization only once per training run.
+
+For a student, `--range-priors 15 0.9 5 12 2.5 9 22 2` adds eight trainable coefficients. In order, these reward bringing the opposing HQ into range, closing on it, finding a shot outside enemy reach, covering a threat near home, getting a shot, guarding the HQ, firing on a threat and shooting beyond return range. A move scores the change from its starting hex. Deployments and troop unloads score the destination. On a later training run, loading the resulting checkpoint restores the coefficients automatically.
+
+The movement estimate uses hex distance and the ranges of visible armies. It cannot predict hidden units or a subsequent enemy order. [The engine](../src/core/MatchEngine.gd) enforces the actual target, sight, smoke, artillery and aircraft rules. Attack choices include the engine's return-fire check. The optional coefficients use the existing version 2 observation. In the JMNT file, bit 0 of the encoding flags selects scaled int16 and bit 1 adds the eight coefficients after the original tensors. The current loader also reads earlier version 2 students.
 
 Use `--league-rival data/neural_student.jmnet` to face the deployed policy on alternate league updates. The other league games sample past checkpoints. Each game finishes under the policies that started it. Student evaluations export and reload the int16 weights. Add `--keep-evals` to retain the baseline and each evaluated checkpoint for later tournaments.
 

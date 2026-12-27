@@ -26,7 +26,7 @@ from torch.distributions import Categorical
 
 from eval_arena import (Policy, batch_infer_actions, eval_vs_skirmish, load_policy,
                         load_policy_checkpoint, require_complete_eval)
-from model import JadeMonsoonStudent, count_parameters, select_device, with_order_priors
+from model import JadeMonsoonStudent, count_parameters, select_device, with_order_priors, with_range_priors
 from protocol import ACTION_DIM, COORD_DIM, PROTOCOL_VERSION, ParallelGodotEnv, StepObs, rollout_layout
 from student_weights import export_jmnet, load_student
 
@@ -188,6 +188,8 @@ def main() -> None:
     p.add_argument("--order-priors", nargs=4, type=float, metavar=("THRIFT", "GROVES", "TEMPO", "HQ"),
                    help="Initialize extra trainable action channels on a student or teacher before PPO")
     p.add_argument("--defense-prior", type=float, default=0.0, help="Reinforce threatened HQs with --order-priors")
+    p.add_argument("--range-priors", type=float, nargs=8,
+                   help="Student weights for HQ reach, advance, safe shots, guard coverage, shots, home, threats and standoff")
     p.add_argument("--keep-evals", action="store_true", help="Keep each evaluated checkpoint for larger tournaments")
     p.add_argument("--bc-ref-ckpt", type=str, default="", help="Optional separate KL anchor checkpoint (defaults to --init-ckpt)")
     p.add_argument("--godot", type=str, required=True)
@@ -242,6 +244,10 @@ def main() -> None:
         if not all(map(math.isfinite, args.order_priors)):
             p.error("--order-priors requires four finite weights")
         model = with_order_priors(model, *args.order_priors, defense=args.defense_prior)
+    if args.range_priors:
+        if not student or model.range_weights is not None or not all(map(math.isfinite, args.range_priors)):
+            p.error("--range-priors requires eight finite weights and a student without range features")
+        model = with_range_priors(model, args.range_priors)
     architecture = {"hidden_dim": model.hidden_dim} if student else {"config": dict(init_ckpt["config"])}
     if not student and model.order_head is not None:
         architecture["config"]["order_channels"] = model.order_head[0].out_features
@@ -252,7 +258,7 @@ def main() -> None:
         checkpoint = {
             "protocol_version": PROTOCOL_VERSION, "model_state": model.state_dict(),
             **architecture, "update": update, "eval": scores, "order_priors": args.order_priors,
-            "defense_prior": args.defense_prior,
+            "defense_prior": args.defense_prior, "range_priors": args.range_priors,
         }
         torch.save(checkpoint, os.path.join(args.out_dir, f"{kind}_{tag}.pt"))
         if args.keep_evals and (not best or update == 0):
@@ -262,7 +268,9 @@ def main() -> None:
 
     if args.bc_ref_ckpt:
         bc_ref, _ = load_policy_checkpoint(args.bc_ref_ckpt, device)
-        if type(bc_ref) is not type(model) or any(a.shape != b.shape for a, b in zip(model.parameters(), bc_ref.parameters())):
+        if type(bc_ref) is not type(model) or model.state_dict().keys() != bc_ref.state_dict().keys() or any(
+            a.shape != b.shape for a, b in zip(model.parameters(), bc_ref.parameters())
+        ):
             p.error("The league reference must use the same architecture as the starting model")
     else:
         bc_ref = copy.deepcopy(model)

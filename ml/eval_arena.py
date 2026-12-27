@@ -288,7 +288,7 @@ def load_policy_checkpoint(ckpt_path: str, device: torch.device) -> Tuple[Policy
     if ckpt.get("protocol_version") != PROTOCOL_VERSION:
         raise ValueError(f"{ckpt_path} is incompatible with observation version {PROTOCOL_VERSION}. Retrain on current data.")
     if "hidden_dim" in ckpt:
-        model = JadeMonsoonStudent(hidden_dim=ckpt["hidden_dim"]).to(device)
+        model = JadeMonsoonStudent(hidden_dim=ckpt["hidden_dim"], use_ranges="range_weights" in ckpt["model_state"]).to(device)
     else:
         model = JadeMonsoonTeacher(**ckpt["config"]).to(device)
     model.load_state_dict(ckpt["model_state"])

@@ -15,7 +15,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from protocol import ACTION_DIM, CRITIC_DIM, GLOBAL_DIM, GRID_C
+from protocol import ACTION_DIM, CRITIC_DIM, GLOBAL_DIM, GRID_C, GRID_H, GRID_W
 
 
 def select_device(requested: str = "auto") -> torch.device:
@@ -247,6 +247,76 @@ class JadeMonsoonTeacher(nn.Module):
         return out
 
 
+def _hex_distances() -> torch.Tensor:
+    """Odd-row coordinates in the canonical observation, including padding."""
+    cell = torch.arange(GRID_H * GRID_W)
+    row = cell // GRID_W
+    q = cell % GRID_W - row // 2
+    cube = torch.stack([q, row, -q - row], dim=1).float()
+    return (cube[:, None] - cube[None, :]).abs().amax(dim=2)
+
+
+def range_features(
+    distances: torch.Tensor, grid: torch.Tensor, global_vec: torch.Tensor,
+    actions: torch.Tensor, coords: torch.Tensor,
+) -> torch.Tensor:
+    """Estimate firing positions from the player's visible army ranges.
+
+    Keep the feature order in sync with DistilledNeuralAI.Ranges.
+    A move gets the difference between its destination and starting position,
+    a deployment just the destination. Only a staged shot has a definitive
+    return-fire flag from the rules engine. Terrain can block a projected shot.
+    """
+    board = grid.flatten(2)
+    home = board[:, 18].argmax(1)
+    away = board[:, 19].argmax(1)
+    enemy = board[:, 28] > .5
+    reach = (board[:, 32] * 3).round().clamp_min(1)
+    # Include nearby attackers before they step into HQ range.
+    threat = enemy & (distances[home] <= reach.clamp_min(3))
+    d = distances.unsqueeze(0)
+    # One table per map rather than one per legal move.
+    nearest = torch.where(enemy[:, None], d, 100.).amin(2)
+    nearest_threat = torch.where(threat[:, None], d, 100.).amin(2)
+    exposed = ((d <= reach[:, None]) & enemy[:, None]).any(2)
+    # Missing coordinates on e.g. draws or padded actions must never index
+    # the last tile or cause a gather outside the distance table.
+    def indices(x: torch.Tensor, y: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        valid = (x >= 0) & (x < GRID_W) & (y >= 0) & (y < GRID_H)
+        return torch.where(valid, x + y * GRID_W, 0), valid
+
+    sx, sy, tx, ty = coords.long().unbind(-1)
+    src, has_src = indices(sx, sy)
+    dst, has_dst = indices(tx, ty)
+    phase = (global_vec[:, 1:2] > .5) & has_dst
+    moving = actions[..., 15] > .5
+    entering = (actions[..., 11] + actions[..., 12] + actions[..., 17]) > .5
+    armed = ((moving & has_src) | entering) & phase & (actions[..., 34] > 0)
+    firing = ((actions[..., 16] + actions[..., 19]) > .5) & phase
+    before = armed & moving
+    radius = (actions[..., 37] * 3).round().clamp_min(1)
+
+    def position(index: torch.Tensor, active: torch.Tensor) -> torch.Tensor:
+        shot = active & (nearest.gather(1, index) <= radius)
+        return torch.stack([
+            active & (distances[away[:, None], index] <= radius),
+            shot & ~exposed.gather(1, index),
+            active & (nearest_threat.gather(1, index) <= radius),
+            shot,
+            active & threat.any(1, keepdim=True) & (index == home[:, None]),
+        ], dim=2).float()
+
+    change = position(dst, armed) - position(src, before)
+    start = distances[away[:, None], src]
+    # Only push on the HQ from far away with siege or high-attack armies.
+    press = before & ((start <= radius + 3) | (actions[..., 44] > 0) | (actions[..., 34] >= .65))
+    advance = (start - distances[away[:, None], dst]).clamp(-3, 3) * press
+    defend = firing & threat.gather(1, dst)
+    standoff = firing & (actions[..., 67] > .5)
+    return torch.cat([change[..., :1], advance[..., None], change[..., 1:],
+                      defend[..., None], standoff[..., None]], dim=2)
+
+
 class JadeMonsoonStudent(nn.Module):
     """Compact distillation student for the pure-GDScript desktop and WebAssembly runtime.
 
@@ -262,6 +332,7 @@ class JadeMonsoonStudent(nn.Module):
         global_dim: int = GLOBAL_DIM,
         action_dim: int = ACTION_DIM,
         hidden_dim: int = 128,
+        use_ranges: bool = False,
     ):
         super().__init__()
         self.grid_c = grid_c
@@ -279,6 +350,9 @@ class JadeMonsoonStudent(nn.Module):
         self.head_fc2 = nn.Linear(hidden_dim // 2, 1)
         self.val_fc1 = nn.Linear(hidden_dim, hidden_dim // 2)
         self.val_fc2 = nn.Linear(hidden_dim // 2, 1)
+        self.range_weights = nn.Parameter(torch.zeros(8)) if use_ranges else None
+        if use_ranges:
+            self.register_buffer("distances", _hex_distances(), persistent=False)
 
     def forward(
         self,
@@ -318,9 +392,24 @@ class JadeMonsoonStudent(nn.Module):
 
         h2 = F.relu(h + ctx.unsqueeze(1))
         logits = self.head_fc2(F.relu(self.head_fc1(h2))).squeeze(-1).float()
+        if self.range_weights is not None:
+            ranges = range_features(self.distances, grid, global_vec, action_feats, action_coords)
+            logits = logits + (ranges * self.range_weights).sum(2)
         logits = logits.masked_fill(~action_mask, -1e9)
         v_obs = torch.tanh(self.val_fc2(F.relu(self.val_fc1(s))).squeeze(-1).float())
         return {"logits": logits, "v_obs": v_obs}
+
+
+@torch.no_grad()
+def with_range_priors(base: JadeMonsoonStudent, weights: list[float]) -> JadeMonsoonStudent:
+    """Copy the student and initialize the eight trainable range coefficients."""
+    if base.range_weights is not None:
+        raise ValueError("Student already has trained range features")
+    result = JadeMonsoonStudent(hidden_dim=base.hidden_dim, use_ranges=True).to(base.state_fc1.weight)
+    state = base.state_dict()
+    state["range_weights"] = base.state_fc1.weight.new_tensor(weights)
+    result.load_state_dict(state)
+    return result
 
 
 @torch.no_grad()
@@ -371,7 +460,7 @@ def with_order_priors(
         return model
     old = base.hidden_dim
     width = old + len(channels) + len(channels) % 2
-    model = JadeMonsoonStudent(hidden_dim=width).to(base.state_fc1.weight)
+    model = JadeMonsoonStudent(hidden_dim=width, use_ranges=base.range_weights is not None).to(base.state_fc1.weight)
     params = model.state_dict()
     for name, value in base.state_dict().items():
         dest = params[name].zero_()

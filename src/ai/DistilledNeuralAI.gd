@@ -6,12 +6,13 @@ extends RefCounted
 ##
 ## Binary .jmnet format (little-endian):
 ##   Magic: "JMNT" (4 bytes)
-##   Header: [i32 observation version][i32 grid_c=42][i32 global_dim=64][i32 action_dim=68][i32 hidden_dim][i32 quant_mode (0=f32, 1=i16_scaled)]
+##   Header: [i32 observation version][i32 grid_c=42][i32 global_dim=64][i32 action_dim=68][i32 hidden_dim][i32 flags (bit 0=int16, bit 1=range weights)]
 ##   16 tensors in exact order:
 ##     state_fc1.weight, state_fc1.bias, state_fc2.weight, state_fc2.bias,
 ##     act_fc1.weight,   act_fc1.bias,   ctx_fc.weight,    ctx_fc.bias,
 ##     head_fc1.weight,  head_fc1.bias,  head_fc2.weight,  head_fc2.bias,
 ##     val_fc1.weight,   val_fc1.bias,   val_fc2.weight,   val_fc2.bias
+##   If bit 1 is set, one more tensor holds eight trainable range weights.
 ##   Each tensor: [i32 n_elems][f32 scale (1.0 if f32)][raw payload: n_elems * 4 bytes (f32) or n_elems * 2 bytes (i16)]
 
 const ActionEnum = preload("res://src/ai/ActionEnumerator.gd")
@@ -23,6 +24,7 @@ const MAGIC := "JMNT"
 var _loaded: bool = false
 var _load_attempted: bool = false
 var _hidden_dim: int
+var _range_weights := PackedFloat32Array()
 var _weights_path: String
 
 var _state_1: Dense
@@ -127,9 +129,10 @@ func _load_weights(path: String) -> bool:
 	var gdim := f.get_32()
 	var adim := f.get_32()
 	var hdim := f.get_32()
-	var qmode := f.get_32()
+	var flags := f.get_32()
+	var qmode := flags & 1
 	if ver != ObsBuilder.PROTOCOL_VERSION or gc != ObsBuilder.GRID_C or gdim != ObsBuilder.GLOBAL_DIM or adim != ActionEnum.ACTION_DIM \
-			or hdim < 2 or hdim > sqrt(f.get_length()) or qmode not in [0, 1]:
+			or hdim < 2 or hdim > sqrt(f.get_length()) or flags > 3:
 		f.close()
 		push_error("DistilledNeuralAI: schema mismatch in " + path)
 		return false
@@ -143,6 +146,8 @@ func _load_weights(path: String) -> bool:
 		half_width * hdim, half_width, half_width, 1,
 		half_width * hdim, half_width, half_width, 1,
 	]
+	if flags & 2:
+		sizes.append(8)
 	var tensors: Array[PackedFloat32Array] = []
 	for expected in sizes:
 		var values := _read_tensor(f, qmode, expected)
@@ -152,6 +157,8 @@ func _load_weights(path: String) -> bool:
 	if f.get_position() != f.get_length():
 		return false
 	_hidden_dim = hdim
+	if flags & 2:
+		_range_weights = tensors[16]
 	_state_1 = Dense.new(tensors[0], tensors[1])
 	_state_2 = Dense.new(tensors[2], tensors[3])
 	_action = Dense.new(tensors[4], tensors[5])
@@ -206,6 +213,84 @@ func choose_action(engine: MatchEngine, player_idx: int) -> Dictionary:
 	if best_idx < 0 or best_idx >= actions.size():
 		return {}
 	return actions[best_idx]
+
+
+# Mirror ml/model.py's range_features. Use only the visible grid the student
+# already gets. Line of sight and terrain can still prevent a shot.
+class Ranges:
+	const W := ObsBuilder.GRID_W
+	const PLANE := W * ObsBuilder.GRID_H
+	enum { HQ_REACH, ADVANCE, UNEXPOSED, GUARD, SHOT, HOLD_HOME, INTERCEPT, STANDOFF }
+	var home := Vector2i.ZERO
+	var away := Vector2i.ZERO
+	var foes: Array[Vector2i] = []
+	var reach: Array[int] = []
+	var threats: Array[Vector2i] = []
+	var weights: PackedFloat32Array
+
+	func _init(grid: PackedFloat32Array, learned: PackedFloat32Array) -> void:
+		weights = learned
+		for i in range(PLANE):
+			if grid[18 * PLANE + i] > 0.5:
+				home = Vector2i(i % W, i / W)
+			if grid[19 * PLANE + i] > 0.5:
+				away = Vector2i(i % W, i / W)
+			if grid[28 * PLANE + i] > 0.5:
+				foes.append(Vector2i(i % W, i / W))
+				reach.append(maxi(1, roundi(grid[32 * PLANE + i] * 3)))
+		# Include nearby attackers before they step into HQ range.
+		for i in range(foes.size()):
+			if HexMath.distance(foes[i], home) <= maxi(3, reach[i]):
+				threats.append(foes[i])
+
+	func _position(tile: Vector2i, radius: int) -> float:
+		var exposed := false
+		var shot := false
+		var defend := false
+		for i in range(foes.size()):
+			var d := HexMath.distance(tile, foes[i])
+			exposed = exposed or d <= reach[i]
+			if d <= radius:
+				shot = true
+				defend = defend or foes[i] in threats
+		var score := weights[HQ_REACH] if HexMath.distance(tile, away) <= radius else 0.0
+		if shot:
+			score += weights[SHOT]
+			if not exposed:
+				score += weights[UNEXPOSED]
+		if defend:
+			score += weights[GUARD]
+		if tile == home and not threats.is_empty():
+			score += weights[HOLD_HOME]
+		return score
+
+	func _valid_tile(tile: Vector2i) -> bool:
+		return tile.x >= 0 and tile.x < W and tile.y >= 0 and tile.y < ObsBuilder.GRID_H
+
+	func score(feats: PackedFloat32Array, coords: PackedInt32Array, index: int) -> float:
+		var off := index * ActionEnum.ACTION_DIM
+		var dst := Vector2i(coords[index * 4 + 2], coords[index * 4 + 3])
+		if not _valid_tile(dst):
+			return 0.0
+		if feats[off + ActionEnum.VERB_STAGE_ATTACK] + feats[off + ActionEnum.VERB_SILO_BOMBARD] > 0.5:
+			# Only a declared shot has a rules-engine check for return fire.
+			return (weights[INTERCEPT] if dst in threats else 0.0) + (weights[STANDOFF] if feats[off + 67] > 0.5 else 0.0)
+		var moving := feats[off + ActionEnum.VERB_MOVE_ARMY] > 0.5
+		var deploy := feats[off + ActionEnum.VERB_DEPLOY_UNIT] + feats[off + ActionEnum.VERB_DEPLOY_HERO] + feats[off + ActionEnum.VERB_UNLOAD_CARGO] > 0.5
+		if not (moving or deploy) or feats[off + 34] <= 0:
+			return 0.0
+		var radius := maxi(1, roundi(feats[off + 37] * 3))
+		var value := _position(dst, radius)
+		if moving:
+			var src := Vector2i(coords[index * 4], coords[index * 4 + 1])
+			if not _valid_tile(src):
+				return 0.0
+			var start := HexMath.distance(src, away)
+			# Only push on the HQ from far away with siege or high-attack armies.
+			if start <= radius + 3 or feats[off + 44] > 0 or feats[off + 34] >= 0.65:
+				value += weights[ADVANCE] * clampi(start - HexMath.distance(dst, away), -3, 3)
+			value -= _position(src, radius)
+		return value
 
 
 func score_arrays(
@@ -302,6 +387,9 @@ func score_arrays(
 		context_in[hidden + i] = h_max[i / 4][i % 4]
 	var ctx := _context.apply(Dense.pack(context_in), false)
 
+	var ranges: Ranges
+	if not _range_weights.is_empty() and global_vec[1] > 0.5:
+		ranges = Ranges.new(grid, _range_weights)
 	var logits := PackedFloat32Array()
 	logits.resize(n_actions)
 	var best_idx := 0
@@ -313,6 +401,8 @@ func score_arrays(
 		for i in range(s.size()):
 			combined[i] = (h[i] + ctx[i]).max(Vector4.ZERO)
 		var score := _readout(_head.apply(combined), _head_out, _head_bias)
+		if ranges != null:
+			score += ranges.score(action_feats, action_coords, a)
 		logits[a] = score
 		if score > best_logit:
 			best_logit = score
