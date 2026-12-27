@@ -14,6 +14,35 @@ Players alternate single orders. The bid winner opens Operations. Two consecutiv
 
 Observation version 2 encodes the active order phase, the initiative winner, the opponent’s pass and smoke. The layout changed even though the tensor sizes stayed the same. Generate new demonstration shards and retrain both networks. The worker, inference server and embedded model loader reject incompatible data.
 
+## v0.10.2 model
+
+The embedded model runs on desktop and WebAssembly. It has 118,414 parameters and occupies 236,992 bytes as scaled int16 weights. It estimates how moving, deploying or unloading changes firing opportunities and coverage near HQ, using the armies the player can see. It still chooses from the game's legal orders.
+
+### Training and selection
+
+We continued training the original distilled student with PPO. The first run used seed `16273`, order priors `2 3 1 0.15` and defense prior `4`. Starting from update 8, we added the eight range coefficients described below and trained with seed `43721` against self-play, past snapshots, SkirmishAI and the frozen v0.10.1 model. The selected checkpoint was update 8 of this second run. Those two stages contributed 127,821 training decisions from 911 games.
+
+We also distilled 61,440 predictions from the updated teacher on a Colab T4. Epoch 8 agreed with 80.9% of the teacher's moves on the validation split. We selected the game model by playing matches. On the same 168 development games against each opponent, the new distillation won 104 against SkirmishAI and 82 against the previous student. The range-aware student won 111 and 91 respectively. We froze its exported bytes before evaluating the release.
+
+### Release evaluation
+
+The [game-by-game results](https://github.com/orderandchaos-mkII/jade-monsoon/releases/download/v0.10.2/benchmarks.json) include the model hashes, map, seed, decks, seats, rounds and victory conditions. The two models faced SkirmishAI on the same seeds starting at `7429000`. The direct comparison used base seed `8531000`. Each test covered all 91 deck pairs on each map with seats and deck assignments reversed. The 95% intervals use 20,000 bootstrap draws of whole deck pairs, keeping maps and seats together.
+
+| Map | v0.10.1 wins vs heuristic | v0.10.2 wins vs heuristic | v0.10.2 win rate (95% interval) | v0.10.2 wins vs v0.10.1 |
+| --- | ---: | ---: | ---: | ---: |
+| Blitz Delta | 249/364 | 265/364 | 72.8% (68.7–76.9%) | 174/364 |
+| Monsoon Sector | 219/364 | 226/364 | 62.1% (58.0–66.2%) | 184/364 |
+| Deep Canopy | 216/364 | 222/364 | 61.0% (56.0–65.9%) | 188/364 |
+| **All maps** | **684/1,092** | **713/1,092** | **65.3% (62.5–68.2%)** | **546/1,092** |
+
+The new model beat SkirmishAI on every map. Most of the 29 additional wins came in seat 0. In seat 1, the usual solo opponent, wins increased from 354 to 356 of 546. The paired overall gain was 2.7 percentage points (95% interval −0.1 to +5.4), so an improvement over the previous model remains uncertain.
+
+Against SkirmishAI, the new model won 679 games on points, 18 by destroying HQs and 16 at the round limit. HQ losses fell from 152 to 104. The two neural models tied 546–546 head to head. The new one won more often by HQ destruction (56–4), while the previous one won more often on points (532–482).
+
+In a separate 64-seed check of the default solo setup, the opponent played Verdant Bloom against 7th Air-Cav on Monsoon Sector. The new model won 28 games, the previous model won 21 and SkirmishAI won 24. The new model lost its HQ seven times, down from 16 with the previous model.
+
+Across 12 more games, desktop Godot and the browser build returned identical scores for all 35,295 candidates. Both chose the same actions as PyTorch on 1,532 decisions. The maximum difference in action probability between the embedded model and float32 PyTorch was 0.0000063.
+
 ## v0.10.0 and v0.10.1 model
 
 These releases used the same 236,968-byte int16 student with 118,406 parameters on desktop and web. All decisions use the current player's legal choices and visible board. The desktop server's value estimate is uncalibrated and diagnostic only.
@@ -81,7 +110,7 @@ To play against a teacher, pass its checkpoint to the server and select **Local 
 python ml/inference_server.py --ckpt ml/checkpoints/alternating/ppo_best.pt
 ```
 
-For a deterministic comparison with the teacher used in the second distillation run, use `--ckpt ml/checkpoints/round2/teacher.pt --temp 0` if you have that local checkpoint. The repository only ships the compact student.
+For deterministic play with the round two teacher, use `--ckpt ml/checkpoints/round2/teacher_012.pt --temp 0` if you have that local checkpoint. The earlier `round2/teacher.pt` supplied the second distillation run. These teachers won 101 and 99 of the 168 development games against SkirmishAI respectively. The repository only ships the compact student.
 
 While the server runs, start `godot --headless --path . --script tests/test_neural_client.gd` in a second terminal to play a full Blitz match through the desktop client.
 
