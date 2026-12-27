@@ -148,14 +148,14 @@ func _build_ui() -> void:
 	var back_btn := Button.new()
 	back_btn.text = "← HUB"
 	back_btn.custom_minimum_size = Vector2(74, 34)
-	ThemePalette.apply_button_theme(back_btn, ThemePalette.INDUSTRIAL_WHITE)
+	ThemePalette.apply_button_theme(back_btn, ThemePalette.BONE_WHITE)
 	back_btn.pressed.connect(func():
 		NoirAudio.play_sfx("click")
 		back_requested.emit()
 	)
 	top_hb.add_child(back_btn)
 
-	var hdr_box := GraphicChrome.make_index_header("03", "SUPPLY REQUISITION", "ORBITAL FOIL DROPS", ThemePalette.SIGNAL_VOLT, ThemePalette.SIGNAL_ORANGE)
+	var hdr_box := GraphicChrome.make_index_header("03", "SUPPLY REQUISITION", "ORBITAL FOIL DROPS", ThemePalette.SIGNAL_VOLT, ThemePalette.SIGNAL_VOLT)
 	hdr_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_hb.add_child(hdr_box)
 
@@ -166,9 +166,9 @@ func _build_ui() -> void:
 	top_hb.add_child(sc_hb)
 	_scrip_lbl = Label.new()
 	_scrip_lbl.text = "SCRIP"
-	ThemePalette.style_mono_label(_scrip_lbl, 8, ThemePalette.SIGNAL_ORANGE, true)
+	ThemePalette.style_mono_label(_scrip_lbl, 8, ThemePalette.SIGNAL_VOLT, true)
 	sc_hb.add_child(_scrip_lbl)
-	_scrip_odo = GraphicChrome.make_odometer_counter(0, 4, true, 16.0, 26.0, ThemePalette.INDUSTRIAL_WHITE, ThemePalette.SIGNAL_ORANGE)
+	_scrip_odo = GraphicChrome.make_odometer_counter(0, 4, true, 16.0, 26.0, ThemePalette.BONE_WHITE, ThemePalette.SIGNAL_VOLT)
 	sc_hb.add_child(_scrip_odo)
 
 	# Split-Flap Odometer SCRAP Display (Monochrome Industrial White — zero cyan clash!)
@@ -178,12 +178,12 @@ func _build_ui() -> void:
 	top_hb.add_child(sr_hb)
 	_scrap_lbl = Label.new()
 	_scrap_lbl.text = "SCRAP"
-	ThemePalette.style_mono_label(_scrap_lbl, 8, ThemePalette.INDUSTRIAL_WHITE, true)
+	ThemePalette.style_mono_label(_scrap_lbl, 8, ThemePalette.BONE_WHITE, true)
 	sr_hb.add_child(_scrap_lbl)
-	_scrap_odo = GraphicChrome.make_odometer_counter(0, 4, false, 16.0, 26.0, ThemePalette.INDUSTRIAL_WHITE, ThemePalette.INDUSTRIAL_WHITE)
+	_scrap_odo = GraphicChrome.make_odometer_counter(0, 4, false, 16.0, 26.0, ThemePalette.BONE_WHITE, ThemePalette.BONE_WHITE)
 	sr_hb.add_child(_scrap_odo)
 
-	top_hb.add_child(GraphicChrome.make_data_matrix("REQ_CHAMBER_09", ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.85), 26.0))
+	top_hb.add_child(GraphicChrome.make_data_matrix("REQ_CHAMBER_09", ThemePalette.BONE_WHITE * Color(1, 1, 1, 0.85), 26.0))
 
 	# Main Split: Left Manifest Rail (276px) | Right Full Unboxing Theater
 	var body_hb := HBoxContainer.new()
@@ -209,19 +209,19 @@ func _build_ui() -> void:
 	lvb.add_child(cat_hdr_hb)
 	var cat_c := Label.new()
 	cat_c.text = "R/01"
-	ThemePalette.style_mono_label(cat_c, 8, ThemePalette.SIGNAL_ORANGE, true)
+	ThemePalette.style_mono_label(cat_c, 8, ThemePalette.SIGNAL_VOLT, true)
 	cat_hdr_hb.add_child(cat_c)
 	var cat_hdr := Label.new()
 	cat_hdr.text = " REQUISITION MANIFEST"
 	cat_hdr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ThemePalette.style_expanded_label(cat_hdr, 8, ThemePalette.INDUSTRIAL_WHITE, true)
+	ThemePalette.style_expanded_label(cat_hdr, 8, ThemePalette.BONE_WHITE, true)
 	cat_hdr_hb.add_child(cat_hdr)
 	var cat_n := Label.new()
 	cat_n.text = "%02d" % ProfileStore.PACK_CATALOG.size()
 	ThemePalette.style_mono_label(cat_n, 8, ThemePalette.TEXT_MUTED, true)
 	cat_hdr_hb.add_child(cat_n)
 
-	lvb.add_child(GraphicChrome.make_ruler_strip(ThemePalette.SIGNAL_ORANGE, 8.0, -1.0, false))
+	lvb.add_child(GraphicChrome.make_ruler_strip(ThemePalette.SIGNAL_VOLT, 8.0, -1.0, false))
 
 	var cat_list := VBoxContainer.new()
 	cat_list.add_theme_constant_override("separation", 4)
@@ -242,14 +242,13 @@ func _build_ui() -> void:
 			NoirAudio.play_sfx("click")
 			_selected_pack_id = pid
 			_refresh_catalog_highlights()
-			if _mode == StageMode.PEDESTAL or _mode == StageMode.COMPLETE:
-				_enter_pedestal_mode(true)
+			_enter_pedestal_mode(true)
 		)
 		_pack_btns[pid] = b
 		cat_list.add_child(b)
 		pack_idx += 1
 
-	# Selected Crate Manifest Telemetry Spec Card (eliminates dead void!)
+	# Selected pack details
 	var spec_card := PanelContainer.new()
 	spec_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var sc_sb := StyleBoxFlat.new()
@@ -271,15 +270,15 @@ func _build_ui() -> void:
 	var s_tag := Label.new()
 	s_tag.text = "CRATE // SPEC"
 	s_tag.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ThemePalette.style_mono_label(s_tag, 8, ThemePalette.SIGNAL_ORANGE, true)
+	ThemePalette.style_mono_label(s_tag, 8, ThemePalette.SIGNAL_VOLT, true)
 	s_top.add_child(s_tag)
-	s_top.add_child(GraphicChrome.make_signal_barcode("CRATE_SPEC_09", ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.55), 54.0, 11.0))
+	s_top.add_child(GraphicChrome.make_signal_barcode("CRATE_SPEC_09", ThemePalette.BONE_WHITE * Color(1, 1, 1, 0.55), 54.0, 11.0))
 
 	_spec_name_lbl = Label.new()
 	_spec_name_lbl.text = "SUPPLY DROP"
 	_spec_name_lbl.clip_text = true
 	_spec_name_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	ThemePalette.style_header_label(_spec_name_lbl, 16, ThemePalette.INDUSTRIAL_WHITE)
+	ThemePalette.style_header_label(_spec_name_lbl, 16, ThemePalette.BONE_WHITE)
 	svb.add_child(_spec_name_lbl)
 
 	_spec_sub_lbl = Label.new()
@@ -325,7 +324,7 @@ func _build_ui() -> void:
 	c2_v.add_child(c2_t)
 	_spec_price_lbl = Label.new()
 	_spec_price_lbl.text = "100 SCRIP"
-	ThemePalette.style_mono_label(_spec_price_lbl, 10, ThemePalette.SIGNAL_ORANGE, true)
+	ThemePalette.style_mono_label(_spec_price_lbl, 10, ThemePalette.SIGNAL_VOLT, true)
 	c2_v.add_child(_spec_price_lbl)
 
 	var odds_l := Label.new()
@@ -339,15 +338,15 @@ func _build_ui() -> void:
 	_open_free_btn.text = "RIP FREE DROP"
 	_open_free_btn.clip_text = true
 	_open_free_btn.custom_minimum_size = Vector2(0, 42)
-	ThemePalette.apply_solid_cta_button(_open_free_btn, ThemePalette.SIGNAL_ORANGE)
-	_open_free_btn.pressed.connect(func(): _open_pack("supply_drop", true))
+	ThemePalette.apply_solid_cta_button(_open_free_btn, ThemePalette.SIGNAL_VOLT)
+	_open_free_btn.pressed.connect(func(): _open_pack(_free_pack_id(), true))
 	lvb.add_child(_open_free_btn)
 
 	_buy_open_btn = Button.new()
 	_buy_open_btn.text = "RIP PACK (100 SCRIP)"
 	_buy_open_btn.clip_text = true
 	_buy_open_btn.custom_minimum_size = Vector2(0, 38)
-	ThemePalette.apply_button_theme(_buy_open_btn, ThemePalette.INDUSTRIAL_WHITE)
+	ThemePalette.apply_button_theme(_buy_open_btn, ThemePalette.BONE_WHITE)
 	_buy_open_btn.pressed.connect(func(): _open_pack(_selected_pack_id, false))
 	lvb.add_child(_buy_open_btn)
 
@@ -374,7 +373,7 @@ func _build_ui() -> void:
 
 	var live_p := PanelContainer.new()
 	var lvsb := StyleBoxFlat.new()
-	lvsb.bg_color = ThemePalette.SIGNAL_ORANGE
+	lvsb.bg_color = ThemePalette.SIGNAL_VOLT
 	lvsb.content_margin_left = 6
 	lvsb.content_margin_right = 6
 	lvsb.content_margin_top = 2
@@ -391,7 +390,7 @@ func _build_ui() -> void:
 	_reveal_status.clip_text = true
 	_reveal_status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_reveal_status.text = "DRAG ACROSS THE FOIL SEAL TO SLICE OPEN — OR CLICK / PRESS SPACE"
-	ThemePalette.style_mono_label(_reveal_status, 10, ThemePalette.INDUSTRIAL_WHITE, true)
+	ThemePalette.style_mono_label(_reveal_status, 10, ThemePalette.BONE_WHITE, true)
 	rhb.add_child(_reveal_status)
 
 	var action_slot := Control.new()
@@ -403,7 +402,7 @@ func _build_ui() -> void:
 	_action_btn.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_action_btn.text = "QUICK SLICE [SPACE]"
 	_action_btn.clip_text = true
-	ThemePalette.apply_solid_cta_button(_action_btn, ThemePalette.SIGNAL_ORANGE)
+	ThemePalette.apply_solid_cta_button(_action_btn, ThemePalette.SIGNAL_VOLT)
 	_action_btn.pressed.connect(_on_primary_stage_action)
 	action_slot.add_child(_action_btn)
 
@@ -527,7 +526,7 @@ func _build_ui() -> void:
 
 	var chrome := GraphicChrome.new()
 	chrome.accent_color = ThemePalette.SIGNAL_VOLT
-	chrome.secondary_accent = ThemePalette.SIGNAL_ORANGE
+	chrome.secondary_accent = ThemePalette.SIGNAL_VOLT
 	chrome.show_bottom_ruler = true
 	chrome.sector_code = "REQ.CHAMBER // DROP_09 · VESPERA-IV"
 	add_child(chrome)
@@ -562,29 +561,39 @@ func refresh() -> void:
 	if _scrap_orbs.is_empty():
 		_displayed_scrap = actual_scrap
 	_sync_currency_displays()
-	var unop: int = ProfileStore.data.get("unopened_packs", []).size()
-	_open_free_btn.disabled = (unop <= 0)
-	_open_free_btn.text = "RIP FREE DROP  (%d LEFT)" % unop if unop > 0 else "NO FREE DROPS (0)"
-	var info := ProfileStore.get_pack_info(_selected_pack_id)
-	_buy_open_btn.text = "RIP PACK  (%d SCRIP)" % int(info["price"])
-	if _spec_name_lbl != null:
-		_spec_name_lbl.text = str(info["name"]).to_upper()
-		_spec_sub_lbl.text = str(info["subtitle"])
-		_spec_cnt_lbl.text = "%02d CARDS" % int(info["count"])
-		_spec_price_lbl.text = "%03d SCRIP" % int(info["price"])
+	_update_purchase_controls()
 	_refresh_catalog_highlights()
 	if _mode == StageMode.PEDESTAL:
 		_update_pedestal_copy()
 
 
+func _free_pack_id() -> String:
+	var packs: Array = ProfileStore.data["unopened_packs"]
+	if packs.has(_selected_pack_id):
+		return _selected_pack_id
+	return "" if packs.is_empty() else packs.front()
+
+
+func _update_purchase_controls() -> void:
+	var busy := _mode == StageMode.UNSEALING or _mode == StageMode.REVEALING
+	for btn in _pack_btns.values():
+		btn.disabled = busy
+	var unop: int = ProfileStore.data["unopened_packs"].size()
+	_open_free_btn.disabled = busy or unop == 0
+	_open_free_btn.text = "RIP FREE DROP  (%d LEFT)" % unop if unop > 0 else "NO FREE DROPS (0)"
+	_open_free_btn.tooltip_text = str(ProfileStore.get_pack_info(_free_pack_id()).get("name", ""))
+	_buy_open_btn.disabled = busy
+
+
 func _refresh_catalog_highlights() -> void:
+	_buy_open_btn.text = "RIP PACK  (%d SCRIP)" % int(ProfileStore.get_pack_info(_selected_pack_id)["price"])
 	for p in ProfileStore.PACK_CATALOG:
 		var pid := str(p["id"])
 		if not _pack_btns.has(pid):
 			continue
 		var btn: Button = _pack_btns[pid]
 		if pid == _selected_pack_id:
-			ThemePalette.apply_solid_cta_button(btn, ThemePalette.INDUSTRIAL_WHITE)
+			ThemePalette.apply_solid_cta_button(btn, ThemePalette.BONE_WHITE)
 			btn.add_theme_font_size_override("font_size", 11)
 		else:
 			ThemePalette.apply_button_theme(btn, ThemePalette.LINE_CRISP)
@@ -620,24 +629,22 @@ func _enter_pedestal_mode(play_drop_in: bool = true) -> void:
 	_reveal_status.text = "DRAG ACROSS THE ORDNANCE SEAL TO BREAK OPEN  —  OR CLICK PACK / PRESS SPACE"
 	_action_btn.visible = true
 	_action_btn.text = "BREAK SEAL [SPACE]"
-	ThemePalette.apply_solid_cta_button(_action_btn, ThemePalette.SIGNAL_ORANGE)
+	ThemePalette.apply_solid_cta_button(_action_btn, ThemePalette.SIGNAL_VOLT)
 	call_deferred("_layout_stage_elements")
 
 
 func _update_pedestal_copy() -> void:
 	var info := ProfileStore.get_pack_info(_selected_pack_id)
 	_pedestal_caption.text = str(info["name"]).to_upper()
-	var unop: int = ProfileStore.data.get("unopened_packs", []).size()
-	var cost_note := "FREE WELCOME DROP (%d AVAILABLE)" % unop if (_selected_pack_id == "supply_drop" and unop > 0) else "%d SCRIP" % int(info["price"])
+	var unop: int = ProfileStore.data["unopened_packs"].count(_selected_pack_id)
+	var cost_note := "FREE DROP (%d AVAILABLE)" % unop if unop > 0 else "%d SCRIP" % int(info["price"])
 	_pedestal_sub.text = "%s  //  %s" % [str(info["subtitle"]).to_upper(), cost_note]
 
 
 func _on_primary_stage_action() -> void:
 	match _mode:
 		StageMode.PEDESTAL:
-			var unop: int = ProfileStore.data.get("unopened_packs", []).size()
-			var use_free := (_selected_pack_id == "supply_drop" and unop > 0)
-			_open_pack(_selected_pack_id, use_free)
+			_open_pack(_selected_pack_id, _selected_pack_id == _free_pack_id())
 		StageMode.REVEALING:
 			_flip_all_cards()
 		StageMode.COMPLETE:
@@ -645,8 +652,8 @@ func _on_primary_stage_action() -> void:
 
 
 func _open_pack(pack_id: String, use_unopened: bool, already_torn: bool = false) -> void:
-	# Guard against double-triggering while unsealing
-	if _mode == StageMode.UNSEALING and not already_torn:
+	# A second click must not spend currency or replace an unfinished reveal.
+	if _mode != StageMode.PEDESTAL and _mode != StageMode.COMPLETE:
 		return
 
 	_selected_pack_id = pack_id
@@ -654,11 +661,15 @@ func _open_pack(pack_id: String, use_unopened: bool, already_torn: bool = false)
 	var res := ProfileStore.buy_and_open_pack(pack_id, use_unopened)
 	if not res["ok"]:
 		NoirAudio.play_sfx("error")
-		_reveal_status.text = "REQUISITION DENIED: " + str(res.get("error", "")).to_upper()
 		if already_torn:
 			_enter_pedestal_mode(false)
+		_reveal_status.text = "REQUISITION DENIED: " + str(res.get("error", "")).to_upper()
 		return
 
+	_begin_pack_reveal(res, prev_scrap, already_torn)
+
+
+func _begin_pack_reveal(res: Dictionary, prev_scrap: int, already_torn: bool) -> void:
 	# Hold visual scrap counter at pre-open amount so duplicate ribbons tick it up live!
 	_displayed_scrap = prev_scrap
 	_sync_currency_displays()
@@ -670,40 +681,31 @@ func _open_pack(pack_id: String, use_unopened: bool, already_torn: bool = false)
 	_action_btn.visible = false
 	_clear_revealed_cards()
 
-	# Inspect highest tier strictly for pack-rip burst color (never spoiled in header text!)
-	var max_tier := 0
-	var has_foil := false
-	for item in res["pulled"]:
-		var r := str(item["card"].get("rarity", "common"))
-		if bool(item.get("is_foil", false)):
-			has_foil = true
-			max_tier = 3
-		elif r == "epic":
-			max_tier = maxi(max_tier, 3)
-		elif r == "rare":
-			max_tier = maxi(max_tier, 2)
-		elif r == "uncommon":
-			max_tier = maxi(max_tier, 1)
-
-	var info := ProfileStore.get_pack_info(pack_id)
-	var tex_name := "pack_supply" if pack_id == "supply_drop" else "pack_dossier"
-
 	if DisplayServer.get_name() == "headless":
 		_deal_pending_pack_cards()
 		return
 
 	if already_torn:
-		# User already physically sliced the center pack open — burst straight into the card deal!
-		_spawn_pack_burst_vfx(max_tier, has_foil, Color(str(info["accent"])))
-		var tw := create_tween()
-		tw.tween_interval(0.18)
-		tw.tween_callback(_deal_pending_pack_cards)
+		_on_pack_tear_completed()
 	else:
-		# Triggered from left rail button or SPACE -> run crisp 0.36s auto-slice on center pack!
-		_pack_tear.setup_pack(CardDB.get_ui_art(tex_name), Color(str(info["accent"])), max_tier, has_foil)
+		var tier := _pack_tier()
+		var tex_name := "pack_supply" if _selected_pack_id == "supply_drop" else "pack_dossier"
+		_pack_tear.setup_pack(CardDB.get_ui_art(tex_name), Color(str(res["pack"]["accent"])), tier["max"], tier["foil"])
 		_pack_tear.reset_state(false)
 		_layout_stage_elements()
 		_pack_tear.trigger_auto_slice()
+
+
+func _pack_tier() -> Dictionary:
+	var highest := 0
+	for item in _pending_pack_res["pulled"]:
+		if item.get("is_foil", false):
+			return {"max": 3, "foil": true}
+		match item["card"].get("rarity", "common"):
+			"epic": highest = 3
+			"rare": highest = maxi(highest, 2)
+			"uncommon": highest = maxi(highest, 1)
+	return {"max": highest, "foil": false}
 
 
 func _on_pack_tear_progress(_progress: float, _cut_global_pos: Vector2) -> void:
@@ -715,21 +717,10 @@ func _on_pack_tear_progress(_progress: float, _cut_global_pos: Vector2) -> void:
 func _on_pack_tear_completed() -> void:
 	if _mode == StageMode.PEDESTAL:
 		# Manual drag-slice completed by player! Execute honest pack roll & burst!
-		var unop: int = ProfileStore.data.get("unopened_packs", []).size()
-		var use_free := (_selected_pack_id == "supply_drop" and unop > 0)
-		_open_pack(_selected_pack_id, use_free, true)
+		_open_pack(_selected_pack_id, _selected_pack_id == _free_pack_id(), true)
 	elif _mode == StageMode.UNSEALING and not _pending_pack_res.is_empty():
-		var max_tier := 0
-		var has_foil := false
-		for item in _pending_pack_res["pulled"]:
-			var r := str(item["card"].get("rarity", "common"))
-			if bool(item.get("is_foil", false)) or r == "epic":
-				max_tier = 3
-				has_foil = has_foil or bool(item.get("is_foil", false))
-			elif r == "rare":
-				max_tier = maxi(max_tier, 2)
-		var info := ProfileStore.get_pack_info(_selected_pack_id)
-		_spawn_pack_burst_vfx(max_tier, has_foil, Color(str(info["accent"])))
+		var tier := _pack_tier()
+		_spawn_pack_burst_vfx(tier["max"], tier["foil"], Color(str(_pending_pack_res["pack"]["accent"])))
 		var tw := create_tween()
 		tw.tween_interval(0.18)
 		tw.tween_callback(_deal_pending_pack_cards)
@@ -809,7 +800,7 @@ func _deal_pending_pack_cards() -> void:
 	_reveal_status.text = "CRATE UNSEALED [%s]  //  HOVER TO SCAN · CLICK OR SWIPE CARDS TO DECRYPT" % str(res["pack"]["name"]).to_upper()
 	_action_btn.visible = true
 	_action_btn.text = "REVEAL ALL [SPACE]"
-	ThemePalette.apply_solid_cta_button(_action_btn, ThemePalette.SIGNAL_ORANGE)
+	ThemePalette.apply_solid_cta_button(_action_btn, ThemePalette.SIGNAL_VOLT)
 
 	_clear_revealed_cards()
 
@@ -1031,15 +1022,15 @@ func _on_card_reveal_finished(_stage: ParallaxCardStage) -> void:
 			parts.append("+%d SCRAP" % _batch_scrap_total)
 		_reveal_status.text = "  ·  ".join(parts)
 
-		var unop: int = ProfileStore.data.get("unopened_packs", []).size()
+		var unop: int = ProfileStore.data["unopened_packs"].count(_selected_pack_id)
 		_action_btn.visible = true
 		if unop > 0:
 			_action_btn.text = "NEXT FREE DROP (%d) ▶" % unop
-			ThemePalette.apply_solid_cta_button(_action_btn, ThemePalette.SIGNAL_ORANGE)
+			ThemePalette.apply_solid_cta_button(_action_btn, ThemePalette.SIGNAL_VOLT)
 		else:
 			var info := ProfileStore.get_pack_info(_selected_pack_id)
 			_action_btn.text = "NEXT PACK (%d SCRIP) ▶" % int(info["price"])
-			ThemePalette.apply_button_theme(_action_btn, ThemePalette.INDUSTRIAL_WHITE)
+			ThemePalette.apply_button_theme(_action_btn, ThemePalette.BONE_WHITE)
 
 
 func _flip_all_cards() -> void:
@@ -1141,6 +1132,7 @@ func _clear_revealed_cards() -> void:
 
 
 func _set_rail_dimmed(dimmed: bool) -> void:
+	_update_purchase_controls()
 	if _left_panel == null:
 		return
 	if DisplayServer.get_name() == "headless":
@@ -1383,8 +1375,8 @@ func _draw_tactical_mat() -> void:
 		rx += 8.0
 		ridx += 1
 	for fp in [Vector2(18, 28), Vector2(sz.x - 18, 28), Vector2(18, sz.y - 24), Vector2(sz.x - 18, sz.y - 24)]:
-		c.draw_line(fp - Vector2(5, 0), fp + Vector2(5, 0), ThemePalette.SIGNAL_ORANGE * Color(1, 1, 1, 0.45), 1.0)
-		c.draw_line(fp - Vector2(0, 5), fp + Vector2(0, 5), ThemePalette.SIGNAL_ORANGE * Color(1, 1, 1, 0.45), 1.0)
+		c.draw_line(fp - Vector2(5, 0), fp + Vector2(5, 0), ThemePalette.SIGNAL_VOLT * Color(1, 1, 1, 0.45), 1.0)
+		c.draw_line(fp - Vector2(0, 5), fp + Vector2(0, 5), ThemePalette.SIGNAL_VOLT * Color(1, 1, 1, 0.45), 1.0)
 
 	# Weathered stenciled bay markings on steel deck corners
 	if ThemePalette.font_mono != null:

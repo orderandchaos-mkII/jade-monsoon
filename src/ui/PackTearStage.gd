@@ -17,8 +17,6 @@ const PACK_H := 366.0
 const TEAR_RATIO := 0.142  # Slices cleanly right below the metallic crimped foil top seal!
 
 var accent_color: Color = Color("#C98C28")
-var anomaly_color: Color = Color("#D9383A")
-var has_high_anomaly: bool = false
 var is_prismatic_anomaly: bool = false
 var interactive: bool = true
 
@@ -71,17 +69,10 @@ func _ready() -> void:
 
 
 func setup_pack(tex: Texture2D, accent: Color, pack_rarity_tier: int, is_prismatic: bool) -> void:
-	_pack_tex = _crop_to_foil_pouch(tex)
+	_pack_tex = tex
 	accent_color = accent
-	has_high_anomaly = pack_rarity_tier >= 2
 	is_prismatic_anomaly = is_prismatic or pack_rarity_tier >= 3
-	anomaly_color = ThemePalette.SIGNAL_ORANGE if (is_prismatic_anomaly or pack_rarity_tier >= 2) else ThemePalette.INDUSTRIAL_WHITE
 	reset_state(true)
-
-
-func _crop_to_foil_pouch(tex: Texture2D) -> Texture2D:
-	# New SL24 pack textures are full-bleed edge-to-edge upright Mylar foil pouches (no background crop needed!)
-	return tex
 
 
 func reset_state(play_drop_in: bool = true) -> void:
@@ -359,7 +350,7 @@ func _draw_overlay() -> void:
 		c.draw_colored_polygon(PackedVector2Array([Vector2(x1 + 3, sy - 5), Vector2(x1 - 5, sy), Vector2(x1 + 3, sy + 5)]), Color(0.015, 0.02, 0.024, 0.96))
 
 		# Stenciled Pure SL24 perforation ticks along uncut foil
-		var tick_col := ThemePalette.SIGNAL_ORANGE if _hover_seam else ThemePalette.INDUSTRIAL_WHITE
+		var tick_col := ThemePalette.SIGNAL_VOLT if _hover_seam else ThemePalette.BONE_WHITE
 		var x_cur := x0 + 6.0
 		while x_cur < x1 - 8.0:
 			c.draw_line(Vector2(x_cur, sy), Vector2(minf(x_cur + 7.0, x1 - 6.0), sy), tick_col * Color(1, 1, 1, 0.85), 1.5)
@@ -372,7 +363,7 @@ func _draw_overlay() -> void:
 			# Dark interior gap opening up
 			c.draw_line(Vector2(slit_a, sy), Vector2(slit_b, sy), Color(0.01, 0.012, 0.016, 0.96), 8.0 + _tear_progress * 5.0)
 			# Hot signal-orange filament bleed
-			var heat_col := ThemePalette.SIGNAL_ORANGE
+			var heat_col := ThemePalette.SIGNAL_VOLT
 			c.draw_line(Vector2(slit_a, sy), Vector2(slit_b, sy), heat_col * Color(1, 1, 1, 0.55), 9.0 + _tear_progress * 4.0)
 			c.draw_line(Vector2(slit_a, sy), Vector2(slit_b, sy), Color("#FFE2A8") * Color(1, 1, 1, 0.85), 2.2)
 			# White-hot shear spark point at active cut edge
@@ -381,14 +372,13 @@ func _draw_overlay() -> void:
 		# Pure SL24 Stencil Pull-Tab Label (fades cleanly once slicing starts)
 		if _tear_progress < 0.10:
 			var pill_r := Rect2(x0 + 14.0, sy - 11.0, PACK_W - 28.0, 22.0)
-			c.draw_rect(pill_r, ThemePalette.SIGNAL_ORANGE if _hover_seam else ThemePalette.BG_CARBON * Color(1, 1, 1, 0.96), true)
-			var border_c := ThemePalette.SIGNAL_ORANGE
+			c.draw_rect(pill_r, ThemePalette.SIGNAL_VOLT if _hover_seam else ThemePalette.BG_CARBON * Color(1, 1, 1, 0.96), true)
+			var border_c := ThemePalette.SIGNAL_VOLT
 			c.draw_rect(pill_r, border_c, false, 1.5)
-			# Industrial Signal Orange end-caps
 			c.draw_rect(Rect2(pill_r.position.x, pill_r.position.y, 4.0, pill_r.size.y), border_c, true)
 			c.draw_rect(Rect2(pill_r.position.x + pill_r.size.x - 4.0, pill_r.position.y, 4.0, pill_r.size.y), border_c, true)
 			var lbl_txt := "▶ BREAK SEAL // DRAG ▶" if _hover_seam else "BREAK SEAL  //  SLICE >>>"
-			c.draw_string(ThemePalette.font_mono_bold, Vector2(pill_r.position.x, pill_r.position.y + 15.0), lbl_txt, HORIZONTAL_ALIGNMENT_CENTER, int(pill_r.size.x), 9, ThemePalette.BG_CARBON if _hover_seam else ThemePalette.INDUSTRIAL_WHITE)
+			c.draw_string(ThemePalette.font_mono_bold, Vector2(pill_r.position.x, pill_r.position.y + 15.0), lbl_txt, HORIZONTAL_ALIGNMENT_CENTER, int(pill_r.size.x), 9, ThemePalette.BG_CARBON if _hover_seam else ThemePalette.BONE_WHITE)
 
 	# 3. Dark Vented Vapor / Smoke Puffs
 	for sm in _smoke:

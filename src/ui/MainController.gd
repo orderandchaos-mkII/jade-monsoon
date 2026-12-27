@@ -16,7 +16,7 @@ func _ready() -> void:
 	_screen_host.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_screen_host)
 
-	# Non-blocking CRT scanline + vignette post-overlay
+	# Film grain should never intercept pointer input.
 	var crt := ColorRect.new()
 	crt.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	crt.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -31,7 +31,15 @@ func _ready() -> void:
 
 	# Enter seamless borderless fullscreen when launched standalone on desktop (avoids macOS OpenGL Spaces black-screen bug!)
 	if DisplayServer.get_name() != "headless" and not OS.has_feature("web") and get_parent() == get_tree().root:
+		get_tree().auto_accept_quit = false
+		get_window().close_requested.connect(_on_close_requested, CONNECT_ONE_SHOT)
 		call_deferred("_set_borderless_fullscreen", true)
+
+
+func _on_close_requested() -> void:
+	NoirAudio.muted = true
+	await NoirAudio.stop_playback()
+	get_tree().quit()
 
 
 func _set_borderless_fullscreen(enable: bool) -> void:
@@ -57,7 +65,7 @@ func _set_borderless_fullscreen(enable: bool) -> void:
 		DisplayServer.window_set_position(usable.position + (usable.size - win_sz) / 2)
 
 
-func _unhandled_input(event: InputEvent) -> void:
+func _input(event: InputEvent) -> void:
 	if event is InputEventKey:
 		var kev := event as InputEventKey
 		if kev.pressed and not kev.echo:
@@ -76,6 +84,7 @@ func _swap_screen(node: Control) -> void:
 
 
 func _show_main_menu() -> void:
+	CardDB.clear_art_cache()
 	var menu := MainMenuView.new()
 	menu.open_lobby.connect(_show_lobby)
 	menu.open_deck_builder.connect(_show_deck_builder)
@@ -103,9 +112,8 @@ func _show_pack_shop() -> void:
 	_swap_screen(ps)
 
 
-func _on_match_started(initial_view: Dictionary) -> void:
+func _on_match_started(_initial_view: Dictionary) -> void:
 	var mv := MatchView.new()
 	mv.exit_to_menu.connect(_show_main_menu)
 	mv.exit_to_packs.connect(_show_pack_shop)
 	_swap_screen(mv)
-	mv.apply_view(initial_view)

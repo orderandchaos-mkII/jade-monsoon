@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>$GODOT_PROJECT_NAME — Playable WebAssembly Terminal</title>
 <style>
   @font-face {
@@ -30,12 +30,11 @@
     width: 100%; height: 100%; overflow: hidden;
     background: #07090b; color: #f3efe8;
     font-family: 'GeistMono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
-    touch-action: none;
     -webkit-font-smoothing: antialiased;
   }
   #canvas {
     display: block; width: 100%; height: 100%;
-    outline: none;
+    outline: none; touch-action: none;
   }
   #status {
     position: fixed; inset: 0;
@@ -93,16 +92,44 @@
   #status-text { font-size: 11px; font-weight: 700; color: #00e5ff; letter-spacing: 0.08em; }
   #status-err {
     display: none; margin-top: 14px; padding: 10px 12px;
+    overflow-wrap: anywhere;
     border: 1px solid #ff3b30; border-left: 3px solid #ff3b30;
     background: rgba(255, 59, 48, 0.12);
     color: #ff9c96; font-size: 12px; line-height: 1.45;
+  }
+  #orientation { display: none; }
+  @media (orientation: portrait) {
+    #orientation:not([hidden]) {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+      gap: 12px; position: fixed; inset: auto 16px max(16px, env(safe-area-inset-bottom));
+      padding: 16px; border: 1px solid #2b3a45; border-left: 3px solid #c8ff2e;
+      background: #0a0f14; font: 500 16px/1.4 SpaceGrotesk, sans-serif;
+    }
+    #orientation p { width: 100%; text-align: center; }
+    #orientation button {
+      padding: 12px 16px; border: 1px solid #c8ff2e; background: #c8ff2e;
+      color: #07090b; font: 700 13px GeistMono, monospace; cursor: pointer;
+    }
+    #orientation #dismiss { background: none; color: #f3efe8; border-color: #607784; }
+  }
+  @media (max-height: 350px), (max-width: 440px) {
+    .boot-box { padding: 12px; }
+    .boot-title { font-size: 32px; }
+    .boot-ver { display: none; }
+    .boot-sub { margin-bottom: 8px; }
+    #status-text { font-size: 10px; }
   }
 </style>
 $GODOT_HEAD_INCLUDE
 </head>
 <body>
-<canvas id="canvas">HTML5 canvas is not supported by your browser.</canvas>
-<div id="status">
+<canvas id="canvas" tabindex="0" aria-label="Jade Monsoon tactical board">HTML5 canvas is not supported by your browser.</canvas>
+<aside id="orientation" hidden aria-label="Display options">
+  <p>Rotate to landscape for a larger board and easier-to-read cards.</p>
+  <button id="fullscreen" type="button">FULLSCREEN</button>
+  <button id="dismiss" type="button">DISMISS</button>
+</aside>
+<div id="status" role="status">
   <div class="boot-box">
     <div class="boot-row">
       <div class="boot-tag">● VESPERA-IV // WASM TERMINAL</div>
@@ -119,49 +146,106 @@ $GODOT_HEAD_INCLUDE
 <script>
 (function () {
   const GODOT_CONFIG = $GODOT_CONFIG;
-  const engine = new Engine(GODOT_CONFIG);
   const statusEl = document.getElementById('status');
   const barEl = document.getElementById('bar');
   const txtEl = document.getElementById('status-text');
   const errEl = document.getElementById('status-err');
 
-  function showErr(msg) {
+  const orientation = document.getElementById('orientation');
+  const full = document.getElementById('fullscreen');
+  // The embedded player keeps fullscreen controls in its own toolbar.
+  full.hidden = window.parent !== window || !document.fullscreenEnabled;
+  full.addEventListener('click', async function () {
+    try {
+      await document.documentElement.requestFullscreen();
+      orientation.hidden = true;
+    } catch {
+      full.hidden = true;
+    }
+  });
+  document.getElementById('dismiss').addEventListener('click', function () {
+    orientation.hidden = true;
+    document.getElementById('canvas').focus();
+  });
+
+  function notifyParent(state) {
+    if (window.parent !== window) window.parent.postMessage(state, location.origin);
+  }
+
+  let bootState = 'loading';
+  let readyTimer;
+  function finishBoot(result) {
+    clearTimeout(readyTimer);
+    bootState = result;
+    window.removeEventListener('error', bootError);
+    window.removeEventListener('unhandledrejection', bootError);
+  }
+
+  function bootError(event) {
+    showErr(event.reason || event.message);
+  }
+
+  function showErr(error) {
+    if (bootState === 'failed') return;
+    finishBoot('failed');
+    statusEl.classList.remove('hidden');
+    orientation.hidden = true;
+    notifyParent('jade-boot-failed');
     errEl.style.display = 'block';
-    errEl.textContent = String(msg);
+    errEl.textContent = (error && error.message) || error || 'Check your connection and reload.';
     txtEl.textContent = 'BOOT INTERRUPTED';
   }
 
+  if (!window.WebAssembly || typeof WebAssembly.instantiate !== 'function') {
+    showErr('WebAssembly is not available in this browser.');
+    return;
+  }
+  if (typeof Engine === 'undefined') {
+    showErr('Could not load the game engine. Check your connection and reload.');
+    return;
+  }
+  // Godot 4.8 can reject a nested fetch or compilation promise without
+  // rejecting startGame(). Listen only during boot, with no download time cap.
+  window.addEventListener('error', bootError);
+  window.addEventListener('unhandledrejection', bootError);
   if (typeof Engine.getMissingFeatures === 'function') {
     const missing = Engine.getMissingFeatures({ threads: false });
     if (missing.length > 0) {
       showErr('Missing browser features: ' + missing.join(', '));
       return;
     }
-  } else if (typeof WebAssembly !== 'object') {
-    showErr('WebAssembly is not available in this browser.');
-    return;
   }
 
+  const engine = new Engine(GODOT_CONFIG);
   engine.startGame({
+    // A damaged pack can resolve startGame() and then exit with status zero.
+    onExit: function () {
+      showErr('The game stopped. Reload to download the game data again.');
+    },
     onProgress: function (current, total) {
+      if (bootState !== 'loading') return;
       if (total > 0) {
         const pct = Math.max(4, Math.min(100, Math.round((current / total) * 100)));
         barEl.style.width = pct + '%';
         const mbC = (current / (1024 * 1024)).toFixed(1);
         const mbT = (total / (1024 * 1024)).toFixed(1);
-        txtEl.textContent = 'STREAMING ASSETS // ' + mbC + ' / ' + mbT + ' MB (' + pct + '%)';
+        txtEl.textContent = 'STREAMING ASSETS // ' + mbC + ' / ' + mbT + ' MiB (' + pct + '%)';
       } else {
         barEl.style.width = '88%';
         txtEl.textContent = 'COMPILING WEBASSEMBLY & SHADERS...';
       }
     }
   }).then(function () {
+    if (bootState !== 'loading') return;
     barEl.style.width = '100%';
     txtEl.textContent = 'SIGNAL LOCKED // ENTERING VESPERA-IV';
-    setTimeout(function () { statusEl.classList.add('hidden'); }, 220);
-  }, function (err) {
-    showErr(err && err.message ? err.message : err);
-  });
+    readyTimer = setTimeout(function () {
+      finishBoot('ready');
+      statusEl.classList.add('hidden');
+      orientation.hidden = false;
+      notifyParent('jade-ready');
+    }, 220);
+  }, showErr);
 })();
 </script>
 </body>

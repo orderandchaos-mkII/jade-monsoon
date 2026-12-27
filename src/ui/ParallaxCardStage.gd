@@ -8,24 +8,9 @@ extends Control
 ## Standard non-foil cards render flat painted artwork with physical cardstock 3D spring tilt.
 
 signal card_clicked(card_data: Dictionary, index: int)
-signal card_hovered(card_data: Dictionary)
 signal card_inspect_requested(card_data: Dictionary, is_foil: bool)
 signal reveal_apex(stage: ParallaxCardStage, card_data: Dictionary, is_foil: bool, rarity: String, did_upgrade: bool)
 signal reveal_finished(stage: ParallaxCardStage)
-
-enum ViewMode {
-	PARALLAX_3D = 0,
-	DEPTH_FIELD = 1,
-	EXPLODED_3D = 2,
-}
-
-const HOLO_STYLE_NAMES := {
-	0: "MATTE",
-	1: "COSMOS REVERSE",
-	2: "SUNPILLAR RARE",
-	3: "RADIANT ETCH",
-	4: "PRISMATIC SECRET",
-}
 
 var card_data: Dictionary = {}
 var card_index: int = -1
@@ -36,8 +21,6 @@ var showcase_mode: bool = true
 var pack_reveal_mode: bool = false
 var dramatic_upgrade: bool = false
 var holo_style: int = 0
-var view_mode: int = ViewMode.PARALLAX_3D
-var parallax_multiplier: float = 1.0
 
 var card_size: Vector2 = Vector2(280, 420)
 var stage_padding: Vector2 = Vector2(36, 36)
@@ -75,12 +58,8 @@ var _bg_mat: ShaderMaterial = null
 var _fg_shadow_rect: TextureRect = null
 var _fg_rect: TextureRect = null
 var _fg_mat: ShaderMaterial = null
-var _depth_debug_rect: ColorRect = null
-var _depth_debug_mat: ShaderMaterial = null
 var _floating_hud: Control = null
 var _static_frame: Control = null
-var _sub_lbl: Label = null
-var _name_lbl: Label = null
 var _art_window_size: Vector2 = Vector2(274, 282)
 var _art_overscan_px: Vector2 = Vector2(22, 22)
 
@@ -113,7 +92,7 @@ func setup(
 	if forced_holo_style >= 0:
 		holo_style = forced_holo_style
 	else:
-		holo_style = CardDB.get_default_holo_style(card_data, is_foil)
+		holo_style = 2 if is_foil else 0
 
 	if custom_card_size != Vector2.ZERO:
 		card_size = custom_card_size
@@ -126,43 +105,6 @@ func setup(
 		stage_padding = Vector2(36, 36) if showcase_mode else Vector2(11, 14)
 
 	_rebuild()
-
-
-func set_holo_style(style_id: int) -> void:
-	holo_style = clampi(style_id, 0, 4)
-	is_foil = holo_style > 0
-	if _bg_mat != null:
-		_bg_mat.set_shader_parameter("holo_style", holo_style)
-	if _fg_mat != null:
-		_fg_mat.set_shader_parameter("holo_style", holo_style)
-	if _outer_mat != null:
-		_outer_mat.set_shader_parameter("holo_style", holo_style)
-		_outer_mat.set_shader_parameter("foil_intensity", 1.15 if holo_style == 4 else 1.0)
-	if _sub_lbl != null:
-		_sub_lbl.text = _format_subheader()
-	if _name_lbl != null:
-		var prefix := "✦ " if (is_foil and _rarity == "epic") else ("★ " if is_foil else "")
-		_name_lbl.text = (prefix + str(card_data.get("name", "UNKNOWN"))).to_upper()
-		_name_lbl.add_theme_color_override("font_color", Color("#FFF6DA") if (is_foil or _rarity == "epic") else ThemePalette.BONE_WHITE)
-	if _static_frame != null:
-		_static_frame.queue_redraw()
-
-
-func set_view_mode(mode_id: int) -> void:
-	view_mode = clampi(mode_id, 0, 2)
-	if _depth_debug_rect != null:
-		_depth_debug_rect.visible = (view_mode == ViewMode.DEPTH_FIELD)
-	parallax_multiplier = 2.1 if view_mode == ViewMode.EXPLODED_3D else 1.0
-	if view_mode == ViewMode.EXPLODED_3D and not _hovered and not _forced_pose:
-		# Give an immediate inviting 3D angle so layer separation is unmistakable right away
-		_target_tilt = Vector2(0.68, -0.28)
-		_target_ptr = Vector2(0.76, 0.36)
-		_target_lift = 1.0
-	elif view_mode != ViewMode.EXPLODED_3D and not _hovered and not _forced_pose:
-		_target_tilt = Vector2.ZERO
-		_target_ptr = Vector2(0.5, 0.5)
-		_target_lift = 0.0
-	_apply_layer_transforms()
 
 
 func set_forced_tilt(tilt_vec: Vector2, lift_val: float = 1.0) -> void:
@@ -206,10 +148,6 @@ func get_masked_tell_tier() -> int:
 
 func is_flipping() -> bool:
 	return _flipping
-
-
-func flip_face_up() -> void:
-	flip_face_up_tiered(0)
 
 
 func flip_face_up_tiered(combo_idx: int = 0) -> void:
@@ -386,7 +324,7 @@ func _apply_layer_transforms() -> void:
 			_outer_mat.set_shader_parameter("holo_style", active_holo)
 			_outer_mat.set_shader_parameter("foil_intensity", smoothstep(0.06, 0.85, l_val) * (0.34 if tell >= 3 else 0.20))
 
-	var p_scale := (1.0 if showcase_mode else 0.58) * parallax_multiplier
+	var p_scale := (1.0 if showcase_mode else 0.58)
 	var base_pos := -_art_overscan_px
 
 	# Image-only 3D depth parallax (active ONLY on Foil cards; card frame & HUD stay rock-solid locked!)
@@ -442,12 +380,8 @@ func _rebuild() -> void:
 	_fg_shadow_rect = null
 	_fg_rect = null
 	_fg_mat = null
-	_depth_debug_rect = null
-	_depth_debug_mat = null
 	_floating_hud = null
 	_static_frame = null
-	_sub_lbl = null
-	_name_lbl = null
 
 	var total_size := card_size + stage_padding * 2.0
 	custom_minimum_size = total_size
@@ -485,7 +419,7 @@ func _rebuild() -> void:
 	var fd_col := Color("#D9383A") if fd_tell >= 3 else (Color("#D98E2B") if fd_tell == 2 else (Color("#5CA6B0") if fd_tell == 1 else Color("#4C5858")))
 	_outer_mat.set_shader_parameter("holo_style", holo_style if not face_down else fd_holo)
 	_outer_mat.set_shader_parameter("foil_intensity", (1.15 if holo_style == 4 else 1.0) if not face_down else (0.0 if pack_reveal_mode else (0.38 if fd_tell >= 3 else 0.24)))
-	_outer_mat.set_shader_parameter("accent_color", _rarity_border_color() if not face_down else fd_col)
+	_outer_mat.set_shader_parameter("accent_color", ThemePalette.card_border(_rarity, _accent) if not face_down else fd_col)
 	_outer_mat.set_shader_parameter("shadow_strength", 0.78 if showcase_mode else 0.62)
 	_display_rect.material = _outer_mat
 	add_child(_display_rect)
@@ -517,7 +451,7 @@ func _build_face_down_stage(sv: SubViewport) -> void:
 	# Crisp Pure SL24 outer hairline (strictly neutral at rest in pack_reveal_mode!)
 	var border := Control.new()
 	border.size = card_size
-	var rest_col := ThemePalette.LINE_CRISP if pack_reveal_mode else (ThemePalette.SIGNAL_ORANGE if (is_foil or _rarity in ["rare", "epic"]) else ThemePalette.LINE_CRISP)
+	var rest_col := ThemePalette.LINE_CRISP if pack_reveal_mode else (ThemePalette.SIGNAL_VOLT if (is_foil or _rarity in ["rare", "epic"]) else ThemePalette.LINE_CRISP)
 	border.draw.connect(func(): border.draw_rect(Rect2(1.0, 1.0, card_size.x - 2.0, card_size.y - 2.0), rest_col, false, 1.4))
 	root_c.add_child(border)
 
@@ -540,7 +474,7 @@ func _build_face_down_stage(sv: SubViewport) -> void:
 	hint.text = "SEALED // CLICK" if pack_reveal_mode else "DECRYPT // CLICK"
 	hint.add_theme_font_override("font", ThemePalette.font_mono_bold)
 	hint.add_theme_font_size_override("font_size", 10 if showcase_mode else 8)
-	hint.add_theme_color_override("font_color", ThemePalette.TEXT_MUTED if pack_reveal_mode else (ThemePalette.SIGNAL_ORANGE if is_foil else ThemePalette.INDUSTRIAL_WHITE))
+	hint.add_theme_color_override("font_color", ThemePalette.TEXT_MUTED if pack_reveal_mode else (ThemePalette.SIGNAL_VOLT if is_foil else ThemePalette.BONE_WHITE))
 	hint_bg.add_child(hint)
 
 
@@ -660,11 +594,9 @@ func _build_face_up_stage(sv: SubViewport) -> void:
 	root_c.add_child(art_win)
 
 	var cid := str(card_data.get("id", card_data.get("card_id", "")))
-	var bg_tex: Texture2D = CardDB.get_card_bg(cid)
-	var fg_tex: Texture2D = CardDB.get_card_fg(cid)
-	var depth_tex: Texture2D = CardDB.get_card_depth(cid)
-	var art_tex: Texture2D = CardDB.get_card_art(cid)
-	var use_foil_parallax := is_foil and (bg_tex != null and fg_tex != null)
+	var images := CardDB.get_foil_images(cid) if is_foil else {}
+	var fg_tex: Texture2D = images.get("cutout")
+	var depth_tex: Texture2D = images.get("depth")
 	var has_d := (depth_tex != null)
 
 	var holo_shader: Shader = load("res://shaders/iridescent_foil.gdshader")
@@ -673,14 +605,14 @@ func _build_face_up_stage(sv: SubViewport) -> void:
 	_bg_rect = TextureRect.new()
 	_bg_rect.position = -_art_overscan_px
 	_bg_rect.size = overscan_size
-	_bg_rect.texture = bg_tex if use_foil_parallax else art_tex
+	_bg_rect.texture = images.base if is_foil else CardDB.get_card_art(cid)
 	_bg_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_bg_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 
 	if is_foil:
 		_bg_mat = ShaderMaterial.new()
 		_bg_mat.shader = holo_shader
-		_bg_mat.set_shader_parameter("render_mode_id", 1 if use_foil_parallax else 0)
+		_bg_mat.set_shader_parameter("render_mode_id", 1)
 		_bg_mat.set_shader_parameter("holo_style", holo_style)
 		if has_d:
 			_bg_mat.set_shader_parameter("depth_tex", depth_tex)
@@ -691,7 +623,7 @@ func _build_face_up_stage(sv: SubViewport) -> void:
 		_bg_rect.material = _bg_mat
 	art_win.add_child(_bg_rect)
 
-	if use_foil_parallax:
+	if fg_tex != null:
 		# Soft Parallax Cast Shadow of Foreground onto Background behind it
 		_fg_shadow_rect = TextureRect.new()
 		_fg_shadow_rect.position = -_art_overscan_px
@@ -724,20 +656,6 @@ func _build_face_up_stage(sv: SubViewport) -> void:
 		_fg_rect.material = _fg_mat
 		art_win.add_child(_fg_rect)
 
-	# Neural Depth Field Debug Visualizer Layer (Toggled via DEPTH MAP mode in Inspector)
-	_depth_debug_rect = ColorRect.new()
-	_depth_debug_rect.position = Vector2.ZERO
-	_depth_debug_rect.size = _art_window_size
-	_depth_debug_rect.visible = (view_mode == ViewMode.DEPTH_FIELD)
-	_depth_debug_mat = ShaderMaterial.new()
-	_depth_debug_mat.shader = holo_shader
-	_depth_debug_mat.set_shader_parameter("render_mode_id", 4)
-	if has_d:
-		_depth_debug_mat.set_shader_parameter("depth_tex", depth_tex)
-	_depth_debug_mat.set_shader_parameter("has_depth", 1.0 if has_d else 0.0)
-	_depth_debug_rect.material = _depth_debug_mat
-	art_win.add_child(_depth_debug_rect)
-
 	# 3. Locked Cardstock Frame & Lower Fade Plate (offset = 0 so edges never clip!)
 	_static_frame = Control.new()
 	_static_frame.size = card_size
@@ -758,32 +676,29 @@ func _populate_floating_labels(hud: Control) -> void:
 	var h := card_size.y
 	var name_y := h * 0.565
 
-	_name_lbl = Label.new()
-	_name_lbl.position = Vector2(11, name_y)
-	_name_lbl.size = Vector2(w - 22, 26 if showcase_mode else 19)
-	_name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_name_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_name_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	var prefix := "✦ " if (is_foil and _rarity == "epic") else ("★ " if is_foil else "")
-	_name_lbl.text = (prefix + str(card_data.get("name", "UNKNOWN"))).to_upper()
-	_name_lbl.add_theme_font_override("font", ThemePalette.font_poster if showcase_mode else ThemePalette.font_card_title)
-	_name_lbl.add_theme_font_size_override("font_size", 23 if showcase_mode else 13)
-	_name_lbl.add_theme_color_override("font_color", Color("#FFF6DA") if (is_foil or _rarity == "epic") else ThemePalette.BONE_WHITE)
-	_name_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.96))
-	_name_lbl.add_theme_constant_override("shadow_offset_x", 0)
-	_name_lbl.add_theme_constant_override("shadow_offset_y", 2)
-	hud.add_child(_name_lbl)
+	var name_lbl := Label.new()
+	name_lbl.position = Vector2(11, name_y)
+	name_lbl.size = Vector2(w - 22, 26 if showcase_mode else 19)
+	name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	name_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	name_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	name_lbl.text = CardText.title(card_data, is_foil)
+	CardText.fit_line(name_lbl, ThemePalette.font_poster if showcase_mode else ThemePalette.font_card_title, 23 if showcase_mode else 13, 18 if showcase_mode else 10)
+	name_lbl.add_theme_color_override("font_color", Color("#FFF6DA") if (is_foil or _rarity == "epic") else ThemePalette.BONE_WHITE)
+	name_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.96))
+	name_lbl.add_theme_constant_override("shadow_offset_x", 0)
+	name_lbl.add_theme_constant_override("shadow_offset_y", 2)
+	hud.add_child(name_lbl)
 
-	_sub_lbl = Label.new()
-	_sub_lbl.position = Vector2(11, name_y + (24 if showcase_mode else 17))
-	_sub_lbl.size = Vector2(w - 22, 14)
-	_sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_sub_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_sub_lbl.text = _format_subheader()
-	_sub_lbl.add_theme_font_override("font", ThemePalette.font_expanded)
-	_sub_lbl.add_theme_font_size_override("font_size", 8 if showcase_mode else 6)
-	_sub_lbl.add_theme_color_override("font_color", _accent.lightened(0.15))
-	hud.add_child(_sub_lbl)
+	var sub_lbl := Label.new()
+	sub_lbl.position = Vector2(11, name_y + (24 if showcase_mode else 17))
+	sub_lbl.size = Vector2(w - 22, 14)
+	sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	sub_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	sub_lbl.text = CardText.subheader(card_data)
+	CardText.fit_line(sub_lbl, ThemePalette.font_expanded, 8 if showcase_mode else 7, 6)
+	sub_lbl.add_theme_color_override("font_color", _accent.lightened(0.15))
+	hud.add_child(sub_lbl)
 
 	var bh_est := 30.0 if showcase_mode else 23.0
 	var rules_top := name_y + (40 if showcase_mode else 30)
@@ -797,7 +712,7 @@ func _populate_floating_labels(hud: Control) -> void:
 	hud.add_child(rules_vb)
 
 	var rules_lbl := Label.new()
-	rules_lbl.text = _format_card_body()
+	rules_lbl.text = CardText.body(card_data)
 	rules_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	rules_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	rules_lbl.add_theme_font_override("font", ThemePalette.font_grotesk_bold)
@@ -839,59 +754,11 @@ func _populate_floating_labels(hud: Control) -> void:
 		b_bg.add_child(b_lbl)
 
 
-func _format_subheader() -> String:
-	var tier_num := int(card_data.get("tier", 1))
-	var fac_tag := str(card_data.get("faction", "neu")).substr(0, 3).to_upper()
-	var sub_txt := "%s.T%d // %s" % [fac_tag, tier_num, str(card_data.get("subtype", "unit")).to_upper()]
-	if is_foil:
-		sub_txt += " // HOLO"
-	return sub_txt
-
-
-func _format_card_body() -> String:
-	var ctype := str(card_data.get("card_type", "unit"))
-	if ctype == "tech":
-		var b: Dictionary = card_data.get("bonuses", {})
-		var bp: Array[String] = []
-		if int(b.get("attack", 0)) > 0:
-			bp.append("+%d ATK" % int(b["attack"]))
-		if int(b.get("defense", 0)) > 0:
-			bp.append("+%d DEF" % int(b["defense"]))
-		if int(b.get("hp", 0)) > 0:
-			bp.append("+%d HP" % int(b["hp"]))
-		if int(b.get("stealth", 0)) > 0:
-			bp.append("+%d STL" % int(b["stealth"]))
-		for ab in b.get("abilities", []):
-			bp.append(str(ab).replace("_", " ").to_upper())
-		return "MOD: " + " · ".join(bp)
-	if ctype == "tactic" or ctype == "event":
-		return CombatResolver.describe_card_effect(card_data)
-	var abs_arr: Array = card_data.get("abilities", [])
-	if not abs_arr.is_empty():
-		var pretty: Array[String] = []
-		for a in abs_arr:
-			pretty.append(str(a).replace("_", " ").to_upper())
-		return " · ".join(pretty)
-	return str(CardDB.get_faction(str(card_data.get("faction", ""))).get("name", "")).to_upper()
-
-
-func _rarity_border_color() -> Color:
-	match _rarity:
-		"epic":
-			return ThemePalette.RARITY_COLORS["epic"].lerp(_accent, 0.25)
-		"rare":
-			return ThemePalette.SIGNAL_AMBER.lerp(_accent, 0.25)
-		"uncommon":
-			return ThemePalette.RARITY_COLORS["uncommon"].lerp(_accent, 0.30)
-		_:
-			return ThemePalette.LINE_BRIGHT
-
-
 func _draw_static_frame() -> void:
 	var c := _static_frame
 	var w := card_size.x
 	var h := card_size.y
-	var trim := _rarity_border_color()
+	var trim := ThemePalette.card_border(_rarity, _accent)
 	var dark_plate := Color("#07060C") if _rarity == "epic" else (Color("#0B0A07") if _rarity == "rare" else Color("#070A0D"))
 
 	# Smoked Carbon Lower Fade blending Full-Bleed Art into Lower Plate
@@ -941,7 +808,7 @@ func _draw_floating_plates() -> void:
 	var c := _floating_hud
 	var w := card_size.x
 	var h := card_size.y
-	var trim := _rarity_border_color()
+	var trim := ThemePalette.card_border(_rarity, _accent)
 	var font_d: Font = ThemePalette.font_poster if ThemePalette.font_poster != null else ThemeDB.fallback_font
 	var font_m: Font = ThemePalette.font_mono_bold if ThemePalette.font_mono_bold != null else ThemeDB.fallback_font
 
@@ -985,9 +852,9 @@ func _draw_floating_plates() -> void:
 		var bw := 42.0 if showcase_mode else 31.0
 		var bfsz := 17 if showcase_mode else 13
 		var lfsz := 8 if showcase_mode else 6
-		_draw_stat_block(c, Rect2(11, by, bw, bh), ThemePalette.SIGNAL_RED, "ATK", str(int(card_data.get("attack", 0))), font_d, font_m, bfsz, lfsz)
-		_draw_stat_block(c, Rect2(w - bw - 11, by, bw, bh), ThemePalette.SIGNAL_VOLT, "HP", str(int(card_data.get("hp", 0))), font_d, font_m, bfsz, lfsz)
-		_draw_stat_block(c, Rect2(w - bw * 2.0 - 15, by, bw, bh), ThemePalette.SIGNAL_CYAN, "DEF", str(int(card_data.get("defense", 0))), font_d, font_m, bfsz, lfsz)
+		ThemePalette.draw_card_stat(c, Rect2(11, by, bw, bh), ThemePalette.SIGNAL_RED, "ATK", str(int(card_data.get("attack", 0))), font_d, font_m, bfsz, lfsz)
+		ThemePalette.draw_card_stat(c, Rect2(w - bw - 11, by, bw, bh), ThemePalette.SIGNAL_VOLT, "HP", str(int(card_data.get("hp", 0))), font_d, font_m, bfsz, lfsz)
+		ThemePalette.draw_card_stat(c, Rect2(w - bw * 2.0 - 15, by, bw, bh), ThemePalette.SIGNAL_CYAN, "DEF", str(int(card_data.get("defense", 0))), font_d, font_m, bfsz, lfsz)
 
 		var mid_x := 11.0 + bw + 4.0
 		var mid_w := (w - bw * 2.0 - 15.0) - mid_x - 3.0
@@ -1000,17 +867,8 @@ func _draw_floating_plates() -> void:
 		var bar_r := Rect2(10, by + 2, w - 20, bh - 2)
 		c.draw_rect(bar_r, Color(0.05, 0.07, 0.09, 0.95), true)
 		c.draw_rect(bar_r, trim, false, 1.0)
-		var ap_txt := "%d AP  //  %s" % [int(card_data.get("ap_cost", 0)), ctype.to_upper()]
+		var ap_txt := CardText.action_label(card_data)
 		c.draw_string(font_m, Vector2(bar_r.position.x, bar_r.position.y + bar_r.size.y * 0.72), ap_txt, HORIZONTAL_ALIGNMENT_CENTER, int(bar_r.size.x), 11 if showcase_mode else 9, trim)
-
-
-func _draw_stat_block(c: Control, rect: Rect2, accent: Color, tag: String, val: String, font_d: Font, font_m: Font, val_sz: int, tag_sz: int) -> void:
-	c.draw_rect(Rect2(rect.position.x + 2, rect.position.y + 3, rect.size.x, rect.size.y), Color(0, 0, 0, 0.55), true)
-	c.draw_rect(rect, Color(0.04, 0.055, 0.07, 0.95), true)
-	c.draw_rect(Rect2(rect.position.x, rect.position.y, rect.size.x, 2.2), accent, true)
-	c.draw_rect(rect, accent * Color(1, 1, 1, 0.58), false, 1.0)
-	c.draw_string(font_m, Vector2(rect.position.x + 3, rect.position.y + tag_sz + 4.5), tag, HORIZONTAL_ALIGNMENT_LEFT, int(rect.size.x - 6), tag_sz, accent)
-	c.draw_string(font_d, Vector2(rect.position.x, rect.position.y + rect.size.y - 3.5), val, HORIZONTAL_ALIGNMENT_RIGHT, int(rect.size.x - 4), val_sz, ThemePalette.BONE_WHITE)
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -1049,16 +907,10 @@ func _notification(what: int) -> void:
 					NoirAudio.play_sfx("hover_rare", randf_range(0.96, 1.05), -2.0)
 				elif tell == 1:
 					NoirAudio.play_sfx("hover_uncommon", randf_range(0.96, 1.05), -4.0)
-		card_hovered.emit(card_data)
 	elif what == NOTIFICATION_MOUSE_EXIT:
 		_hovered = false
 		_hover_tell_played = false
 		if not _forced_pose:
-			if view_mode == ViewMode.EXPLODED_3D:
-				_target_tilt = Vector2(0.68, -0.28)
-				_target_ptr = Vector2(0.76, 0.36)
-				_target_lift = 1.0
-			else:
-				_target_tilt = Vector2.ZERO
-				_target_ptr = Vector2(0.5, 0.5)
-				_target_lift = 0.0
+			_target_tilt = Vector2.ZERO
+			_target_ptr = Vector2(0.5, 0.5)
+			_target_lift = 0.0

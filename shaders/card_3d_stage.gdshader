@@ -1,8 +1,7 @@
 shader_type canvas_item;
 
-// 3D Perspective Ray-Plane Rotation Matrix + Dynamic Shifting Drop Shadow +
-// Physical Iridescent Laminated Cardstock Edge Bevel + Chromatic Surface Glare &
-// Brushed Metallic Collector Foil Sheen across the full card (artwork + embossed lower plate + rim!).
+// Project the card face and its foil together. Only the neutral drop shadow
+// and the thickness of the cardstock can extend beyond the projected face.
 
 uniform vec2 rot_rad = vec2(0.0, 0.0);         // (rot_x, rot_y) in radians (spring-physics driven)
 uniform vec2 pointer = vec2(0.5, 0.5);         // 0..1 normalized pointer on card surface
@@ -16,7 +15,6 @@ uniform int holo_style = 0;
 uniform float foil_intensity : hint_range(0.0, 1.5) = 1.0;
 uniform vec4 accent_color : source_color = vec4(0.95, 0.72, 0.29, 1.0);
 uniform float shadow_strength : hint_range(0.0, 1.0) = 0.72;
-uniform float show_foil_rim : hint_range(0.0, 1.0) = 1.0;
 
 vec3 blend_overlay(vec3 base, vec3 blend) {
 	vec3 lt = 2.0 * base * blend;
@@ -49,24 +47,14 @@ void fragment() {
 	vec2 card_plane_pos = stage_norm / max(card_scale, vec2(0.1));
 	vec2 screen_xy = vec2(card_plane_pos.x * card_aspect, card_plane_pos.y);
 
-	// ---- 1. Dynamic Shifting Drop Shadow + Iridescent Collector Ambient Under-Glow ----
+	// ---- 1. Neutral drop shadow in stage space ----
 	vec2 sh_shift = vec2(-rot_rad.y * 0.42, rot_rad.x * 0.42 + 0.045 + hover_lift * 0.04);
 	vec2 sh_p = screen_xy - sh_shift;
 	float sh_scale = 1.0 - hover_lift * 0.04;
 	float sh_d = sd_round_box(sh_p, vec2(card_aspect * sh_scale, 1.0 * sh_scale), 0.02);
 	float sh_blur = mix(0.055, 0.16, hover_lift);
 	float sh_alpha = (1.0 - smoothstep(-0.02, sh_blur, sh_d)) * shadow_strength * mix(0.85, 0.68, hover_lift);
-	float glow_alpha = 0.0;
-	vec3 glow_col = accent_color.rgb;
-	if (holo_style > 0 && hover_lift > 0.01) {
-		glow_alpha = (1.0 - smoothstep(0.0, 0.25, sh_d)) * hover_lift * 0.28 * clamp(foil_intensity, 0.0, 1.0);
-		if (holo_style == 4 || holo_style == 2) {
-			glow_col = thin_film_spectrum(UV.x * 0.9 + UV.y * 0.6 + rot_rad.y * 1.8);
-		} else if (holo_style == 1) {
-			glow_col = mix(accent_color.rgb, thin_film_spectrum(UV.x * 0.7 - UV.y * 0.7 + rot_rad.y * 2.0), 0.65);
-		}
-	}
-	vec4 bg_shadow = vec4(mix(vec3(0.0, 0.01, 0.02), glow_col, glow_alpha / max(0.001, sh_alpha + glow_alpha)), clamp(sh_alpha + glow_alpha, 0.0, 0.92));
+	vec4 bg_shadow = vec4(0.0, 0.01, 0.02, sh_alpha);
 
 	// ---- 2. True 3D Perspective Ray-Plane Intersection (3D Perspective Matrix) ----
 	float rx = rot_rad.x;
@@ -95,9 +83,10 @@ void fragment() {
 
 		float edge_d = max(abs(local_xy.x), abs(local_xy.y));
 		float aa = max(0.0035, fwidth(edge_d) * 1.15);
-		float card_mask = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, edge_d);
+		// Feather inward so even the brightest foil stays inside the tilted edges.
+		float card_mask = 1.0 - smoothstep(1.0 - aa, 1.0, edge_d);
 
-		// ---- 3. Physical Laminated Iridescent Cardstock Edge Bevel ----
+		// ---- 3. Cardstock edge bevel ----
 		float thickness = 0.036;
 		vec3 p_back = p0 - normal * thickness;
 		float t_back = dot(p_back - ro, normal) / denom;
@@ -105,14 +94,11 @@ void fragment() {
 		vec3 rel_b = hit_b - p_back;
 		vec2 local_b = vec2(dot(rel_b, right_axis) / card_aspect, dot(rel_b, up_axis));
 		float back_d = max(abs(local_b.x), abs(local_b.y));
-		float back_mask = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, back_d);
+		float back_mask = 1.0 - smoothstep(1.0 - aa, 1.0, back_d);
 		float bevel_mask = clamp(back_mask - card_mask, 0.0, 1.0);
 
 		if (bevel_mask > 0.01) {
-			vec3 bevel_rgb = holo_style > 0
-				? mix(accent_color.rgb * 1.15, thin_film_spectrum(local_b.x * 0.8 + local_b.y * 0.9 + rot_rad.y * 3.0), holo_style == 4 ? 0.88 : 0.62)
-				: vec3(0.18, 0.22, 0.26);
-			out_col = mix(out_col, vec4(bevel_rgb, 1.0), bevel_mask);
+			out_col = mix(out_col, vec4(0.18, 0.22, 0.26, 1.0), bevel_mask);
 		}
 
 		// ---- 4. Composite Card Face + Chromatic Laminated Glare & Brushed Foil Lower Plate ----
@@ -127,21 +113,21 @@ void fragment() {
 
 			// Pointer-tracking Radial Studio Glare (.card__glare via overlay)
 			float gdist = length((card_uv - pointer) * vec2(1.0, 1.42));
-			float spot = smoothstep(0.95, 0.04, gdist);
+			float spot = 1.0 - smoothstep(0.04, 0.95, gdist);
 			vec3 glare_layer = mix(vec3(0.24, 0.27, 0.32), vec3(0.96, 0.98, 1.0), spot);
 			float glare_amt = holo_style > 0
 				? (0.16 + 0.32 * hover_lift + 0.14 * ptr_from_center)
 				: (0.06 + 0.16 * hover_lift);
 			rgb = mix(rgb, blend_overlay(rgb, glare_layer), glare_amt) * mix(0.90, 1.03, (ndotv - 0.55) / 0.45);
 
+			float diag_pos = 0.56 + rot_rad.y * 1.15 - rot_rad.x * 0.85;
 			if (holo_style > 0 && foil_intensity > 0.01) {
 				// Chromatic-split sweeping holographic laminate reflection band!
 				float diag_coord = card_uv.x * 0.68 + card_uv.y * 0.46;
-				float diag_pos = 0.56 + rot_rad.y * 1.15 - rot_rad.x * 0.85;
 				// RGB dispersion across the sweeping glare edge (real coated foil diffraction!)
-				float sweep_r = smoothstep(0.21, 0.0, abs(diag_coord - (diag_pos - 0.022)));
-				float sweep_g = smoothstep(0.21, 0.0, abs(diag_coord - diag_pos));
-				float sweep_b = smoothstep(0.21, 0.0, abs(diag_coord - (diag_pos + 0.022)));
+				float sweep_r = 1.0 - smoothstep(0.0, 0.21, abs(diag_coord - (diag_pos - 0.022)));
+				float sweep_g = 1.0 - smoothstep(0.0, 0.21, abs(diag_coord - diag_pos));
+				float sweep_b = 1.0 - smoothstep(0.0, 0.21, abs(diag_coord - (diag_pos + 0.022)));
 				vec3 chroma_sweep = vec3(sweep_r, sweep_g, sweep_b) * (0.34 + 0.66 * hover_lift);
 
 				float foil_phase = card_uv.x * 1.55 + card_uv.y * 1.05 + rot_rad.y * 3.6 - rot_rad.x * 2.4 + fresnel_angle * 0.8;
@@ -167,17 +153,13 @@ void fragment() {
 					rgb = blend_screen(rgb, plate_prism * satin * plate_light * dark_plate_mask * plate_str);
 				}
 
-				// Blazing Prismatic Foil Catchlight along the Architectural Border Frame
-				if (show_foil_rim > 0.5) {
-					float bdist = min(min(card_uv.x, 1.0 - card_uv.x), min(card_uv.y, 1.0 - card_uv.y));
-					float rim = smoothstep(0.052, 0.006, bdist);
-					float rim_flash = 0.45 + 0.55 * sin(card_uv.x * 8.5 - card_uv.y * 6.5 + rot_rad.y * 10.0 + rot_rad.x * 7.0);
-					vec3 rim_col = mix(accent_color.rgb * 1.15, prism, holo_style == 4 ? 0.88 : (holo_style == 2 ? 0.72 : 0.58));
-					rgb = blend_screen(rgb, rim_col * rim * (0.28 + 0.44 * rim_flash) * foil_intensity);
-				}
+				// Measure the foil rim inward from the projected edge of the face.
+				float rim = 1.0 - smoothstep(0.006, 0.052, (1.0 - edge_d) * 0.5);
+				float rim_flash = 0.45 + 0.55 * sin(card_uv.x * 8.5 - card_uv.y * 6.5 + rot_rad.y * 10.0 + rot_rad.x * 7.0);
+				vec3 rim_col = mix(accent_color.rgb * 1.15, prism, holo_style == 4 ? 0.88 : (holo_style == 2 ? 0.72 : 0.58));
+				rgb = blend_screen(rgb, rim_col * rim * (0.28 + 0.44 * rim_flash) * foil_intensity);
 			} else {
-				float diag_pos = 0.56 + rot_rad.y * 1.15 - rot_rad.x * 0.85;
-				float sweep = smoothstep(0.18, 0.0, abs((card_uv.x * 0.65 + card_uv.y * 0.45) - diag_pos)) * (0.28 + 0.72 * hover_lift);
+				float sweep = (1.0 - smoothstep(0.0, 0.18, abs((card_uv.x * 0.65 + card_uv.y * 0.45) - diag_pos))) * (0.28 + 0.72 * hover_lift);
 				rgb = clamp(rgb + vec3(0.92, 0.96, 1.0) * sweep * 0.065, 0.0, 1.0);
 			}
 

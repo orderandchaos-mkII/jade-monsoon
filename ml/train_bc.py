@@ -14,17 +14,28 @@ import torch
 import torch.nn.functional as F
 from torch.utils.data import DataLoader, Dataset, Sampler
 
-from model import JadeMonsoonTeacher, count_parameters
+from model import JadeMonsoonTeacher, count_parameters, select_device
 from protocol import ACTION_DIM, COORD_DIM, CRITIC_DIM, GLOBAL_DIM, GRID_C, GRID_H, GRID_W, iter_bc_file
 
 
-class LengthBucketBatchSampler(Sampler[List[int]]):
-    """Groups samples with similar n_actions to eliminate 20x padding waste in candidate attention."""
+def split_sizes(total: int, validation_fraction: float = 0.08) -> Tuple[int, int]:
+    """Keep both subsets nonempty even when the dataset fits in a single batch."""
+    if total < 2:
+        raise ValueError("Need at least two decisions to create training and validation sets")
+    if not 0 < validation_fraction < 1:
+        raise ValueError("Validation fraction must be between 0 and 1, exclusive")
+    validation = max(1, int(total * validation_fraction))
+    return total - validation, validation
 
-    def __init__(self, lengths: List[int], batch_size: int, drop_last: bool = True, seed: int = 42):
+
+class LengthBucketBatchSampler(Sampler[List[int]]):
+    """Group by action count to reduce padding. Keep the longest bucket even if partial."""
+
+    def __init__(self, lengths: List[int], batch_size: int, seed: int = 42):
+        if batch_size < 1:
+            raise ValueError("Batch size must be positive")
         self.lengths = np.asarray(lengths, dtype=np.int32)
         self.batch_size = batch_size
-        self.drop_last = drop_last
         self.seed = seed
         self.epoch = 0
 
@@ -34,20 +45,11 @@ class LengthBucketBatchSampler(Sampler[List[int]]):
         # Add small noise so bucket composition varies across epochs while staying tight in length
         noisy_len = self.lengths.astype(np.float32) + rng.uniform(-3.0, 3.0, size=len(self.lengths))
         order = np.argsort(noisy_len, kind="mergesort")
-        batches: List[List[int]] = []
-        n = len(order)
-        for start in range(0, n, self.batch_size):
-            end = start + self.batch_size
-            if end > n and self.drop_last:
-                break
-            batches.append(order[start:end].tolist())
+        batches = [order[i : i + self.batch_size].tolist() for i in range(0, len(order), self.batch_size)]
         rng.shuffle(batches)
-        for b in batches:
-            yield b
+        yield from batches
 
     def __len__(self) -> int:
-        if self.drop_last:
-            return len(self.lengths) // self.batch_size
         return (len(self.lengths) + self.batch_size - 1) // self.batch_size
 
 
@@ -190,11 +192,18 @@ def main() -> None:
     p.add_argument("--res-blocks", type=int, default=5)
     p.add_argument("--hidden-dim", type=int, default=256)
     p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--device", default="auto", help="auto, cpu, mps, or a CUDA device")
     args = p.parse_args()
+    if args.epochs < 1 or args.batch_size < 1 or args.max_samples < 0 or args.max_samples == 1:
+        p.error("Use positive --epochs and --batch-size, and --max-samples of zero or at least two")
+    if not 0 < args.val_frac < 1:
+        p.error("--val-frac must be between 0 and 1, exclusive")
+    if args.board_channels < 8 or args.board_channels % 8 or args.hidden_dim < 4 or args.hidden_dim % 4:
+        p.error("--board-channels must be a positive multiple of 8 and --hidden-dim a positive multiple of 4")
 
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
-    device = torch.device("cuda" if torch.cuda.is_available() else ("mps" if torch.backends.mps.is_available() else "cpu"))
+    device = select_device(args.device)
     use_amp = device.type == "cuda"
     amp_dtype = torch.bfloat16 if (use_amp and torch.cuda.is_bf16_supported()) else torch.float16
 
@@ -214,16 +223,15 @@ def main() -> None:
             break
 
     print(f"[BC] Loaded {len(records):,} expert decisions in {time.time() - t0:.1f}s")
-    n_val = max(256, int(len(records) * args.val_frac))
-    n_train = len(records) - n_val
+    n_train, n_val = split_sizes(len(records), args.val_frac)
     train_ds = BCDataset(records[:n_train])
     val_ds = BCDataset(records[n_train:])
     del records
 
     train_lengths = [a.shape[0] for a in train_ds.action_feats]
     val_lengths = [a.shape[0] for a in val_ds.action_feats]
-    train_sampler = LengthBucketBatchSampler(train_lengths, batch_size=args.batch_size, drop_last=True, seed=args.seed)
-    val_sampler = LengthBucketBatchSampler(val_lengths, batch_size=args.batch_size * 2, drop_last=False, seed=args.seed + 999)
+    train_sampler = LengthBucketBatchSampler(train_lengths, batch_size=args.batch_size, seed=args.seed)
+    val_sampler = LengthBucketBatchSampler(val_lengths, batch_size=args.batch_size * 2, seed=args.seed + 999)
 
     train_loader = DataLoader(
         train_ds,
@@ -250,7 +258,7 @@ def main() -> None:
 
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
     total_steps = args.epochs * len(train_loader)
-    warmup = max(10, int(0.05 * total_steps))
+    warmup = min(total_steps, max(10, int(0.05 * total_steps)))
 
     def lr_lambda(step: int) -> float:
         if step < warmup:
@@ -267,7 +275,6 @@ def main() -> None:
     for ep in range(1, args.epochs + 1):
         model.train()
         ep_t0 = time.time()
-        loss_sum = 0.0
         ce_sum = 0.0
         val_sum = 0.0
         nb = 0
@@ -295,7 +302,6 @@ def main() -> None:
             scaler.update()
             sched.step()
 
-            loss_sum += float(loss.item())
             ce_sum += float(ce.item())
             val_sum += float(v_loss.item())
             nb += 1

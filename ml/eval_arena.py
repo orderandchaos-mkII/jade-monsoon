@@ -3,37 +3,36 @@
 from __future__ import annotations
 
 import argparse
+from collections import deque
+import json
 import math
+from pathlib import Path
 import time
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, Iterator, List, Optional, Tuple
 
 import numpy as np
 import torch
 from torch.distributions import Categorical
 
-from model import JadeMonsoonTeacher
+from model import JadeMonsoonStudent, JadeMonsoonTeacher, select_device
 from protocol import ACTION_DIM, COORD_DIM, ParallelGodotEnv, StepObs
 
-DECK_NAMES = [
-    "7th Air-Cav (Mono)",
-    "Brass & Velvet (Dual)",
-    "Verdant Bloom (Mono)",
-    "Iron Monsoon (Mono)",
-    "Delta Coalition (Tri)",
-    "[W2] Helios Orbital Drop (Mono)",
-    "[W2] Velvet Syndicate (Mono)",
-    "[W2] Kiln Symbionts (Dual)",
-    "[W2] Mekong Black-Ops (Dual)",
-    "[W2] Freelance Monsoon (Tri)",
-    "[W3] Sun-Gate Seraphs (Mono)",
-    "[W3] Canopy Overmind (Mono)",
-    "[W3] Velvet Iron (Dual)",
-    "[W3] Charter Mercs (Tri)",
-]
+Policy = JadeMonsoonTeacher | JadeMonsoonStudent
+
+
+def format_record(wins: int, games: int) -> str:
+    return f"{wins:2d}/{games:2d} ({100 * wins / games:5.1f}%)" if games else "   no games   "
+
+
+def require_complete_eval(result: dict, num_pairs: int) -> None:
+    if result["stuck"] or result["games"] != 2 * num_pairs:
+        raise RuntimeError(
+            f"Incomplete evaluation: {result['games']}/{2 * num_pairs} games completed, {result['stuck']} stuck"
+        )
 
 
 def batch_infer_actions(
-    model: JadeMonsoonTeacher,
+    model: Policy,
     obs_list: List[StepObs],
     device: torch.device,
     temperature: float = 0.0,
@@ -59,7 +58,6 @@ def batch_infer_actions(
             torch.from_numpy(af).to(device),
             torch.from_numpy(ac).to(device),
             torch.from_numpy(am).to(device),
-            critic_vec=None,
         )
         logits = out["logits"].float()
         v_obs = out["v_obs"].float().cpu().tolist()
@@ -71,8 +69,77 @@ def batch_infer_actions(
     return [int(a) for a in acts], [float(v) for v in v_obs]
 
 
+def _play_series(
+    model_a: Policy,
+    model_b: Optional[Policy],
+    env: ParallelGodotEnv,
+    device: torch.device,
+    num_pairs: int,
+    n_decks: int,
+    preset: str,
+    temperature: float,
+    base_seed: int,
+    seed_pattern: Tuple[int, int] = (197, 13),
+) -> Iterator[Tuple[int, int, int, StepObs]]:
+    """Yield both decks, model A's seat and the final observation for every scheduled game."""
+    jobs = deque()
+    stride, offset = seed_pattern
+    for i in range(num_pairs):
+        seed = base_seed + i * stride + offset
+        d0 = i % n_decks
+        d1 = (i * 3 + 1) % n_decks
+        if d1 == d0:
+            d1 = (d1 + 1) % n_decks
+        jobs.append((seed, d0, d1, 0))
+        jobs.append((seed, d1, d0, 1))
+
+    active: Dict[int, StepObs] = {}
+    seats: Dict[int, Tuple[int, int, int]] = {}
+    while jobs or active:
+        # A reset can finish a game before the first decision. Refill the
+        # worker on the next pass even if every reset was terminal.
+        pending = []
+        for w in range(env.n_workers):
+            if not jobs:
+                break
+            if w in active:
+                continue
+            seed, d0, d1, seat = jobs.popleft()
+            seats[w] = (d0, d1, seat)
+            opp = seat + 1 if model_b is None else 0
+            pending.append((w, env.pool.submit(env.workers[w].reset, seed, preset, d0, d1, opp, False)))
+        for w, future in pending:
+            obs = future.result()
+            if obs.done:
+                yield (*seats[w], obs)
+            else:
+                active[w] = obs
+        if not active:
+            continue
+
+        # The worker handles SkirmishAI internally. Otherwise batch decisions
+        # by the model responsible for the active seat in each mirrored game.
+        groups = ([], [])
+        for w, obs in active.items():
+            seat = seats[w][2]
+            group = 1 if model_b is not None and obs.player_idx != seat else 0
+            groups[group].append(w)
+        indices, actions = [], []
+        for model, workers in zip((model_a, model_b), groups):
+            if workers:
+                choices, _ = batch_infer_actions(model, [active[w] for w in workers], device, temperature)
+                indices.extend(workers)
+                actions.extend(choices)
+        for w, obs in zip(indices, env.step_many(indices, actions, include_critic=False)):
+            if obs.done:
+                del active[w]
+                yield (*seats[w], obs)
+            else:
+                active[w] = obs
+
+
 def eval_vs_skirmish(
-    model: JadeMonsoonTeacher,
+    model: Policy,
     env: ParallelGodotEnv,
     device: torch.device,
     num_pairs: int = 20,
@@ -86,39 +153,6 @@ def eval_vs_skirmish(
     t0 = time.time()
     n_decks = min(env.num_decks, deck_limit) if deck_limit else env.num_decks
 
-    # Build mirrored job queue: (seed, preset, d0, d1, opp_mode)
-    # opp_mode=1 -> agent is P0 vs SkirmishAI P1
-    # opp_mode=2 -> agent is P1 vs SkirmishAI P0
-    jobs: List[Tuple[int, str, int, int, int]] = []
-    for i in range(num_pairs):
-        seed = base_seed + i * 197 + 13
-        d0 = i % n_decks
-        d1 = (i * 3 + 1) % n_decks
-        if d1 == d0:
-            d1 = (d1 + 1) % n_decks
-        jobs.append((seed, preset, d0, d1, 1))
-        jobs.append((seed, preset, d1, d0, 2))
-
-    next_job = 0
-    active_obs: Dict[int, StepObs] = {}
-    active_job: Dict[int, Tuple[int, str, int, int, int]] = {}
-
-    # Seed initial workers
-    init_indices = []
-    init_specs = []
-    for w in range(min(env.n_workers, len(jobs))):
-        job = jobs[next_job]
-        seed, pr, d0, d1, opp = job
-        next_job += 1
-        init_indices.append(w)
-        init_specs.append((seed, pr, d0, d1, opp, False))
-        active_job[w] = job
-
-    # Start initial matches in parallel
-    futs = [
-        env.pool.submit(env.workers[w].reset, seed, pr, d0, d1, opp, False)
-        for w, (seed, pr, d0, d1, opp, _) in zip(init_indices, init_specs)
-    ]
     wins = 0
     p0_wins = 0
     p0_games = 0
@@ -133,15 +167,14 @@ def eval_vs_skirmish(
         for i in range(n_decks)
     }
 
-    def record_done(w_idx: int, obs: StepObs) -> None:
-        nonlocal wins, p0_wins, p0_games, p1_wins, p1_games, total, rounds_sum, stuck
-        _, _, d0, d1, opp = active_job[w_idx]
-        seat = 0 if opp == 1 else 1
+    for d0, d1, seat, obs in _play_series(
+        model, None, env, device, num_pairs, n_decks, preset, temperature, base_seed,
+    ):
         ai_deck = d0 if seat == 0 else d1
         opp_deck = d1 if seat == 0 else d0
         if obs.winner < 0:
             stuck += 1
-            return
+            continue
         total += 1
         rounds_sum += obs.round_num
         won = obs.winner == seat
@@ -166,43 +199,6 @@ def eval_vs_skirmish(
             deck_stats[opp_deck]["opp_w"] += 1
             deck_stats[opp_deck]["all_w"] += 1
 
-    for w, fut in zip(init_indices, futs):
-        o = fut.result()
-        if o.done:
-            record_done(w, o)
-        else:
-            active_obs[w] = o
-
-    while active_obs:
-        w_list = list(active_obs.keys())
-        o_list = [active_obs[w] for w in w_list]
-        acts, _ = batch_infer_actions(model, o_list, device, temperature=temperature)
-        next_list = env.step_many(w_list, acts, include_critic=False)
-
-        to_reset: List[Tuple[int, Tuple[int, str, int, int, int]]] = []
-        active_obs.clear()
-        for w, nxt in zip(w_list, next_list):
-            if nxt.done:
-                record_done(w, nxt)
-                if next_job < len(jobs):
-                    to_reset.append((w, jobs[next_job]))
-                    next_job += 1
-            else:
-                active_obs[w] = nxt
-
-        if to_reset:
-            rfuts = []
-            for w, job in to_reset:
-                seed, pr, d0, d1, opp = job
-                active_job[w] = job
-                rfuts.append((w, env.pool.submit(env.workers[w].reset, seed, pr, d0, d1, opp, False)))
-            for w, fut in rfuts:
-                o = fut.result()
-                if o.done:
-                    record_done(w, o)
-                else:
-                    active_obs[w] = o
-
     wr = wins / max(1, total)
     wr_clamped = min(0.995, max(0.005, wr))
     elo_diff = 400.0 * math.log10(wr_clamped / (1.0 - wr_clamped))
@@ -221,14 +217,15 @@ def eval_vs_skirmish(
 
 
 def eval_model_vs_model(
-    model_a: JadeMonsoonTeacher,
-    model_b: JadeMonsoonTeacher,
+    model_a: Policy,
+    model_b: Policy,
     env: ParallelGodotEnv,
     device: torch.device,
     num_pairs: int = 14,
     preset: str = "blitz",
     temperature: float = 0.0,
     base_seed: int = 95000,
+    seed_pattern: Tuple[int, int] = (211, 7),
 ) -> Dict[str, float]:
     """Mirrored head-to-head neural-vs-neural evaluation (A plays P0 & P1 on every seed/deck pair)."""
     model_a.eval()
@@ -236,92 +233,21 @@ def eval_model_vs_model(
     t0 = time.time()
     n_decks = env.num_decks
 
-    # Job: (seed, preset, d0, d1, a_seat)
-    jobs: List[Tuple[int, str, int, int, int]] = []
-    for i in range(num_pairs):
-        seed = base_seed + i * 211 + 7
-        d0 = i % n_decks
-        d1 = (i * 3 + 1) % n_decks
-        if d1 == d0:
-            d1 = (d1 + 1) % n_decks
-        jobs.append((seed, preset, d0, d1, 0))
-        jobs.append((seed, preset, d1, d0, 1))
-
-    next_job = 0
-    active_obs: Dict[int, StepObs] = {}
-    active_a_seat: Dict[int, int] = {}
-
-    futs = []
-    for w in range(min(env.n_workers, len(jobs))):
-        seed, pr, d0, d1, a_seat = jobs[next_job]
-        next_job += 1
-        active_a_seat[w] = a_seat
-        futs.append((w, env.pool.submit(env.workers[w].reset, seed, pr, d0, d1, 0, False)))
-
     a_wins = 0
     total = 0
     rounds_sum = 0
     stuck = 0
 
-    def rec_done(w: int, obs: StepObs) -> None:
-        nonlocal a_wins, total, rounds_sum, stuck
+    for _, _, seat, obs in _play_series(
+        model_a, model_b, env, device, num_pairs, n_decks, preset, temperature, base_seed, seed_pattern,
+    ):
         if obs.winner < 0:
             stuck += 1
-            return
+            continue
         total += 1
         rounds_sum += obs.round_num
-        if obs.winner == active_a_seat[w]:
+        if obs.winner == seat:
             a_wins += 1
-
-    for w, fut in futs:
-        o = fut.result()
-        if o.done:
-            rec_done(w, o)
-        else:
-            active_obs[w] = o
-
-    while active_obs:
-        wa, oa, wb, ob = [], [], [], []
-        for w, o in active_obs.items():
-            if o.player_idx == active_a_seat[w]:
-                wa.append(w)
-                oa.append(o)
-            else:
-                wb.append(w)
-                ob.append(o)
-        step_w: List[int] = []
-        step_a: List[int] = []
-        if wa:
-            acts_a, _ = batch_infer_actions(model_a, oa, device, temperature=temperature)
-            step_w.extend(wa)
-            step_a.extend(acts_a)
-        if wb:
-            acts_b, _ = batch_infer_actions(model_b, ob, device, temperature=temperature)
-            step_w.extend(wb)
-            step_a.extend(acts_b)
-
-        next_list = env.step_many(step_w, step_a, include_critic=False)
-        active_obs.clear()
-        to_reset = []
-        for w, nxt in zip(step_w, next_list):
-            if nxt.done:
-                rec_done(w, nxt)
-                if next_job < len(jobs):
-                    to_reset.append((w, jobs[next_job]))
-                    next_job += 1
-            else:
-                active_obs[w] = nxt
-        if to_reset:
-            rfuts = []
-            for w, (seed, pr, d0, d1, a_seat) in to_reset:
-                active_a_seat[w] = a_seat
-                rfuts.append((w, env.pool.submit(env.workers[w].reset, seed, pr, d0, d1, 0, False)))
-            for w, fut in rfuts:
-                o = fut.result()
-                if o.done:
-                    rec_done(w, o)
-                else:
-                    active_obs[w] = o
 
     wr = a_wins / max(1, total)
     wr_c = min(0.995, max(0.005, wr))
@@ -338,7 +264,7 @@ def eval_model_vs_model(
 
 
 def load_teacher_checkpoint(ckpt_path: str, device: torch.device) -> Tuple[JadeMonsoonTeacher, dict]:
-    ckpt = torch.load(ckpt_path, map_location=device, weights_only=False)
+    ckpt = torch.load(ckpt_path, map_location=device, weights_only=True)
     cfg = ckpt.get("config", {})
     model = JadeMonsoonTeacher(**cfg).to(device)
     model.load_state_dict(ckpt["model_state"])
@@ -356,15 +282,24 @@ def main() -> None:
     p.add_argument("--pairs", type=int, default=20, help="Mirrored pairs (total games = 2 * pairs)")
     p.add_argument("--preset", type=str, default="blitz", choices=["blitz", "standard", "campaign"])
     p.add_argument("--temp", type=float, default=0.0)
+    p.add_argument("--device", default="auto", help="auto, cpu, mps, or a CUDA device")
     args = p.parse_args()
+    if args.pairs < 1:
+        p.error("--pairs must be positive")
 
-    device = torch.device("cuda" if torch.cuda.is_available() else ("mps" if torch.backends.mps.is_available() else "cpu"))
+    device = select_device(args.device)
     model, _ = load_teacher_checkpoint(args.ckpt, device)
+    root = Path(args.project)
+    starters = json.loads((root / "data/starter_decks.json").read_text(encoding="utf-8"))
+    roster = json.loads((root / "tools/simulation_roster.json").read_text(encoding="utf-8"))
+    deck_names = [deck["name"] for deck in starters["starter_decks"] + roster["decks"]]
+    print(f"Using roster v{roster['version']} with {len(deck_names)} decks")
     env = ParallelGodotEnv(args.workers, args.godot, args.project)
     try:
         if args.opp_ckpt:
             opp_model, _ = load_teacher_checkpoint(args.opp_ckpt, device)
             res = eval_model_vs_model(model, opp_model, env, device, num_pairs=args.pairs, preset=args.preset, temperature=args.temp)
+            require_complete_eval(res, args.pairs)
             print(
                 f"[H2H {args.preset}] {res['wins']}/{res['games']} ({res['win_rate']:.1f}%) | "
                 f"Elo={res['elo_diff']:+.0f} vs {args.opp_ckpt} | "
@@ -372,6 +307,7 @@ def main() -> None:
             )
             return
         res = eval_vs_skirmish(model, env, device, num_pairs=args.pairs, preset=args.preset, temperature=args.temp)
+        require_complete_eval(res, args.pairs)
         print(
             f"[EVAL {args.preset}] {res['wins']}/{res['games']} ({res['win_rate']:.1f}%) | "
             f"P0={res['p0_win_rate']:.1f}% P1={res['p1_win_rate']:.1f}% | "
@@ -383,18 +319,15 @@ def main() -> None:
         for idx, s in ds.items():
             if s["all_g"] == 0:
                 continue
-            name = DECK_NAMES[idx] if idx < len(DECK_NAMES) else f"Deck {idx}"
-            all_wr = 100.0 * s["all_w"] / max(1, s["all_g"])
-            ai_wr = 100.0 * s["ai_w"] / max(1, s["ai_g"])
-            opp_wr = 100.0 * s["opp_w"] / max(1, s["opp_g"])
-            rows.append((all_wr, ai_wr, opp_wr, name, s))
+            name = deck_names[idx]
+            rows.append((s["all_w"] / s["all_g"], s["ai_w"] / max(1, s["ai_g"]), name, s))
         rows.sort(key=lambda r: (-r[0], -r[1]))
         print("\n  DECK BREAKDOWN (Overall Win% | Neural AI piloting | SkirmishAI piloting):")
-        for all_wr, ai_wr, opp_wr, name, s in rows:
+        for _, _, name, s in rows:
             print(
-                f"    {name:<32s} | ALL {s['all_w']:2d}/{s['all_g']:2d} ({all_wr:5.1f}%) | "
-                f"Neural {s['ai_w']:2d}/{s['ai_g']:2d} ({ai_wr:5.1f}%) | "
-                f"Skirmish {s['opp_w']:2d}/{s['opp_g']:2d} ({opp_wr:5.1f}%)"
+                f"    {name:<32s} | ALL {format_record(s['all_w'], s['all_g'])} | "
+                f"Neural {format_record(s['ai_w'], s['ai_g'])} | "
+                f"Skirmish {format_record(s['opp_w'], s['opp_g'])}"
             )
     finally:
         env.close()

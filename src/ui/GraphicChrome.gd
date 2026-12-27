@@ -6,7 +6,6 @@ extends Control
 ## and Urban Robotics Initiative poster typography:
 ##   - Precision viewport registration crop marks, crosshairs (+) & millimeter rulers
 ##   - Chamfered 45° industrial hardware panels with heavy bottom structural lips
-##   - Calibrated millimeter/azimuth ruler strips with Signal Orange pointer carets
 ##   - Deterministic 2D Data-Matrix stamps, vector barcodes & geometric brand emblems
 ##   - Mechanical split-flap odometer counters, vertical-slat battery gauges & diagonal-hatch bars
 ##   - Inverted full-width telemetry ribbons & dot-matrix chevron arrays
@@ -146,7 +145,7 @@ static func make_ap_pip_bar(cur_ap: int, max_ap: int) -> Control:
 			var rect := Rect2(rx, ry, cw, ch)
 			if i < cur_ap:
 				var is_crit := (cur_ap <= 2)
-				var fill_c := ThemePalette.SIGNAL_AMBER if is_crit else ThemePalette.INDUSTRIAL_WHITE
+				var fill_c := ThemePalette.SIGNAL_AMBER if is_crit else ThemePalette.BONE_WHITE
 				var poly := PackedVector2Array([
 					Vector2(rx, ry),
 					Vector2(rx + cw - 2.5, ry),
@@ -176,7 +175,6 @@ static func make_resource_icon(rk: String, col: Color, icon_size: float = 14.0) 
 
 
 static func make_vp_race_bar(my_vp: int, opp_vp: int, target_vp: int) -> Control:
-	# High-contrast dual VP extraction telemetry gauge (Acid Volt player vs Signal Orange opponent)
 	var ctrl := Control.new()
 	ctrl.custom_minimum_size = Vector2(150.0, 12.0)
 	ctrl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -578,41 +576,6 @@ static func make_chamfer_backdrop(bg: Color, border: Color, lip_col: Color, cham
 	return ctrl
 
 
-static func make_telemetry_ribbon(left_txt: String, mid_txt: String, right_txt: String, bg_col: Color = Color("#EBEAE3"), ink_col: Color = Color("#07090B"), height: float = 20.0) -> Control:
-	# Synthetic Logistics 2024 inverted horizontal segmented telemetry strip with precision vector arrow!
-	var ctrl := Control.new()
-	ctrl.custom_minimum_size = Vector2(0, height)
-	ctrl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ctrl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ctrl.draw.connect(func():
-		var w := ctrl.size.x
-		var h := ctrl.size.y
-		if w < 80.0:
-			return
-		var fm: Font = ThemePalette.font_mono_bold if ThemePalette.font_mono_bold != null else ThemeDB.fallback_font
-		ctrl.draw_rect(Rect2(0, 0, w, h), bg_col, true)
-		ctrl.draw_line(Vector2(0, 0.5), Vector2(w, 0.5), ink_col, 1.2)
-		ctrl.draw_line(Vector2(0, h - 0.5), Vector2(w, h - 0.5), ink_col, 1.2)
-		var x1 := w * 0.36
-		var x2 := w * 0.69
-		ctrl.draw_line(Vector2(x1, 0), Vector2(x1, h), ink_col * Color(1, 1, 1, 0.45), 1.0)
-		ctrl.draw_line(Vector2(x2, 0), Vector2(x2, h), ink_col * Color(1, 1, 1, 0.45), 1.0)
-		var by := h * 0.72
-		ctrl.draw_string(fm, Vector2(6, by), left_txt, HORIZONTAL_ALIGNMENT_LEFT, int(x1 - 10), 8, ink_col)
-		ctrl.draw_string(fm, Vector2(x1 + 6, by), mid_txt, HORIZONTAL_ALIGNMENT_LEFT, int(x2 - x1 - 46), 8, ink_col)
-		# Crisp vector telemetry arrow (--->) inside middle segment
-		var ay := h * 0.5
-		var ax0 := x2 - 38.0
-		var ax1 := x2 - 8.0
-		if ax1 > ax0 + 8.0:
-			ctrl.draw_line(Vector2(ax0, ay), Vector2(ax1, ay), ink_col, 1.2)
-			var ah := PackedVector2Array([Vector2(ax1, ay), Vector2(ax1 - 5.0, ay - 3.0), Vector2(ax1 - 5.0, ay + 3.0)])
-			ctrl.draw_colored_polygon(ah, ink_col)
-		ctrl.draw_string(fm, Vector2(x2 + 6, by), right_txt, HORIZONTAL_ALIGNMENT_RIGHT, int(w - x2 - 12), 8, ink_col)
-	)
-	return ctrl
-
-
 static func make_blueprint_bg(accent: Color = Color("#EFEFE9"), show_hatch_band: bool = true) -> Control:
 	# Architectural geometric backdrop inspired by XCR1 + Synthetic Logistics 2024 (subtle macro forms & hatch band)
 	var ctrl := Control.new()
@@ -680,7 +643,7 @@ static func make_index_header(idx_code: String, title_txt: String, sub_txt: Stri
 
 	var title_l := Label.new()
 	title_l.text = title_txt.to_upper()
-	ThemePalette.style_title_label(title_l, 27, ThemePalette.INDUSTRIAL_WHITE)
+	ThemePalette.style_title_label(title_l, 27, ThemePalette.BONE_WHITE)
 	title_l.remove_theme_color_override("font_shadow_color")
 	hb.add_child(title_l)
 

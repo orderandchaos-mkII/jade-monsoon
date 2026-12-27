@@ -93,7 +93,7 @@ const PACK_CATALOG := [
 	{
 		"id": "faction_neutral",
 		"name": "Mercenary Contract Crate",
-		"subtitle": "4 Cards (Mercenaries & Coalition Gold)",
+		"subtitle": "4 Cards (Weighted: Mercs & Coalition Gold)",
 		"faction": "neutral",
 		"count": 4,
 		"price": 100,
@@ -103,41 +103,152 @@ const PACK_CATALOG := [
 
 var save_path: String = DEFAULT_SAVE_PATH
 var data: Dictionary = {}
+var last_save_error := ""
+var recovery_path := ""
 var _rng := RandomNumberGenerator.new()
 var _loaded := false
+var _save_blocked := false
 
 
 func _ready() -> void:
 	_rng.randomize()
-	ensure_loaded()
 
 
 func ensure_loaded() -> void:
 	if _loaded:
 		return
 	CardDB.ensure_loaded()
-	if FileAccess.file_exists(save_path):
-		var f := FileAccess.open(save_path, FileAccess.READ)
-		if f != null:
-			var parsed = JSON.parse_string(f.get_as_text())
-			f.close()
-			if parsed is Dictionary and parsed.has("owned_cards"):
-				data = parsed
-				if not data.has("owned_foils"):
-					data["owned_foils"] = {"riv_hq": 1, "sol_hq": 1}
-				if int(data.get("schema_version", 1)) < 3:
-					_migrate_to_v3()
-					save_profile()
-				_loaded = true
-				return
-	_create_fresh_profile()
-	save_profile()
 	_loaded = true
+	var file := FileAccess.open(save_path, FileAccess.READ)
+	if file == null:
+		var error := FileAccess.get_open_error()
+		_create_fresh_profile()
+		if error == ERR_FILE_NOT_FOUND:
+			save_profile()
+		else:
+			_save_failed("Cannot read profile. Saving disabled. " + error_string(error), true)
+		return
+
+	var size := file.get_length()
+	var raw := file.get_buffer(size)
+	var complete := raw.size() == size and file.get_error() == OK
+	file.close()
+	if not complete:
+		_create_fresh_profile()
+		_save_failed("Incomplete profile read. Saving disabled.", true)
+		return
+
+	var json := JSON.new()
+	var damaged := json.parse(raw.get_string_from_utf8()) != OK or not json.data is Dictionary
+	var migrate := false
+	if damaged:
+		_create_fresh_profile()
+	else:
+		data = json.data
+		var version = data.get("schema_version", 1)
+		if _is_count(version) and version > 3:
+			_create_fresh_profile()
+			_save_failed("Profile needs a newer game version. Saving disabled.", true)
+			return
+		migrate = _is_count(version) and version < 3 and data.get("owned_cards") is Dictionary
+		if migrate and not data.has("owned_foils"):
+			data["owned_foils"] = {"riv_hq": 1, "sol_hq": 1}
+		damaged = _repair_profile()
+		if migrate:
+			_migrate_to_v3()
+		else:
+			# An invalid legacy inventory must not trigger starter grants on reload.
+			data["schema_version"] = 3
+
+	if damaged:
+		# Preserve the original bytes before replacing any damaged fields.
+		var backup := save_path + ".corrupt"
+		var suffix := 0
+		while FileAccess.file_exists(backup):
+			suffix += 1
+			backup = "%s.corrupt.%d" % [save_path, suffix]
+		if _write_bytes(backup, raw) != OK:
+			_save_failed("Cannot preserve damaged profile. Saving disabled.", true)
+			return
+		recovery_path = backup
+		push_warning("Damaged profile preserved at " + recovery_path)
+	if damaged or migrate:
+		save_profile()
 
 
-func reset_for_testing(custom_path: String) -> void:
+func _is_count(value: Variant) -> bool:
+	return (value is int or value is float) and value >= 0 and value == int(value)
+
+
+func _profile_defaults() -> Dictionary:
+	# Only a new profile or an explicit migration receives starter items.
+	return {
+		"schema_version": 3, "commander_name": "Commander",
+		"tutorial_completed": false, "tutorial_advanced_completed": false,
+		"scrip": 0, "scrap": 0, "unopened_packs": [],
+		"owned_cards": {}, "owned_foils": {}, "decks": [], "active_deck_id": "",
+		"stats": {"matches_played": 0, "wins": 0, "losses": 0, "packs_opened": 0},
+		"contracts": _default_contracts(),
+	}
+
+
+func _repair_profile() -> bool:
+	var defaults := _profile_defaults()
+	var damaged := not data.has("owned_cards")
+	for key in defaults:
+		if not data.has(key):
+			data[key] = defaults[key]
+			continue
+		# JSON represents whole numbers as floats.
+		var valid := _is_count(data[key]) if defaults[key] is int else typeof(data[key]) == typeof(defaults[key])
+		if not valid:
+			data[key] = defaults[key]
+			damaged = true
+	for key in defaults["stats"]:
+		if not data["stats"].has(key):
+			data["stats"][key] = 0
+		elif not _is_count(data["stats"][key]):
+			data["stats"][key] = 0
+			damaged = true
+	for key in ["owned_cards", "owned_foils"]:
+		for card_id in data[key].keys():
+			if not _is_count(data[key][card_id]):
+				data[key].erase(card_id)
+				damaged = true
+				continue
+			# Leave unknown cards intact for other editions of the catalog.
+			var card := CardDB.get_card(card_id)
+			if not card.is_empty() and data[key][card_id] > _copy_limit(card):
+				data[key][card_id] = _copy_limit(card)
+				damaged = true
+	for key in ["unopened_packs", "decks", "contracts"]:
+		for i in range(data[key].size() - 1, -1, -1):
+			var item = data[key][i]
+			var valid := item is String and not get_pack_info(item).is_empty()
+			if key == "decks":
+				# Older decks used their first faction as an implicit primary.
+				if (item is Dictionary and item.get("primary_faction", "") == ""
+					and item.get("factions") is Array and not item["factions"].is_empty()
+					and item["factions"][0] is String):
+					item["primary_faction"] = item["factions"][0]
+				valid = (item is Dictionary and item.get("id") is String
+					and item.get("name") is String and WardeckValidator.format_error(item) == "")
+			elif key == "contracts":
+				valid = (item is Dictionary and item.get("id") is String and item.get("title") is String
+					and _is_count(item.get("reward")) and item.get("done", false) is bool)
+			if not valid:
+				data[key].remove_at(i)
+				damaged = true
+	return damaged
+
+
+## Scenes and simulated matches use an in-memory profile. Only persistence
+## checks supply an explicit filename.
+func reset_for_testing(custom_path: String = "") -> void:
 	save_path = custom_path
-	_loaded = false
+	_save_blocked = false
+	last_save_error = ""
+	recovery_path = ""
 	CardDB.ensure_loaded()
 	_create_fresh_profile()
 	save_profile()
@@ -148,7 +259,7 @@ func _create_fresh_profile() -> void:
 	var owned: Dictionary = {}
 	var starter_decks: Array = []
 
-	# Unlock all 5 faction HQs (1 copy each) so players can brew any 1-3 faction coalition immediately
+	# Unlock one copy of every HQ so new players can build any coalition.
 	for hq in CardDB.get_hq_cards():
 		owned[str(hq["id"])] = 1
 
@@ -174,11 +285,8 @@ func _create_fresh_profile() -> void:
 		"sol_hero_kestrel": 1,
 	}
 
-	data = {
-		"schema_version": 3,
-		"commander_name": "Commander",
-		"tutorial_completed": false,
-		"tutorial_advanced_completed": false,
+	data = _profile_defaults()
+	data.merge({
 		"scrip": 250,
 		"scrap": 120,
 		"unopened_packs": ["supply_drop", "supply_drop", "supply_drop"],
@@ -186,14 +294,7 @@ func _create_fresh_profile() -> void:
 		"owned_foils": owned_foils,
 		"decks": starter_decks,
 		"active_deck_id": starter_decks[0]["id"] if not starter_decks.is_empty() else "",
-		"stats": {
-			"matches_played": 0,
-			"wins": 0,
-			"losses": 0,
-			"packs_opened": 0,
-		},
-		"contracts": _default_contracts(),
-	}
+	}, true)
 
 
 func _migrate_to_v3() -> void:
@@ -240,13 +341,43 @@ func _default_contracts() -> Array:
 	]
 
 
-func save_profile() -> void:
-	if save_path == "":
-		return
-	var f := FileAccess.open(save_path, FileAccess.WRITE)
-	if f != null:
-		f.store_string(JSON.stringify(data, "\t"))
-		f.close()
+func _save_failed(message: String, block: bool = false) -> bool:
+	_save_blocked = block
+	last_save_error = message
+	push_warning(message)
+	return false
+
+
+func _write_bytes(path: String, bytes: PackedByteArray) -> Error:
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		return FileAccess.get_open_error()
+	var wrote := file.store_buffer(bytes)
+	file.flush()
+	var complete := wrote and file.get_error() == OK and file.get_length() == bytes.size()
+	file.close()
+	if not complete:
+		DirAccess.remove_absolute(path)
+		return ERR_FILE_CANT_WRITE
+	return OK
+
+
+func save_profile() -> bool:
+	if _save_blocked:
+		return false
+	if save_path.is_empty():
+		return true
+	# Write alongside the live profile so replacement stays on one filesystem.
+	var temp := save_path + ".tmp"
+	var error := _write_bytes(temp, JSON.stringify(data, "\t").to_utf8_buffer())
+	if error != OK:
+		return _save_failed("Cannot write profile. " + error_string(error))
+	error = DirAccess.rename_absolute(temp, save_path)
+	if error != OK:
+		DirAccess.remove_absolute(temp)
+		return _save_failed("Cannot replace profile. " + error_string(error))
+	last_save_error = ""
+	return true
 
 
 func get_owned_count(card_id: String) -> int:
@@ -254,14 +385,25 @@ func get_owned_count(card_id: String) -> int:
 	return int(data["owned_cards"].get(card_id, 0))
 
 
+func _copy_limit(card: Dictionary) -> int:
+	return WardeckValidator.MAX_COPIES_UNIQUE if card.get("unique", false) else WardeckValidator.MAX_COPIES_STANDARD
+
+
 func get_foil_count(card_id: String) -> int:
 	ensure_loaded()
 	return int(data.get("owned_foils", {}).get(card_id, 0))
 
 
+func validate_player_deck(deck: Dictionary, budget: int, all_access: bool = false) -> Dictionary:
+	ensure_loaded()
+	return WardeckValidator.validate(deck, CardDB, budget, data["owned_cards"], not all_access)
+
+
 func decorate_deck_with_foils(deck: Dictionary) -> Dictionary:
 	ensure_loaded()
 	var out := deck.duplicate(true)
+	if WardeckValidator.format_error(out) != "":
+		return out
 	var hq_id := str(out.get("hq_id", ""))
 	out["hq_foil"] = get_foil_count(hq_id) > 0
 	for entry in out.get("cards", []):
@@ -291,10 +433,14 @@ func set_active_deck(deck_id: String) -> void:
 
 func save_deck(deck: Dictionary) -> void:
 	ensure_loaded()
+	# Drafts may be under budget, unfinished, or depend on cards still to be crafted.
+	# They must be editable. Playability is checked against the chosen table at launch.
+	if WardeckValidator.format_error(deck) != "":
+		return
 	var dcopy := deck.duplicate(true)
 	var did := str(dcopy.get("id", ""))
 	if did == "":
-		did = "deck_%d" % Time.get_unix_time_from_system()
+		did = "deck_%d" % int(Time.get_unix_time_from_system() * 1000000)
 		dcopy["id"] = did
 	var updated := false
 	for i in range(data["decks"].size()):
@@ -328,12 +474,14 @@ func get_pack_info(pack_id: String) -> Dictionary:
 	for p in PACK_CATALOG:
 		if str(p["id"]) == pack_id:
 			return p
-	return PACK_CATALOG[0]
+	return {}
 
 
 func buy_and_open_pack(pack_id: String, use_unopened: bool = false) -> Dictionary:
 	ensure_loaded()
 	var info := get_pack_info(pack_id)
+	if info.is_empty():
+		return {"ok": false, "error": "Unknown pack."}
 	if use_unopened:
 		var idx: int = data["unopened_packs"].find(pack_id)
 		if idx < 0:
@@ -357,7 +505,7 @@ func buy_and_open_pack(pack_id: String, use_unopened: bool = false) -> Dictionar
 		var card := _roll_pack_card(target_faction, min_rarity)
 		var cid := str(card["id"])
 		var rarity := str(card.get("rarity", "common"))
-		var max_copies := 1 if bool(card.get("unique", false)) else 3
+		var max_copies := _copy_limit(card)
 
 		# Roll Holographic Foil chance (elevated for Rare/Epic and finale slot!)
 		var foil_chance := 0.12
@@ -428,31 +576,23 @@ func _roll_pack_card(target_faction: String, min_rarity: String) -> Dictionary:
 
 	var use_faction := target_faction != "" and _rng.randf() < 0.78
 	var pool: Array[Dictionary] = []
+	var matching: Array[Dictionary] = []
 	for c in CardDB.card_list:
 		if str(c.get("card_type", "")) == "hq":
 			continue
 		if str(c.get("rarity", "common")) != rarity:
 			continue
+		pool.append(c)
 		if use_faction:
 			var cf := str(c.get("faction", ""))
 			var gfs: Array = c.get("coalition_factions", [])
-			if target_faction == "neutral":
-				if cf != "neutral" and gfs.size() < 2:
-					continue
-			elif cf != target_faction and not gfs.has(target_faction):
-				continue
-		pool.append(c)
+			if cf == target_faction or gfs.has(target_faction) or (target_faction == "neutral" and gfs.size() >= 2):
+				matching.append(c)
 
-	if pool.is_empty():
-		for c in CardDB.card_list:
-			if str(c.get("card_type", "")) == "hq":
-				continue
-			var cf2 := str(c.get("faction", ""))
-			var gfs2: Array = c.get("coalition_factions", [])
-			var ok_f := (not use_faction) or (cf2 == target_faction) or gfs2.has(target_faction) or (target_faction == "neutral" and (cf2 == "neutral" or gfs2.size() >= 2))
-			if ok_f:
-				pool.append(c)
-
+	# Faction weighting is optional. Keep the rolled rarity even when a
+	# faction has no eligible cards at that rarity (e.g. neutral epics).
+	if not matching.is_empty():
+		pool = matching
 	return pool[_rng.randi() % pool.size()]
 
 
@@ -461,7 +601,7 @@ func craft_card(card_id: String) -> Dictionary:
 	var card := CardDB.get_card(card_id)
 	if card.is_empty():
 		return {"ok": false, "error": "Unknown card."}
-	var max_copies := 1 if bool(card.get("unique", false)) else 3
+	var max_copies := _copy_limit(card)
 	var cur := get_owned_count(card_id)
 	if cur >= max_copies:
 		return {"ok": false, "error": "Already own max playset (%d/%d)." % [cur, max_copies]}
@@ -480,7 +620,7 @@ func craft_foil_card(card_id: String) -> Dictionary:
 	var card := CardDB.get_card(card_id)
 	if card.is_empty():
 		return {"ok": false, "error": "Unknown card."}
-	var max_copies := 1 if bool(card.get("unique", false)) else 3
+	var max_copies := _copy_limit(card)
 	var cur_foil := get_foil_count(card_id)
 	if cur_foil >= max_copies:
 		return {"ok": false, "error": "Already own max Holographic Foil playset (%d/%d)." % [cur_foil, max_copies]}
@@ -495,22 +635,6 @@ func craft_foil_card(card_id: String) -> Dictionary:
 	return {"ok": true, "cost": cost, "foils_now": cur_foil + 1}
 
 
-func salvage_card(card_id: String) -> Dictionary:
-	ensure_loaded()
-	var card := CardDB.get_card(card_id)
-	if card.is_empty() or str(card.get("card_type", "")) == "hq":
-		return {"ok": false, "error": "Cannot salvage HQ cards."}
-	var cur := get_owned_count(card_id)
-	if cur <= 0:
-		return {"ok": false, "error": "You don't own any copies of this card."}
-	var val := int(SALVAGE_VALUE.get(str(card.get("rarity", "common")), 10))
-	data["owned_cards"][card_id] = cur - 1
-	data["scrap"] = int(data["scrap"]) + val
-	save_profile()
-	profile_changed.emit()
-	return {"ok": true, "gained": val, "owned_now": cur - 1}
-
-
 func record_match_result(summary: Dictionary) -> Dictionary:
 	ensure_loaded()
 	var won := bool(summary.get("won", false))
@@ -523,6 +647,11 @@ func record_match_result(summary: Dictionary) -> Dictionary:
 		data["stats"]["wins"] = int(data["stats"]["wins"]) + 1
 	else:
 		data["stats"]["losses"] = int(data["stats"]["losses"]) + 1
+		if str(summary.get("win_type", "")) == "forfeit":
+			# A concession still counts as a loss, without participation or contract credits.
+			save_profile()
+			profile_changed.emit()
+			return {}
 
 	var base_scrip := 60
 	var win_bonus := 60 if won else 0

@@ -1,4 +1,4 @@
-extends Control
+extends "res://tests/screen_capture.gd"
 
 ## Live Interactive End-to-End Gameplay & UI Playtest (Combat Stack + Deferred Combat + Visible AI!).
 ## Drives:
@@ -8,27 +8,10 @@ extends Control
 ##   4. Window 1: Pre-Combat LIFO Combat Stack (Reinforcement Drop + Counter-ECM stacked live!)
 ##   5. Window 2: Damage on Stack (Hero Fate + Combat Tactic) & Combat Resolved Review
 
-const OUT_DIR := "/Users/orderandchaos/.gemini/antigravity-cli/brain/cbbede60-1a5f-416e-88ed-864804e9a13c/scratch"
-
-
-func _ready() -> void:
-	DisplayServer.window_move_to_foreground()
-	call_deferred("_run")
-
-
-func _snap(filename: String) -> void:
-	await get_tree().process_frame
-	await get_tree().process_frame
-	await RenderingServer.frame_post_draw
-	var img := get_viewport().get_texture().get_image()
-	DirAccess.make_dir_recursive_absolute(OUT_DIR)
-	img.save_png(OUT_DIR + "/" + filename)
-	print("[PLAYTEST SNAP] ", filename, " (", img.get_width(), "x", img.get_height(), ")")
-
 
 func _run() -> void:
 	print("=== LIVE COMBAT STACK + VISIBLE AI PLAYTEST START ===")
-	ProfileStore.reset_for_testing("user://playtest_stack_profile.json")
+	ProfileStore.reset_for_testing()
 	var main_packed: PackedScene = load("res://scenes/Main.tscn")
 	var main_inst := main_packed.instantiate()
 	add_child(main_inst)
@@ -42,8 +25,8 @@ func _run() -> void:
 
 	# Resolve Round 1 Initiative cleanly with Player 0 as winner
 	var eng: MatchEngine = NetworkManager.engine
-	eng.execute_action(0, {"type": "BID_INITIATIVE", "bid": {"manpower": 2}})
-	eng.execute_action(1, {"type": "BID_INITIATIVE", "bid": {}})
+	_play(eng, 0, {"type": "BID_INITIATIVE", "bid": {"manpower": 2}})
+	_play(eng, 1, {"type": "BID_INITIATIVE", "bid": {}})
 	eng.state["active_player"] = 0
 	eng.state["turn_order"] = [0, 1]
 	eng.state["turn_order_pos"] = 0
@@ -83,7 +66,7 @@ func _run() -> void:
 
 	eng.state["armies"]["pt_a1"] = {
 		"id": "pt_a1", "owner": 0, "x": a1_pos.x, "y": a1_pos.y,
-		"units": [eng._instantiate_entity(CardDB.get_card("riv_gunboat"), 0), eng._instantiate_entity(CardDB.get_card("riv_grunts"), 0)],
+		"units": [eng._instantiate_entity(CardDB.get_card("riv_gunboat"), 0)],
 		"hero": eng._instantiate_entity(CardDB.get_card("riv_hero_colonel"), 0),
 		"stealthed": false, "moved_this_round": false, "committed_to": "",
 	}
@@ -92,12 +75,8 @@ func _run() -> void:
 		"units": [eng._instantiate_entity(CardDB.get_card("riv_lrrp"), 0)],
 		"hero": {}, "stealthed": false, "moved_this_round": false, "committed_to": "",
 	}
-	eng.state["armies"]["pt_e1"] = {
-		"id": "pt_e1", "owner": 1, "x": e1_pos.x, "y": e1_pos.y,
-		"units": [eng._instantiate_entity(CardDB.get_card("myc_stalker"), 1), eng._instantiate_entity(CardDB.get_card("myc_mortar"), 1)],
-		"hero": eng._instantiate_entity(CardDB.get_card("myc_hero_singer"), 1),
-		"stealthed": false, "moved_this_round": false, "committed_to": "",
-	}
+	# An empty firebase can be reinforced. Occupied hexes cannot take a second unit.
+	eng.state["map"]["tiles"][HexMath.key(e1_pos)]["facility"] = eng._instantiate_entity(CardDB.get_card("myc_firebase"), 1)
 	eng.state["armies"]["pt_e2"] = {
 		"id": "pt_e2", "owner": 1, "x": e2_pos.x, "y": e2_pos.y,
 		"units": [eng._instantiate_entity(CardDB.get_card("myc_drones"), 1)],
@@ -106,7 +85,7 @@ func _run() -> void:
 	eng.state["armies"]["pt_ereinf"] = {
 		"id": "pt_ereinf", "owner": 1, "x": e_reinf_pos.x, "y": e_reinf_pos.y,
 		"units": [eng._instantiate_entity(CardDB.get_card("myc_moth"), 1)],
-		"hero": {}, "stealthed": false, "moved_this_round": false, "committed_to": "",
+		"hero": eng._instantiate_entity(CardDB.get_card("myc_hero_singer"), 1), "stealthed": false, "moved_this_round": false, "committed_to": "",
 	}
 	eng._refresh_explored(0)
 	NetworkManager._push_views_to_all()
@@ -117,15 +96,15 @@ func _run() -> void:
 	NetworkManager.send_match_action({"type": "MOVE_ARMY", "army_id": "pt_a2", "target_key": HexMath.key(e2_pos)})
 	await get_tree().create_timer(0.15).timeout
 	# Now simulate AI taking a visible Reinforcement move into the contested hex!
-	eng.execute_action(0, {"type": "END_ACTION_PHASE"})
-	eng.execute_action(1, {"type": "MOVE_ARMY", "army_id": "pt_ereinf", "target_key": HexMath.key(e1_pos)})
+	_play(eng, 0, {"type": "END_ACTION_PHASE"})
+	_play(eng, 1, {"type": "MOVE_ARMY", "army_id": "pt_ereinf", "target_key": HexMath.key(e1_pos)})
 	NetworkManager._push_views_to_all()
 	await get_tree().create_timer(0.20).timeout
 	await _snap("stack_01_contested_ai_reinf.png")
 	print("1. Contested Battles staged=", eng.state["contested_battles"].size(), " | AI visible reinforce banner shown!")
 
 	# 2. AI ends Action Phase -> enters COMBAT ORDER PICKER (2 Contested Battles!)
-	eng.execute_action(1, {"type": "END_ACTION_PHASE"})
+	_play(eng, 1, {"type": "END_ACTION_PHASE"})
 	NetworkManager._push_views_to_all()
 	await get_tree().create_timer(0.15).timeout
 	await _snap("stack_02_battle_order_picker.png")
@@ -145,7 +124,7 @@ func _run() -> void:
 			def_drop_idx = i
 			break
 	if def_drop_idx >= 0 and str(eng.state["combat"].get("awaiting_priority", "")) == "defender":
-		eng.execute_action(1, {"type": "COMBAT_RESPONSE", "choice": "card", "card_index": def_drop_idx})
+		_play(eng, 1, {"type": "COMBAT_RESPONSE", "choice": "card", "card_index": def_drop_idx})
 		NetworkManager._push_views_to_all()
 		await get_tree().create_timer(0.12).timeout
 	# Player 0 casts Hot-LZ Air-Cav Drop on top of Stack -> Priority passes to Defender AI!
@@ -158,7 +137,7 @@ func _run() -> void:
 			def_ctr_idx = i
 			break
 	if def_ctr_idx >= 0 and str(eng.state["combat"].get("awaiting_priority", "")) == "defender":
-		eng.execute_action(1, {"type": "COMBAT_RESPONSE", "choice": "card", "card_index": def_ctr_idx})
+		_play(eng, 1, {"type": "COMBAT_RESPONSE", "choice": "card", "card_index": def_ctr_idx})
 		NetworkManager._push_views_to_all()
 		await get_tree().create_timer(0.15).timeout
 	await _snap("stack_03_precombat_stack_live.png")
@@ -179,18 +158,17 @@ func _run() -> void:
 		g += 1
 		var side := str(eng.state["combat"]["awaiting_priority"])
 		var pidx := 1 if side == "defender" else 0
-		eng.execute_action(pidx, {"type": "COMBAT_RESPONSE", "choice": "pass"})
+		_play(eng, pidx, {"type": "COMBAT_RESPONSE", "choice": "pass"})
 	NetworkManager._push_views_to_all()
 	await get_tree().create_timer(0.15).timeout
 	# Put Enemy Hero Fate on the Damage Stack so we inspect Window 2 + Countered/Resolved History live!
 	if eng.state["phase"] == "combat_priority" and str(eng.state["combat"]["awaiting_priority"]) == "defender":
-		eng.execute_action(1, {"type": "COMBAT_RESPONSE", "choice": "fate"})
+		_play(eng, 1, {"type": "COMBAT_RESPONSE", "choice": "fate"})
 		NetworkManager._push_views_to_all()
 		await get_tree().create_timer(0.15).timeout
 	await _snap("stack_04_damage_stack_live.png")
 	print("4. Damage Stack Window 2 | stage=", eng.state["combat"]["stage"], " stack=", eng.state["combat"]["stack"].size(), " resolved=", eng.state["combat"].get("resolved_stack", []).size())
 
-	NetworkManager.disconnect_session()
-	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://playtest_stack_profile.json"))
-	print("=== LIVE COMBAT STACK PLAYTEST COMPLETE ===")
-	get_tree().quit(0)
+	if not _failed:
+		print("=== LIVE COMBAT STACK PLAYTEST COMPLETE ===")
+	await _finish()

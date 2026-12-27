@@ -1,10 +1,7 @@
 class_name LobbyView
 extends Control
 
-## Brutalist Swiss-Industrial Theater Dispatch Console (1280x720):
-##   - 4-column contiguous mission config manifest
-##   - Left M/01 Solo Skirmish chamfered module with live procedural hex-sector schematic & coalition comparison
-##   - Right M/02 ENet P2P chamfered dispatch module with 2-seat boarding passes & structured LAN scanner
+## Solo and P2P match setup. Once connected, table settings come from the host.
 
 signal back_requested()
 
@@ -19,10 +16,17 @@ var _room_name_edit: LineEdit
 var _ip_edit: LineEdit
 var _port_edit: LineEdit
 var _status_lbl: Label
+var _solo_status: Label
+var _solo_go: Button
+var _host_btn: Button
+var _join_btn: Button
 var _seat_cards_hb: HBoxContainer
 var _lan_rooms_box: VBoxContainer
 var _lan_empty_lbl: Label
+var _lan_sig: Label
+var _scan_timer: Timer
 var _ready_btn: Button
+var _ready_pending := false
 var _leave_btn: Button
 var _sector_schematic: Control
 var _spec_grid_lbl: Label
@@ -41,11 +45,9 @@ var _tab_solo_btn: Button
 var _tab_p2p_btn: Button
 var _solo_host: Control
 var _p2p_host: Control
-var _active_mode_tab: String = "solo"
 
 var _preset_ids: Array[String] = ["blitz", "standard", "campaign"]
 var _clock_vals: Array[int] = [1800, 2400, 3000, 5400]
-var _budget_vals: Array[int] = [150, 200, 250]
 var _discovered_rooms: Dictionary = {}
 
 
@@ -103,7 +105,7 @@ func _build_ui() -> void:
 	var back_btn := Button.new()
 	back_btn.text = "← HUB"
 	back_btn.custom_minimum_size = Vector2(76, 34)
-	ThemePalette.apply_button_theme(back_btn, ThemePalette.INDUSTRIAL_WHITE)
+	ThemePalette.apply_button_theme(back_btn, ThemePalette.BONE_WHITE)
 	back_btn.pressed.connect(func():
 		NoirAudio.play_sfx("click")
 		NetworkManager.disconnect_session()
@@ -111,11 +113,11 @@ func _build_ui() -> void:
 	)
 	top_hb.add_child(back_btn)
 
-	var hdr_box := GraphicChrome.make_index_header("01", "THEATER DISPATCH", "WARDECK & SECTOR", ThemePalette.INDUSTRIAL_WHITE, ThemePalette.SIGNAL_VOLT)
+	var hdr_box := GraphicChrome.make_index_header("01", "THEATER DISPATCH", "WARDECK & SECTOR", ThemePalette.BONE_WHITE, ThemePalette.SIGNAL_VOLT)
 	hdr_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_hb.add_child(hdr_box)
 
-	top_hb.add_child(GraphicChrome.make_signal_barcode("THEATER_DISPATCH_01", ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.28), 52.0, 20.0))
+	top_hb.add_child(GraphicChrome.make_signal_barcode("THEATER_DISPATCH_01", ThemePalette.BONE_WHITE * Color(1, 1, 1, 0.28), 52.0, 20.0))
 
 	# Clean 2-Tab Mode Switcher (Solo Skirmish vs Multiplayer P2P — hides dead P2P forms during solo setup!)
 	var mode_hb := HBoxContainer.new()
@@ -133,6 +135,8 @@ func _build_ui() -> void:
 
 	_tab_p2p_btn = Button.new()
 	_tab_p2p_btn.text = "02 // P2P (DESKTOP)" if OS.has_feature("web") else "02 // MULTIPLAYER P2P"
+	_tab_p2p_btn.disabled = OS.has_feature("web")
+	_tab_p2p_btn.tooltip_text = "LAN and direct IP games require the desktop build." if OS.has_feature("web") else ""
 	_tab_p2p_btn.custom_minimum_size = Vector2(174, 34)
 	_tab_p2p_btn.pressed.connect(func():
 		NoirAudio.play_sfx("click")
@@ -162,7 +166,10 @@ func _build_ui() -> void:
 	_player_deck_opt.fit_to_longest_item = false
 	_player_deck_opt.clip_text = true
 	_player_deck_opt.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_player_deck_opt.item_selected.connect(func(_i): _refresh_briefing_widgets())
+	_player_deck_opt.item_selected.connect(func(_i):
+		_use_saved_budget()
+		_refresh_briefing_widgets()
+	)
 	_cfg_deck_sub = _add_cfg_cell(cfg_hb, "01", "YOUR WARDECK", ThemePalette.SIGNAL_VOLT, _player_deck_opt)
 	cfg_hb.add_child(_make_vsep())
 
@@ -183,13 +190,11 @@ func _build_ui() -> void:
 	_clock_opt.fit_to_longest_item = false
 	_clock_opt.clip_text = true
 	_clock_opt.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_clock_opt.add_item("30 min / player")
-	_clock_opt.add_item("40 min / player")
-	_clock_opt.add_item("50 min / player")
-	_clock_opt.add_item("90 min / player")
+	for seconds in _clock_vals:
+		_clock_opt.add_item("%d min / player" % (seconds / 60.0))
 	_clock_opt.select(1)
 	_clock_opt.item_selected.connect(func(_i): _refresh_briefing_widgets())
-	_cfg_clk_sub = _add_cfg_cell(cfg_hb, "03", "CHESS CLOCK", ThemePalette.INDUSTRIAL_WHITE, _clock_opt)
+	_cfg_clk_sub = _add_cfg_cell(cfg_hb, "03", "CHESS CLOCK", ThemePalette.BONE_WHITE, _clock_opt)
 	cfg_hb.add_child(_make_vsep())
 
 	_budget_opt = OptionButton.new()
@@ -197,10 +202,9 @@ func _build_ui() -> void:
 	_budget_opt.fit_to_longest_item = false
 	_budget_opt.clip_text = true
 	_budget_opt.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_budget_opt.add_item("150 pts")
-	_budget_opt.add_item("200 pts (Standard)")
-	_budget_opt.add_item("250 pts")
-	_budget_opt.select(1)
+	for budget in WardeckValidator.BUDGETS:
+		_budget_opt.add_item("%d pts%s" % [budget, " (Standard)" if budget == WardeckValidator.DEFAULT_BUDGET else ""])
+	_budget_opt.select(WardeckValidator.BUDGETS.find(WardeckValidator.DEFAULT_BUDGET))
 	_budget_opt.item_selected.connect(func(_i): _refresh_briefing_widgets())
 	_cfg_bud_sub = _add_cfg_cell(cfg_hb, "04", "DECK BUDGET", ThemePalette.SIGNAL_AMBER, _budget_opt)
 
@@ -264,16 +268,16 @@ func _build_ui() -> void:
 	var spec_hb := HBoxContainer.new()
 	spec_hb.add_theme_constant_override("separation", 6)
 	solo_left.add_child(spec_hb)
-	_spec_grid_lbl = _add_mini_spec(spec_hb, "HEX GRID", "13×09", ThemePalette.INDUSTRIAL_WHITE)
+	_spec_grid_lbl = _add_mini_spec(spec_hb, "HEX GRID", "13×09", ThemePalette.BONE_WHITE)
 	_spec_vp_lbl = _add_mini_spec(spec_hb, "VP TARGET", "14 VP", ThemePalette.SIGNAL_VOLT)
-	_spec_rnd_lbl = _add_mini_spec(spec_hb, "MAX ROUNDS", "22 RND", ThemePalette.INDUSTRIAL_WHITE)
+	_spec_rnd_lbl = _add_mini_spec(spec_hb, "MAX ROUNDS", "22 RND", ThemePalette.BONE_WHITE)
 	_spec_grv_lbl = _add_mini_spec(spec_hb, "GROVES", "05", ThemePalette.SIGNAL_AMBER)
 
 	# Right half of Solo card: Title, Opponent + Engine Selectors, Matchup Summary, Hero Launch CTA
 	var solo_vb := VBoxContainer.new()
 	solo_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	solo_vb.size_flags_stretch_ratio = 1.0
-	solo_vb.add_theme_constant_override("separation", 14)
+	solo_vb.add_theme_constant_override("separation", 12)
 	solo_split.add_child(solo_vb)
 
 	var shdr_hb := HBoxContainer.new()
@@ -284,7 +288,7 @@ func _build_ui() -> void:
 	var shdr := Label.new()
 	shdr.text = "SOLO SKIRMISH VS. AI"
 	shdr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ThemePalette.style_title_label(shdr, 32, ThemePalette.INDUSTRIAL_WHITE)
+	ThemePalette.style_title_label(shdr, 32, ThemePalette.BONE_WHITE)
 	shdr.remove_theme_color_override("font_shadow_color")
 	shdr_hb.add_child(shdr)
 
@@ -318,12 +322,14 @@ func _build_ui() -> void:
 	_ai_engine_opt.fit_to_longest_item = false
 	_ai_engine_opt.clip_text = true
 	_ai_engine_opt.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_ai_engine_opt.add_item("HEURISTIC AI")
-	_ai_engine_opt.add_item("NEURAL AI")
-	_ai_engine_opt.select(1 if NetworkManager.use_neural_ai else 0)
-	_ai_engine_opt.tooltip_text = "NEURAL AI: distilled RL neural student (Range 1–6, LOS, Smoke & Majority VP).\nHEURISTIC AI: rule-based SkirmishAI."
+	_ai_engine_opt.add_item("HEURISTIC AI", NetworkManager.SoloAI.HEURISTIC)
+	_ai_engine_opt.add_item("NEURAL AI", NetworkManager.SoloAI.NEURAL)
+	_ai_engine_opt.tooltip_text = "Neural AI uses the built-in model. Heuristic AI uses tactical rules."
+	if not OS.has_feature("web"):
+		_ai_engine_opt.add_item("LOCAL PYTORCH", NetworkManager.SoloAI.LOCAL_SERVER)
+		_ai_engine_opt.tooltip_text += "\nLocal PyTorch uses a teacher on localhost port 5577. If offline, the built-in model takes over."
 	_ai_engine_opt.item_selected.connect(func(idx: int):
-		NetworkManager.use_neural_ai = (idx == 1)
+		NetworkManager.solo_ai = _ai_engine_opt.get_item_id(idx)
 		_refresh_briefing_widgets()
 	)
 	ai_sel_hb.add_child(_ai_engine_opt)
@@ -349,7 +355,7 @@ func _build_ui() -> void:
 	_p_fac_lbl = Label.new()
 	_p_fac_lbl.clip_text = true
 	_p_fac_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	ThemePalette.style_header_label(_p_fac_lbl, 16, ThemePalette.INDUSTRIAL_WHITE)
+	ThemePalette.style_header_label(_p_fac_lbl, 16, ThemePalette.BONE_WHITE)
 	p_col.add_child(_p_fac_lbl)
 	_p_fac_bars = HBoxContainer.new()
 	_p_fac_bars.add_theme_constant_override("separation", 4)
@@ -385,38 +391,27 @@ func _build_ui() -> void:
 	_ai_fac_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_ai_fac_lbl.clip_text = true
 	_ai_fac_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	ThemePalette.style_header_label(_ai_fac_lbl, 16, ThemePalette.INDUSTRIAL_WHITE)
+	ThemePalette.style_header_label(_ai_fac_lbl, 16, ThemePalette.BONE_WHITE)
 	ai_col.add_child(_ai_fac_lbl)
 	_ai_fac_bars = HBoxContainer.new()
 	_ai_fac_bars.alignment = BoxContainer.ALIGNMENT_END
 	_ai_fac_bars.add_theme_constant_override("separation", 4)
 	ai_col.add_child(_ai_fac_bars)
 
-	var solo_sp := Control.new()
-	solo_sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	solo_vb.add_child(solo_sp)
+	_solo_status = Label.new()
+	_solo_status.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_solo_status.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	_solo_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ThemePalette.style_grotesk_label(_solo_status, 14, ThemePalette.TEXT_MUTED)
+	solo_vb.add_child(_solo_status)
 
-	var solo_go := Button.new()
-	solo_go.text = ""
-	solo_go.custom_minimum_size = Vector2(0, 56)
-	ThemePalette.apply_solid_cta_button(solo_go, ThemePalette.SIGNAL_VOLT)
-	solo_go.pressed.connect(_on_launch_solo)
-	solo_vb.add_child(solo_go)
-
-	var sg_hb := HBoxContainer.new()
-	sg_hb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	sg_hb.alignment = BoxContainer.ALIGNMENT_CENTER
-	sg_hb.add_theme_constant_override("separation", 12)
-	sg_hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	solo_go.add_child(sg_hb)
-	sg_hb.add_child(GraphicChrome.make_dot_chevrons(2, ThemePalette.BG_CARBON, 14.0, 1))
-	var sg_l := Label.new()
-	sg_l.text = "LAUNCH SOLO SKIRMISH"
-	sg_l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ThemePalette.style_title_label(sg_l, 23, ThemePalette.BG_CARBON)
-	sg_l.remove_theme_color_override("font_shadow_color")
-	sg_hb.add_child(sg_l)
-	sg_hb.add_child(GraphicChrome.make_dot_chevrons(2, ThemePalette.BG_CARBON, 14.0, 1))
+	_solo_go = Button.new()
+	_solo_go.custom_minimum_size = Vector2(0, 56)
+	ThemePalette.apply_solid_cta_button(_solo_go, ThemePalette.SIGNAL_VOLT)
+	_solo_go.add_theme_font_override("font", ThemePalette.font_poster)
+	_solo_go.add_theme_font_size_override("font_size", 23)
+	_solo_go.pressed.connect(_on_launch_solo)
+	solo_vb.add_child(_solo_go)
 
 	# === TAB 2: MULTIPLAYER P2P TABLE ===
 	_p2p_host = Control.new()
@@ -427,9 +422,9 @@ func _build_ui() -> void:
 	_p2p_host.add_child(GraphicChrome.make_chamfer_backdrop(
 		Color(0.040, 0.045, 0.052, 0.95),
 		ThemePalette.LINE_CRISP,
-		ThemePalette.INDUSTRIAL_WHITE,
+		ThemePalette.BONE_WHITE,
 		18.0,
-		ThemePalette.INDUSTRIAL_WHITE,
+		ThemePalette.BONE_WHITE,
 		false
 	))
 
@@ -452,17 +447,17 @@ func _build_ui() -> void:
 
 	var phdr := Label.new()
 	phdr.text = "P2P MULTIPLAYER TABLE"
-	ThemePalette.style_title_label(phdr, 28, ThemePalette.INDUSTRIAL_WHITE)
+	ThemePalette.style_title_label(phdr, 28, ThemePalette.BONE_WHITE)
 	phdr.remove_theme_color_override("font_shadow_color")
 	phdr_hb.add_child(phdr)
 
 	var psub := Label.new()
-	psub.text = "LAN · Direct IP · Tailscale (UDP 4550)"
+	psub.text = "LAN · Direct IP · Tailscale"
 	psub.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ThemePalette.style_grotesk_label(psub, 11, ThemePalette.TEXT_MUTED)
 	phdr_hb.add_child(psub)
 
-	phdr_hb.add_child(GraphicChrome.make_emblem("cube", 20.0, ThemePalette.BG_CARBON, ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.55)))
+	phdr_hb.add_child(GraphicChrome.make_emblem("cube", 20.0, ThemePalette.BG_CARBON, ThemePalette.BONE_WHITE * Color(1, 1, 1, 0.55)))
 
 	# Structured Connection Matrix (Host Row + Join Row)
 	var conn_box := PanelContainer.new()
@@ -478,7 +473,7 @@ func _build_ui() -> void:
 	host_hb.alignment = BoxContainer.ALIGNMENT_CENTER
 	conn_vb.add_child(host_hb)
 
-	var h_tag := _make_key_tag("HOST", ThemePalette.INDUSTRIAL_WHITE)
+	var h_tag := _make_key_tag("HOST", ThemePalette.BONE_WHITE)
 	host_hb.add_child(h_tag)
 
 	_room_name_edit = LineEdit.new()
@@ -488,14 +483,16 @@ func _build_ui() -> void:
 
 	_all_access_chk = CheckBox.new()
 	_all_access_chk.text = "All-Access"
+	_all_access_chk.tooltip_text = "Allow both players to use unowned cards. Point, faction and copy limits still apply."
+	_all_access_chk.toggled.connect(func(_on): _refresh_briefing_widgets())
 	host_hb.add_child(_all_access_chk)
 
-	var host_btn := Button.new()
-	host_btn.text = "HOST TABLE"
-	host_btn.custom_minimum_size = Vector2(112, 32)
-	ThemePalette.apply_solid_cta_button(host_btn, ThemePalette.INDUSTRIAL_WHITE)
-	host_btn.pressed.connect(_on_host_pressed)
-	host_hb.add_child(host_btn)
+	_host_btn = Button.new()
+	_host_btn.text = "HOST TABLE"
+	_host_btn.custom_minimum_size = Vector2(112, 32)
+	ThemePalette.apply_solid_cta_button(_host_btn, ThemePalette.BONE_WHITE)
+	_host_btn.pressed.connect(_on_host_pressed)
+	host_hb.add_child(_host_btn)
 
 	var join_hb := HBoxContainer.new()
 	join_hb.add_theme_constant_override("separation", 6)
@@ -513,15 +510,16 @@ func _build_ui() -> void:
 
 	_port_edit = LineEdit.new()
 	_port_edit.text = str(NetworkManager.DEFAULT_PORT)
+	_port_edit.tooltip_text = "UDP game port for hosting or joining"
 	_port_edit.custom_minimum_size = Vector2(74, 0)
 	join_hb.add_child(_port_edit)
 
-	var join_btn := Button.new()
-	join_btn.text = "JOIN TABLE"
-	join_btn.custom_minimum_size = Vector2(112, 32)
-	ThemePalette.apply_button_theme(join_btn, ThemePalette.INDUSTRIAL_WHITE)
-	join_btn.pressed.connect(_on_join_pressed)
-	join_hb.add_child(join_btn)
+	_join_btn = Button.new()
+	_join_btn.text = "JOIN TABLE"
+	_join_btn.custom_minimum_size = Vector2(112, 32)
+	ThemePalette.apply_button_theme(_join_btn, ThemePalette.BONE_WHITE)
+	_join_btn.pressed.connect(_on_join_pressed)
+	join_hb.add_child(_join_btn)
 
 	# Bracketed Telemetry Status Bar (Urban Robotics Initiative Log Strip)
 	var stat_bar := PanelContainer.new()
@@ -546,14 +544,8 @@ func _build_ui() -> void:
 	_status_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_status_lbl.clip_text = true
 	_status_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	if OS.has_feature("web"):
-		host_btn.disabled = true
-		join_btn.disabled = true
-		_status_lbl.text = "[ WASM ] SOLO SKIRMISH ACTIVE ON LEFT // ENET UDP P2P AVAILABLE IN DESKTOP BUILDS"
-		ThemePalette.style_mono_label(_status_lbl, 9, ThemePalette.SIGNAL_VOLT, true)
-	else:
-		_status_lbl.text = "[ LINK // IDLE ] HOST A TABLE, DIAL A DIRECT IP, OR SELECT A LAN DISPATCH BELOW"
-		ThemePalette.style_mono_label(_status_lbl, 9, ThemePalette.INDUSTRIAL_WHITE, true)
+	_status_lbl.text = "Host a table or join by IP. Both players use their own collections unless All-Access is enabled."
+	ThemePalette.style_mono_label(_status_lbl, 10, ThemePalette.BONE_WHITE)
 	stat_hb.add_child(_status_lbl)
 
 	# 2-SEAT ROUTING GATE BOARDING PASS GRID (Synthetic Logistics Ref 5 motif!)
@@ -569,9 +561,11 @@ func _build_ui() -> void:
 	_ready_btn = Button.new()
 	_ready_btn.text = "LOCK WARDECK & READY  ▶"
 	_ready_btn.disabled = true
+	_ready_btn.clip_text = true
+	_ready_btn.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_ready_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_ready_btn.custom_minimum_size = Vector2(0, 40)
-	ThemePalette.apply_solid_cta_button(_ready_btn, ThemePalette.SIGNAL_ORANGE)
+	ThemePalette.apply_solid_cta_button(_ready_btn, ThemePalette.SIGNAL_VOLT)
 	_ready_btn.add_theme_font_size_override("font_size", 16)
 	_ready_btn.pressed.connect(_on_ready_pressed)
 	ready_hb.add_child(_ready_btn)
@@ -589,7 +583,7 @@ func _build_ui() -> void:
 	ready_hb.add_child(_leave_btn)
 
 	# Structured LAN Sector Scanner Matrix (Fills lower half cleanly with real table chrome!)
-	p2p_vb.add_child(GraphicChrome.make_hatch_divider(ThemePalette.INDUSTRIAL_WHITE, 5.0))
+	p2p_vb.add_child(GraphicChrome.make_hatch_divider(ThemePalette.BONE_WHITE, 5.0))
 
 	var lan_hdr_hb := HBoxContainer.new()
 	lan_hdr_hb.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -601,14 +595,13 @@ func _build_ui() -> void:
 	lan_dot.color = ThemePalette.SIGNAL_VOLT
 	lan_hdr_hb.add_child(lan_dot)
 	var lan_t := Label.new()
-	lan_t.text = "LAN DISPATCH SCANNER  //  UDP 4551"
+	lan_t.text = "LAN DISPATCH SCANNER  //  UDP %d" % NetworkManager.LAN_DISCOVERY_PORT
 	lan_t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ThemePalette.style_expanded_label(lan_t, 8, ThemePalette.INDUSTRIAL_WHITE, true)
+	ThemePalette.style_expanded_label(lan_t, 8, ThemePalette.BONE_WHITE, true)
 	lan_hdr_hb.add_child(lan_t)
-	var lan_sig := Label.new()
-	lan_sig.text = "AUTO-SWEEP ACTIVE"
-	ThemePalette.style_mono_label(lan_sig, 8, ThemePalette.TEXT_MUTED)
-	lan_hdr_hb.add_child(lan_sig)
+	_lan_sig = Label.new()
+	ThemePalette.style_mono_label(_lan_sig, 8, ThemePalette.TEXT_MUTED)
+	lan_hdr_hb.add_child(_lan_sig)
 
 	var lan_frame := PanelContainer.new()
 	lan_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -645,14 +638,17 @@ func _build_ui() -> void:
 	lan_scroll.add_child(_lan_rooms_box)
 
 	_lan_empty_lbl = Label.new()
-	_lan_empty_lbl.text = "[ 00 TABLES DETECTED ]  LISTENING ON LOCAL SUBNET UDP:4551 — CLICK HOST TABLE ABOVE TO BROADCAST"
 	_lan_empty_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	ThemePalette.style_mono_label(_lan_empty_lbl, 9, ThemePalette.TEXT_MUTED)
 	_lan_rooms_box.add_child(_lan_empty_lbl)
+	_scan_timer = Timer.new()
+	_scan_timer.wait_time = NetworkManager.BEACON_SECONDS
+	_scan_timer.timeout.connect(_expire_rooms)
+	add_child(_scan_timer)
 
 	var chrome := GraphicChrome.new()
 	chrome.accent_color = ThemePalette.SIGNAL_VOLT
-	chrome.secondary_accent = ThemePalette.SIGNAL_ORANGE
+	chrome.secondary_accent = ThemePalette.SIGNAL_VOLT
 	chrome.show_bottom_ruler = false
 	chrome.sector_code = "VESPERA-IV"
 	add_child(chrome)
@@ -660,20 +656,28 @@ func _build_ui() -> void:
 
 
 func _set_mode_tab(mode_id: String) -> void:
-	_active_mode_tab = mode_id
+	if _in_table() or (mode_id == "p2p" and OS.has_feature("web")):
+		return
+	var solo := mode_id == "solo"
+	_budget_opt.set_item_disabled(0, solo)
+	_budget_opt.set_item_text(0, "150 pts (P2P only)" if solo else "150 pts")
 	if _solo_host != null:
 		_solo_host.visible = (mode_id == "solo")
 	if _p2p_host != null:
 		_p2p_host.visible = (mode_id == "p2p")
+	if _player_deck_opt.item_count > 0:
+		_use_saved_budget()
 	if _tab_solo_btn != null and _tab_p2p_btn != null:
 		if mode_id == "solo":
 			ThemePalette.apply_solid_cta_button(_tab_solo_btn, ThemePalette.SIGNAL_VOLT)
 			ThemePalette.apply_button_theme(_tab_p2p_btn, ThemePalette.LINE_BRIGHT)
 		else:
 			ThemePalette.apply_button_theme(_tab_solo_btn, ThemePalette.LINE_BRIGHT)
-			ThemePalette.apply_solid_cta_button(_tab_p2p_btn, ThemePalette.INDUSTRIAL_WHITE)
+			ThemePalette.apply_solid_cta_button(_tab_p2p_btn, ThemePalette.BONE_WHITE)
 		_tab_solo_btn.add_theme_font_size_override("font_size", 13)
 		_tab_p2p_btn.add_theme_font_size_override("font_size", 13)
+	if _player_deck_opt.item_count > 0:
+		_update_lobby_ui()
 
 
 func _make_vsep() -> ColorRect:
@@ -858,7 +862,7 @@ func _draw_sector_schematic() -> void:
 
 	# Minimal Swiss optical framing + clean legend (zero duplicated counts!)
 	var fm: Font = ThemePalette.font_mono_bold if ThemePalette.font_mono_bold != null else ThemeDB.fallback_font
-	var bcol := ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.24)
+	var bcol := ThemePalette.BONE_WHITE * Color(1, 1, 1, 0.24)
 	c.draw_line(Vector2(10, 10), Vector2(22, 10), bcol, 1.4)
 	c.draw_line(Vector2(10, 10), Vector2(10, 22), bcol, 1.4)
 	c.draw_line(Vector2(w - 10, 10), Vector2(w - 22, 10), bcol, 1.4)
@@ -871,6 +875,27 @@ func _draw_sector_schematic() -> void:
 	c.draw_string(fm, Vector2(w - 116, h - 14), "YOU ◀─▶ FOE", HORIZONTAL_ALIGNMENT_RIGHT, 98, 8, ThemePalette.TEXT_FAINT)
 
 
+func _in_table() -> bool:
+	return NetworkManager.mode in [NetworkManager.Mode.HOST, NetworkManager.Mode.CLIENT]
+
+
+func _use_saved_budget() -> void:
+	if _in_table():
+		return
+	var budget := WardeckValidator.budget_for(_selected_player_deck())
+	if _solo_host.visible:
+		budget = maxi(WardeckValidator.DEFAULT_BUDGET, budget)
+	_budget_opt.select(WardeckValidator.BUDGETS.find(budget))
+
+
+func _set_solo_status(message: String, ok: bool) -> void:
+	_solo_status.text = message
+	_solo_status.tooltip_text = message
+	_solo_status.add_theme_color_override("font_color", ThemePalette.TEXT_MUTED if ok else ThemePalette.SIGNAL_RED)
+	_solo_go.disabled = not ok
+	_solo_go.text = "▶  LAUNCH SOLO SKIRMISH" if ok else "REVIEW WARDECK"
+
+
 func _refresh_briefing_widgets() -> void:
 	if _preset_opt == null or _preset_opt.item_count == 0:
 		return
@@ -881,22 +906,49 @@ func _refresh_briefing_widgets() -> void:
 	_spec_rnd_lbl.text = "%02d RND" % int(preset["max_rounds"])
 	_spec_grv_lbl.text = "%02d" % int(preset["groves"])
 
-	_cfg_map_sub.text = ""
-	_cfg_clk_sub.text = ""
-	var bud := _budget_vals[clampi(_budget_opt.selected, 0, _budget_vals.size() - 1)]
-	_cfg_bud_sub.text = ""
+	var bud: int = WardeckValidator.BUDGETS[_budget_opt.selected]
+	var all_access := _p2p_host.visible and _all_access_chk.button_pressed
+	_cfg_map_sub.text = "HOST SET" if _in_table() else ""
+	_cfg_clk_sub.text = "HOST SET" if _in_table() else ""
+	_cfg_bud_sub.text = "ALL ACCESS" if all_access else "OWNED CARDS"
 
 	var pdeck := _selected_player_deck()
-	var pfacs: Array = pdeck.get("factions", [])
-	var pval := WardeckValidator.validate(pdeck, CardDB, bud)
+	var pfacs: Array = pdeck["factions"] if pdeck.get("factions") is Array else []
+	var pval := ProfileStore.validate_player_deck(pdeck, bud, all_access)
 	_cfg_deck_sub.text = "%d/%dP · %s" % [int(pval["stats"]["points"]), bud, "MONO" if pfacs.size() == 1 else ("%d-FAC" % pfacs.size())]
+	_cfg_deck_sub.add_theme_color_override("font_color", ThemePalette.SIGNAL_VOLT if pval["valid"] else ThemePalette.SIGNAL_RED)
+	_cfg_deck_sub.tooltip_text = "\n".join(pval["errors"])
 	_p_fac_lbl.text = str(pdeck.get("name", "WARDECK")).to_upper()
 	_populate_faction_bars(_p_fac_bars, pfacs)
 
-	if not CardDB.starter_decks.is_empty():
-		var aideck: Dictionary = CardDB.starter_decks[clampi(_ai_deck_opt.selected, 0, CardDB.starter_decks.size() - 1)]
+	if _solo_host.visible and _ai_deck_opt.selected >= 0:
+		var aideck: Dictionary = CardDB.starter_decks[_ai_deck_opt.selected]
 		_ai_fac_lbl.text = str(aideck.get("name", "OPFOR")).to_upper()
 		_populate_faction_bars(_ai_fac_bars, aideck.get("factions", []))
+		var aval := WardeckValidator.validate(aideck, CardDB, bud)
+		if not pval["valid"]:
+			_set_solo_status("Your Wardeck · " + str(pval["errors"][0]), false)
+		elif not aval["valid"]:
+			_set_solo_status("Opponent · " + str(aval["errors"][0]), false)
+		else:
+			_set_solo_status("Your Wardeck  %d/%d pts     ·     Opponent  %d/%d pts" % [pval["stats"]["points"], bud, aval["stats"]["points"], bud], true)
+	elif _solo_host.visible:
+		_set_solo_status("No opponent Wardeck available.", false)
+
+	var seats: Dictionary = NetworkManager.lobby.get("players", {})
+	var seat: Dictionary = seats.get(multiplayer.get_unique_id(), {}) if not seats.is_empty() else {}
+	var locked := bool(seat.get("ready", false))
+	if seat.is_empty() or locked:
+		_ready_pending = false
+	_player_deck_opt.disabled = locked or _ready_pending
+	_ready_btn.disabled = seat.is_empty() or locked or _ready_pending or not pval["valid"]
+	_ready_btn.text = "WARDECK LOCKED" if locked else "LOCK WARDECK & READY  ▶"
+	_ready_btn.tooltip_text = ""
+	if _ready_pending:
+		_ready_btn.text = "WAITING FOR HOST…"
+	elif _p2p_host.visible and not pval["valid"]:
+		_ready_btn.text = "WARDECK · " + str(pval["errors"][0])
+		_ready_btn.tooltip_text = _cfg_deck_sub.tooltip_text
 
 	if _sector_schematic != null:
 		_sector_schematic.queue_redraw()
@@ -904,6 +956,7 @@ func _refresh_briefing_widgets() -> void:
 
 func _populate_faction_bars(box: HBoxContainer, facs: Array) -> void:
 	for ch in box.get_children():
+		box.remove_child(ch)
 		ch.queue_free()
 	for fid in facs:
 		var chip := PanelContainer.new()
@@ -933,7 +986,7 @@ func refresh() -> void:
 	var sel_idx := 0
 	for i in range(ProfileStore.data["decks"].size()):
 		var d: Dictionary = ProfileStore.data["decks"][i]
-		var facs: Array = d.get("factions", [])
+		var facs: Array = d["factions"] if d.get("factions") is Array else []
 		_player_deck_opt.add_item("%s [%s]" % [str(d["name"]), "+".join(facs).to_upper()])
 		if str(d["id"]) == active_id:
 			sel_idx = i
@@ -948,9 +1001,8 @@ func refresh() -> void:
 		_ai_deck_opt.select(2)
 
 	if _ai_engine_opt != null:
-		_ai_engine_opt.select(1 if NetworkManager.use_neural_ai else 0)
-	NetworkManager.start_lan_scan()
-	_refresh_briefing_widgets()
+		_ai_engine_opt.select(_ai_engine_opt.get_item_index(NetworkManager.solo_ai))
+	_use_saved_budget()
 	_update_lobby_ui()
 
 
@@ -962,28 +1014,42 @@ func _selected_player_deck() -> Dictionary:
 
 
 func _on_launch_solo() -> void:
+	_refresh_briefing_widgets()
+	if _solo_go.disabled or not _solo_host.visible or _in_table():
+		return
 	NoirAudio.play_sfx("deploy")
 	var pdeck := _selected_player_deck()
 	var aideck: Dictionary = CardDB.starter_decks[maxi(0, _ai_deck_opt.selected)].duplicate(true)
 	var cfg := {
 		"map_preset": _preset_ids[_preset_opt.selected],
-		"deck_budget": _budget_vals[_budget_opt.selected],
+		"deck_budget": WardeckValidator.BUDGETS[_budget_opt.selected],
 		"clock_seconds": _clock_vals[_clock_opt.selected],
-		"use_neural_ai": (_ai_engine_opt != null and _ai_engine_opt.selected == 1),
+		"solo_ai": _ai_engine_opt.get_selected_id(),
 	}
 	var res := NetworkManager.start_solo_match(pdeck, aideck, cfg)
 	if not res["ok"]:
 		NoirAudio.play_sfx("error")
-		_status_lbl.text = "[ ERROR ] " + str(res.get("error", "Cannot start match.")).to_upper()
+		_set_solo_status(str(res.get("error", "Cannot start match.")), false)
+
+
+func _game_port() -> int:
+	var raw := _port_edit.text.strip_edges()
+	if not raw.is_valid_int() or not NetworkManager.valid_game_port(int(raw)):
+		_on_net_error("Use a UDP game port from 1 to 65535 except %d." % NetworkManager.LAN_DISCOVERY_PORT)
+		return -1
+	return int(raw)
 
 
 func _on_host_pressed() -> void:
 	NoirAudio.play_sfx("click")
-	var port := int(_port_edit.text) if int(_port_edit.text) > 0 else NetworkManager.DEFAULT_PORT
+	var port := _game_port()
+	if port < 0 or _in_table():
+		return
+	_stop_scan()
 	var res := NetworkManager.host_lobby(
 		_room_name_edit.text.strip_edges(),
 		_preset_ids[_preset_opt.selected],
-		_budget_vals[_budget_opt.selected],
+		WardeckValidator.BUDGETS[_budget_opt.selected],
 		_clock_vals[_clock_opt.selected],
 		_all_access_chk.button_pressed,
 		port
@@ -991,49 +1057,120 @@ func _on_host_pressed() -> void:
 	if not res["ok"]:
 		NoirAudio.play_sfx("error")
 		_status_lbl.text = "[ HOST ERROR ] " + str(res.get("error", "")).to_upper()
-	_update_lobby_ui()
+		_update_lobby_ui()
 
 
 func _on_join_pressed() -> void:
 	NoirAudio.play_sfx("click")
-	var port := int(_port_edit.text) if int(_port_edit.text) > 0 else NetworkManager.DEFAULT_PORT
+	var port := _game_port()
+	if port < 0 or _in_table():
+		return
+	_stop_scan()
 	var res := NetworkManager.join_lobby(_ip_edit.text.strip_edges(), port)
 	if not res["ok"]:
 		NoirAudio.play_sfx("error")
 		_status_lbl.text = "[ JOIN ERROR ] " + str(res.get("error", "")).to_upper()
-	_update_lobby_ui()
+		_update_lobby_ui()
 
 
 func _on_ready_pressed() -> void:
+	if _ready_btn.disabled:
+		return
 	NoirAudio.play_sfx("deploy")
+	# A guest must keep the submitted deck selected until the host responds.
+	# Set this first because local validation and host acknowledgements can be synchronous.
+	_ready_pending = true
+	_refresh_briefing_widgets()
 	NetworkManager.submit_lobby_ready(_selected_player_deck(), str(ProfileStore.data.get("commander_name", "Commander")))
 
 
-func _on_lobby_updated(_l: Dictionary) -> void:
+func _on_lobby_updated(table: Dictionary) -> void:
+	if not _in_table():
+		return
+	_preset_opt.select(_preset_ids.find(str(table["map_preset"])))
+	var seconds := int(table["clock_seconds"])
+	if seconds not in _clock_vals:
+		_clock_vals.append(seconds)
+		_clock_opt.add_item("%d sec / player" % seconds)
+	_clock_opt.select(_clock_vals.find(seconds))
+	_budget_opt.select(WardeckValidator.BUDGETS.find(int(table["deck_budget"])))
+	_all_access_chk.set_pressed_no_signal(bool(table["all_access"]))
+	_room_name_edit.text = str(table["room_name"])
+	_port_edit.text = str(table["port"])
 	_update_lobby_ui()
 
 
 func _on_net_status(txt: String) -> void:
 	_status_lbl.text = "[ LINK // STATUS ] " + txt.to_upper()
-	_update_lobby_ui()
+	if not NetworkManager.lobby.has("players"):
+		_update_lobby_ui()
 
 
 func _on_net_error(msg: String) -> void:
+	if _ready_pending:
+		_ready_pending = false
+		_refresh_briefing_widgets()
 	NoirAudio.play_sfx("error")
 	_status_lbl.text = "[ REJECTED ] " + msg.to_upper()
 
 
 func _on_lan_room(room: Dictionary) -> void:
 	var ip := str(room.get("ip", ""))
-	if ip == "":
+	if not ip.is_valid_ip_address() or typeof(room.get("port")) not in [TYPE_INT, TYPE_FLOAT]:
 		return
-	_discovered_rooms[ip] = room
+	var port := int(room["port"])
+	if not NetworkManager.valid_game_port(port) or float(room["port"]) != port:
+		return
+	var address := "%s:%d" % [ip, port]
+	if typeof(room.get("players", 1)) not in [TYPE_INT, TYPE_FLOAT]:
+		return
+	var seats := int(room.get("players", 1))
+	if seats < 1 or seats > 2 or float(room.get("players", 1)) != seats:
+		return
+	var details := {
+		"ip": ip,
+		"port": port,
+		"players": seats,
+		"room_name": str(room.get("room_name", "Table")).left(40),
+		"map_preset": str(room.get("map_preset", "standard")).left(16),
+	}
+	var changed: bool = _discovered_rooms.get(address, {}).get("details", {}) != details
+	_discovered_rooms[address] = {"details": details, "seen": Time.get_ticks_msec()}
+	if changed:
+		_redraw_rooms()
+
+
+func _expire_rooms(now_ms: int = -1) -> void:
+	if now_ms < 0:
+		now_ms = Time.get_ticks_msec()
+	var previous := _discovered_rooms.size()
+	for address in _discovered_rooms.keys():
+		if now_ms - int(_discovered_rooms[address]["seen"]) > 3 * NetworkManager.BEACON_SECONDS * 1000:
+			_discovered_rooms.erase(address)
+	if previous != _discovered_rooms.size():
+		_redraw_rooms()
+
+
+func _stop_scan() -> void:
+	_scan_timer.stop()
+	NetworkManager.stop_lan_scan()
+	if not _discovered_rooms.is_empty():
+		_discovered_rooms.clear()
+		_redraw_rooms()
+
+
+func _redraw_rooms() -> void:
 	for ch in _lan_rooms_box.get_children():
+		if ch == _lan_empty_lbl:
+			continue
+		_lan_rooms_box.remove_child(ch)
 		ch.queue_free()
-	for rip in _discovered_rooms.keys():
-		var r: Dictionary = _discovered_rooms[rip]
+	_lan_empty_lbl.visible = _discovered_rooms.is_empty()
+	for address in _discovered_rooms:
+		var r: Dictionary = _discovered_rooms[address]["details"]
 		var btn := Button.new()
 		btn.text = ""
+		btn.disabled = int(r["players"]) == 2
 		btn.custom_minimum_size = Vector2(0, 34)
 		ThemePalette.apply_button_theme(btn, ThemePalette.SIGNAL_CYAN)
 		var pad := MarginContainer.new()
@@ -1048,32 +1185,51 @@ func _on_lan_room(room: Dictionary) -> void:
 		rhb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		pad.add_child(rhb)
 		for pair in [
-			[str(r.get("room_name", "Table")).to_upper(), 2.0, ThemePalette.INDUSTRIAL_WHITE],
-			["%s:%d" % [rip, int(r.get("port", 4550))], 1.4, ThemePalette.SIGNAL_CYAN],
-			[str(r.get("map_preset", "standard")).to_upper(), 1.0, ThemePalette.TEXT_MUTED],
-			["%d/2" % int(r.get("players", 1)), 0.6, ThemePalette.SIGNAL_VOLT],
+			[str(r["room_name"]).to_upper(), 2.0, ThemePalette.BONE_WHITE],
+			[address, 1.4, ThemePalette.SIGNAL_CYAN],
+			[str(r["map_preset"]).to_upper(), 1.0, ThemePalette.TEXT_MUTED],
+			["%d/2" % int(r["players"]), 0.6, ThemePalette.SIGNAL_VOLT],
 		]:
 			var l := Label.new()
 			l.text = str(pair[0])
+			l.clip_text = true
 			l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			l.size_flags_stretch_ratio = float(pair[1])
 			l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			ThemePalette.style_mono_label(l, 9, pair[2], true)
 			rhb.add_child(l)
 		btn.pressed.connect(func():
-			_ip_edit.text = rip
-			_port_edit.text = str(int(r.get("port", 4550)))
+			_ip_edit.text = r["ip"]
+			_port_edit.text = str(r["port"])
 			_on_join_pressed()
 		)
 		_lan_rooms_box.add_child(btn)
 
 
 func _update_lobby_ui() -> void:
-	var in_p2p := NetworkManager.mode == NetworkManager.Mode.HOST or NetworkManager.mode == NetworkManager.Mode.CLIENT
-	_ready_btn.disabled = not in_p2p
+	var in_p2p := _in_table()
+	for control in [_preset_opt, _clock_opt, _budget_opt, _all_access_chk, _host_btn, _join_btn, _tab_solo_btn]:
+		control.disabled = in_p2p
+	for edit in [_room_name_edit, _ip_edit, _port_edit]:
+		edit.editable = not in_p2p
 	_leave_btn.disabled = not in_p2p
+	_refresh_briefing_widgets()
+	if _p2p_host.visible and not in_p2p:
+		if _scan_timer.is_stopped():
+			if NetworkManager.start_lan_scan():
+				_scan_timer.start()
+				_lan_sig.text = "SCANNING"
+				_lan_empty_lbl.text = "Listening for local tables. You can also join directly by IP."
+			else:
+				_lan_sig.text = "UNAVAILABLE"
+				_lan_empty_lbl.text = "LAN scan unavailable. Join directly using the host IP and port."
+	else:
+		_stop_scan()
+		_lan_sig.text = "PAUSED"
+		_lan_empty_lbl.text = "LAN discovery paused while connected."
 
 	for ch in _seat_cards_hb.get_children():
+		_seat_cards_hb.remove_child(ch)
 		ch.queue_free()
 
 	var slot_data: Array = [{}, {}]
@@ -1133,7 +1289,7 @@ func _update_lobby_ui() -> void:
 		nm_l.text = str(pl.get("name", "AWAITING COMMANDER")).to_upper() if occupied else "STANDBY // UNLINKED"
 		nm_l.clip_text = true
 		nm_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		ThemePalette.style_header_label(nm_l, 16, ThemePalette.INDUSTRIAL_WHITE if occupied else ThemePalette.TEXT_FAINT)
+		ThemePalette.style_header_label(nm_l, 16, ThemePalette.BONE_WHITE if occupied else ThemePalette.TEXT_FAINT)
 		cvb.add_child(nm_l)
 
 		var facs: Array = pl.get("factions", [])

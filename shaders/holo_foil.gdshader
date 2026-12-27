@@ -54,13 +54,13 @@ void fragment() {
 		float bar_pos = fract(idle_t * 0.22 + eff_tilt.x * 0.35 + eff_tilt.y * 0.2);
 		float bar_dist = abs(fract(uv.x * 0.7 + uv.y * 0.55) - bar_pos);
 		bar_dist = min(bar_dist, 1.0 - bar_dist);
-		float glare = smoothstep(0.16, 0.0, bar_dist) * (0.45 + 0.55 * hover_boost);
+		float glare = (1.0 - smoothstep(0.0, 0.16, bar_dist)) * (0.45 + 0.55 * hover_boost);
 
 		// Secondary counter-sweeping laser wave for Epic Prismatic Holo
 		float wave2 = 0.0;
 		if (foil_tier >= 1.8) {
 			float b2 = abs(fract(uv.x * 0.5 - uv.y * 0.75 + idle_t * 0.3) - 0.5);
-			wave2 = smoothstep(0.12, 0.0, b2) * 0.5;
+			wave2 = (1.0 - smoothstep(0.0, 0.12, b2)) * 0.5;
 		}
 
 		// Micro-stardust glints reacting to tilt angle
@@ -68,14 +68,14 @@ void fragment() {
 		vec2 f = fract(uv * vec2(26.0, 34.0)) - vec2(0.5);
 		float rnd = hash21(grid);
 		float sparkle_phase = sin(rnd * 42.0 + TIME * 4.5 + dot(eff_tilt, vec2(9.0, 7.0)));
-		float sparkle = step(0.84, rnd) * smoothstep(0.28, 0.02, length(f)) * max(0.0, sparkle_phase);
+		float sparkle = step(0.84, rnd) * (1.0 - smoothstep(0.02, 0.28, length(f))) * max(0.0, sparkle_phase);
 		sparkle *= (foil_tier >= 1.8 ? 1.35 : 0.85);
 
 		// Edge rim mask if rendering over frame border
 		float edge_mask = 1.0;
 		if (is_frame_pass > 0.5) {
 			float border_d = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
-			edge_mask = smoothstep(0.09, 0.015, border_d);
+			edge_mask = 1.0 - smoothstep(0.015, 0.09, border_d);
 		}
 
 		float base_intensity = (foil_tier >= 1.8 ? 0.34 : (foil_tier >= 0.9 ? 0.24 : 0.16));

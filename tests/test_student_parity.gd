@@ -1,7 +1,7 @@
 extends SceneTree
 
-## Verifies bit-accurate numerical parity between PyTorch JadeMonsoonStudent and pure-GDScript DistilledNeuralAI.gd,
-## AND benchmarks pure-GDScript inference latency per turn!
+## Play a deterministic full match and time embedded inference. With
+## --dump-parity=PATH, save a real decision for ml/check_student.py.
 
 const DistilledAI = preload("res://src/ai/DistilledNeuralAI.gd")
 const ActionEnum = preload("res://src/ai/ActionEnumerator.gd")
@@ -28,15 +28,19 @@ func _run() -> void:
 		return
 	print("[PASS] Loaded pure-GDScript student weights: ", weights_path)
 
-	var cdb: Node = load("res://src/core/CardDB.gd").new()
+	var cdb: Node = root.get_node("CardDB")
 	cdb.ensure_loaded()
 	var eng := MatchEngine.new()
-	eng.init_match({
+	var init := eng.init_match({
 		"map_preset": "blitz",
 		"seed": 12345,
 		"decks": [cdb.starter_decks[0], cdb.starter_decks[2]],
 		"player_names": ["SkirmishAI", "DistilledStudent"],
 	}, cdb)
+	if not init["ok"]:
+		printerr("[FAIL] ", init["error"])
+		quit(1)
+		return
 
 	var turns := 0
 	var total_us := 0
@@ -46,11 +50,10 @@ func _run() -> void:
 	while eng.state["phase"] != "game_over" and steps < 1200:
 		steps += 1
 		var ph := str(eng.state["phase"])
-		if ph == "combat_resolved":
-			eng.execute_action(0, {"type": "CONTINUE_COMBAT"})
-			continue
 		var pidx := -1
-		if ph == "initiative_bid":
+		if ph == "combat_resolved":
+			pidx = 0
+		elif ph == "initiative_bid":
 			pidx = 0 if not bool(eng.state["players"][0]["bid_submitted"]) else 1
 		elif ph == "combat_order" or ph == "action":
 			pidx = int(eng.state["active_player"])
@@ -65,6 +68,10 @@ func _run() -> void:
 			var obs: Dictionary = ObsBuilder.build_observation(eng, 1, false)
 			var en: Dictionary = ActionEnum.enumerate(eng, 1, obs["view"])
 			var actions: Array[Dictionary] = en["actions"]
+			if actions.is_empty():
+				printerr("[FAIL] No legal action for student in ", ph)
+				quit(1)
+				return
 			if actions.size() == 1:
 				act = actions[0]
 			else:
@@ -73,12 +80,21 @@ func _run() -> void:
 				total_us += (Time.get_ticks_usec() - t0)
 				turns += 1
 				var bidx := int(scored["best_idx"])
+				if bidx < 0 or bidx >= actions.size() or not is_finite(scored["v_obs"]):
+					printerr("[FAIL] Invalid neural prediction")
+					quit(1)
+					return
 				act = actions[bidx]
 
-				# Dump first non-trivial action-phase state for exact PyTorch parity comparison!
+				# Include both the scores and their inputs. Python uses the exported
+				# quantized weights to isolate inference from quantization error.
 				if dump_path != "" and not parity_dumped and ph == "action" and actions.size() >= 10:
 					parity_dumped = true
 					var f := FileAccess.open(dump_path, FileAccess.WRITE)
+					if f == null:
+						printerr("[FAIL] Cannot write ", dump_path)
+						quit(1)
+						return
 					f.store_32(actions.size())
 					f.store_float(float(scored["v_obs"]))
 					f.store_buffer((scored["logits"] as PackedFloat32Array).to_byte_array())
@@ -88,7 +104,9 @@ func _run() -> void:
 					f.store_buffer((en["coords"] as PackedInt32Array).to_byte_array())
 					f.close()
 		else:
-			if ph == "initiative_bid":
+			if ph == "combat_resolved":
+				act = {"type": "CONTINUE_COMBAT"}
+			elif ph == "initiative_bid":
 				act = SkirmishAI.choose_initiative_bid(eng, 0)
 			elif ph == "combat_order":
 				act = SkirmishAI.choose_next_battle(eng, 0)
@@ -103,6 +121,14 @@ func _run() -> void:
 			quit(1)
 			return
 
+	if eng.state["phase"] != "game_over" or turns == 0 or eng.state["winner"] not in [0, 1]:
+		printerr("[FAIL] Student match did not finish after ", steps, " steps")
+		quit(1)
+		return
+	if dump_path != "" and not parity_dumped:
+		printerr("[FAIL] No suitable decision for numerical comparison")
+		quit(1)
+		return
 	var avg_ms := float(total_us) / (1000.0 * maxf(1.0, float(turns)))
 	var w := int(eng.state["winner"])
 	print("[PASS] Pure-GDScript Student match finished in %d steps (Round %d) | Winner: %s" % [

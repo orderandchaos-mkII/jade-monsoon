@@ -1,30 +1,12 @@
-extends Control
+extends "res://tests/screen_capture.gd"
 
-## Captures real GPU-rendered 1280x720 screenshots of every screen to scratch/ for visual QA!
-
-var out_dir: String = "/Users/orderandchaos/.gemini/antigravity-cli/brain/ca1eb4a9-af9b-4c79-bb98-e1fcc7c32fb6/scratch"
-
-
-func _ready() -> void:
-	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
-	var env_dir := OS.get_environment("SNAP_OUT_DIR")
-	if env_dir != "":
-		out_dir = env_dir
-	call_deferred("_run")
-
-
-func _snap(filename: String) -> void:
-	await get_tree().process_frame
-	await get_tree().process_frame
-	await RenderingServer.frame_post_draw
-	var img := get_viewport().get_texture().get_image()
-	DirAccess.make_dir_recursive_absolute(out_dir)
-	img.save_png(out_dir + "/" + filename)
-	print("Saved screenshot: ", filename, " (", img.get_width(), "x", img.get_height(), ")")
+## Captures real GPU-rendered 1280x720 screenshots of every screen for visual QA.
 
 
 func _run() -> void:
-	ProfileStore.reset_for_testing("user://qa_snap_profile.json")
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	ProfileStore.reset_for_testing()
+	await _check_foil_bounds()
 	var main_packed: PackedScene = load("res://scenes/Main.tscn")
 	var main_inst := main_packed.instantiate()
 	add_child(main_inst)
@@ -35,9 +17,7 @@ func _run() -> void:
 
 	if OS.get_environment("SNAP_FILTER") == "tutorial":
 		await _run_tutorial_snaps(main_inst)
-		NetworkManager.disconnect_session()
-		DirAccess.remove_absolute(ProjectSettings.globalize_path("user://qa_snap_profile.json"))
-		get_tree().quit(0)
+		await _finish()
 		return
 
 	# 2. Pack Shop Pedestal (Act I — sealed ordnance pouch + manifest spec card!)
@@ -82,7 +62,12 @@ func _run() -> void:
 	var max_card_drift := 0.0
 	for ci in range(mini(pre_positions.size(), ps._revealed_widgets.size())):
 		max_card_drift = maxf(max_card_drift, pre_positions[ci].distance_to(ps._revealed_widgets[ci].position))
-	print("DRIFT CHECK -> stage_rects equal: ", rect_pedestal.is_equal_approx(rect_unsealing) and rect_pedestal.is_equal_approx(rect_backs) and rect_pedestal.is_equal_approx(rect_midflip) and rect_pedestal.is_equal_approx(rect_complete), " | rect=", rect_pedestal, " | max_card_drift=", max_card_drift)
+	var stable := true
+	for rect in [rect_unsealing, rect_backs, rect_midflip, rect_complete]:
+		stable = stable and rect_pedestal.is_equal_approx(rect)
+	print("DRIFT CHECK -> stage_rects equal: ", stable, " | rect=", rect_pedestal, " | max_card_drift=", max_card_drift)
+	if not stable or not is_zero_approx(max_card_drift) or pre_positions.size() != 5 or ps._flipped_count != 5 or ps._mode != PackShopView.StageMode.COMPLETE:
+		_fail("Pack layout moved or the reveal did not finish")
 	var pack_stages: Array = ps._revealed_widgets
 	if pack_stages.size() >= 3:
 		pack_stages[1].set_forced_tilt(Vector2(-0.75, -0.25), 0.9)
@@ -130,13 +115,13 @@ func _run() -> void:
 	await get_tree().create_timer(0.22).timeout
 	main_inst._current_screen._board.center_board()
 	# Allocate 2 bonus dice so the live 8-slot dice meter & 4-col resource cards show active state!
-	main_inst._current_screen._try_increment_bid("manpower")
-	main_inst._current_screen._try_increment_bid("juice")
+	main_inst._current_screen._bid_modal.try_increment("manpower")
+	main_inst._current_screen._bid_modal.try_increment("juice")
 	await get_tree().create_timer(0.12).timeout
 	await _snap("13_initiative_bid.png")
 
 	NetworkManager.send_match_action({"type": "BID_INITIATIVE", "bid": {"manpower": 2, "juice": 1}})
-	NetworkManager.engine.execute_action(1, {"type": "BID_INITIATIVE", "bid": {}})
+	_play(NetworkManager.engine, 1, {"type": "BID_INITIATIVE", "bid": {}})
 	NetworkManager._push_views_to_all()
 	await get_tree().create_timer(0.25).timeout
 	# Deploy a unit and Hero near HQ so we visually QA enlarged portrait tokens, hero star, supply perimeter & hand!
@@ -220,8 +205,8 @@ func _run() -> void:
 	# 7. After-Action Debrief Modal QA
 	eng.state["phase"] = "game_over"
 	eng.state["winner"] = 0
-	eng.state["players"][0]["vp"] = 28
-	eng.state["players"][1]["vp"] = 19
+	eng.state["players"][0]["vp"] = 14
+	eng.state["players"][1]["vp"] = 9
 	eng.state["win_type"] = "vp"
 	eng.state["win_reason"] = "Commander reached 14 Victory Points (14–9)."
 	NetworkManager._push_views_to_all()
@@ -231,9 +216,65 @@ func _run() -> void:
 	# 8. Guided Field Bootcamp Tutorial QA (Spotlights on Bid, Hand Card, Hex Arrow, Combat Fate & Counter!)
 	await _run_tutorial_snaps(main_inst)
 
-	NetworkManager.disconnect_session()
-	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://qa_snap_profile.json"))
-	get_tree().quit(0)
+	await _finish()
+
+
+func _check_foil_bounds() -> void:
+	# A transparent texture renders just the shadow and cardstock edge. Pixels
+	# unchanged by adding the matte face must also be unchanged by the foil.
+	var stage := SubViewport.new()
+	stage.size = Vector2i(160, 216)
+	stage.transparent_bg = true
+	stage.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(stage)
+	var face := TextureRect.new()
+	var blank := Image.create(8, 8, false, Image.FORMAT_RGBA8)
+	var transparent := ImageTexture.create_from_image(blank)
+	blank.fill(Color.GRAY)
+	var gray := ImageTexture.create_from_image(blank)
+	face.size = stage.size
+	var material := ShaderMaterial.new()
+	material.shader = preload("res://shaders/card_3d_stage.gdshader")
+	material.set_shader_parameter("hover_lift", 1.0)
+	face.material = material
+	stage.add_child(face)
+	for tilt in [Vector2.ZERO, Vector2(-0.23, 0.31), Vector2(0.21, -0.32)]:
+		material.set_shader_parameter("rot_rad", tilt)
+		material.set_shader_parameter("holo_style", 0)
+		face.texture = transparent
+		var shadow := await _read_foil_stage(stage)
+		face.texture = gray
+		var matte := await _read_foil_stage(stage)
+		var center := stage.size / 2
+		var middle := matte.get_pixelv(center)
+		if middle.a < 0.99 or middle == shadow.get_pixelv(center) or matte.get_pixel(0, 0).a > 0.0:
+			_fail("Foil test needs an opaque card and transparent background")
+			stage.queue_free()
+			return
+		for style in range(1, 5):
+			material.set_shader_parameter("holo_style", style)
+			var frame := await _read_foil_stage(stage)
+			var changed_inside := false
+			for y in stage.size.y:
+				for x in stage.size.x:
+					var base := matte.get_pixel(x, y)
+					if base == frame.get_pixel(x, y):
+						continue
+					if base == shadow.get_pixel(x, y):
+						_fail("Foil style %d extends outside the card at tilt %s" % [style, tilt])
+						stage.queue_free()
+						return
+					changed_inside = true
+			if not changed_inside:
+				_fail("Foil style %d lost its surface effect at tilt %s" % [style, tilt])
+	stage.queue_free()
+	print("Checked foil bounds at three tilts across all four styles")
+
+
+func _read_foil_stage(stage: SubViewport) -> Image:
+	await get_tree().process_frame
+	RenderingServer.force_draw(false)
+	return stage.get_texture().get_image()
 
 
 func _run_tutorial_snaps(main_inst: Node) -> void:
@@ -251,7 +292,7 @@ func _run_tutorial_snaps(main_inst: Node) -> void:
 	var teng := NetworkManager.engine
 	var ttut := NetworkManager.tutorial
 	var e1 := ttut.choose_enemy_action(teng)
-	teng.execute_action(1, e1)
+	_play(teng, 1, e1)
 	ttut.on_action_executed(teng, 1, e1)
 	NetworkManager._ai_timer = 99.0
 	NetworkManager._push_views_to_all()
@@ -298,16 +339,16 @@ func _run_tutorial_snaps(main_inst: Node) -> void:
 	for _k in range(5):
 		if teng.state["phase"] == "action" and int(teng.state["active_player"]) == 1:
 			var ea := ttut.choose_enemy_action(teng)
-			teng.execute_action(1, ea)
+			_play(teng, 1, ea)
 			ttut.on_action_executed(teng, 1, ea)
 	NetworkManager.send_match_action({"type": "BID_INITIATIVE", "bid": {}})
 	var eb2 := ttut.choose_enemy_action(teng)
-	teng.execute_action(1, eb2)
+	_play(teng, 1, eb2)
 	ttut.on_action_executed(teng, 1, eb2)
 	NetworkManager.send_match_action({"type": "MOVE_ARMY", "army_id": a_tut, "target_key": "3,2"})
 	NetworkManager.send_match_action({"type": "END_ACTION_PHASE"})
 	var ea2 := ttut.choose_enemy_action(teng)
-	teng.execute_action(1, ea2)
+	_play(teng, 1, ea2)
 	ttut.on_action_executed(teng, 1, ea2)
 	NetworkManager._ai_timer = 99.0
 	NetworkManager._push_views_to_all()
@@ -316,7 +357,7 @@ func _run_tutorial_snaps(main_inst: Node) -> void:
 
 	NetworkManager.send_match_action({"type": "COMBAT_RESPONSE", "choice": "pass"})
 	var ec1 := ttut.choose_enemy_action(teng)
-	teng.execute_action(1, ec1)
+	_play(teng, 1, ec1)
 	ttut.on_action_executed(teng, 1, ec1)
 	NetworkManager._ai_timer = 99.0
 	NetworkManager._push_views_to_all()
@@ -325,7 +366,7 @@ func _run_tutorial_snaps(main_inst: Node) -> void:
 
 	NetworkManager.send_match_action({"type": "COMBAT_RESPONSE", "choice": "fate"})
 	var ec2 := ttut.choose_enemy_action(teng)
-	teng.execute_action(1, ec2)
+	_play(teng, 1, ec2)
 	ttut.on_action_executed(teng, 1, ec2)
 	NetworkManager._ai_timer = 99.0
 	NetworkManager._push_views_to_all()

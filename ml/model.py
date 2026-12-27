@@ -2,18 +2,39 @@
 1) JadeMonsoonTeacher (~2.4M params): Hex-Grid Squeeze-Excitation ResNet + Spatial-Gather
    Candidate-Action Set-Transformer + Dual Asymmetric Value Heads (desktop / Colab).
 2) JadeMonsoonStudent (~120K params): Compact MLP candidate-action scorer over global_vec +
-   action_feats, designed for pure-GDScript WebAssembly distillation later.
+   action_feats, exported to the GDScript inference runtime.
 """
 
 from __future__ import annotations
 
 from typing import Dict, Tuple
+import warnings
 
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
 from protocol import ACTION_DIM, CRITIC_DIM, GLOBAL_DIM, GRID_C, GRID_H, GRID_W
+
+
+def select_device(requested: str = "auto") -> torch.device:
+    """Prefer CUDA or Metal for training and evaluation, respecting explicit device choices."""
+    if requested != "auto":
+        return torch.device(requested)
+    if torch.cuda.is_available():
+        return torch.device("cuda")
+    if torch.backends.mps.is_available():
+        # Metal can be present but reject the PyTorch build's shader version.
+        # Exercise the tensor copy required by load_state_dict and synchronize it.
+        try:
+            probe = torch.ones(2, device="mps")
+            probe.clone().sum().item()
+        except RuntimeError:
+            warnings.warn("Metal tensor operations failed. Using CPU. Pass --device cpu to skip the probe.",
+                          RuntimeWarning, stacklevel=2)
+        else:
+            return torch.device("mps")
+    return torch.device("cpu")
 
 
 class SEResBlock(nn.Module):

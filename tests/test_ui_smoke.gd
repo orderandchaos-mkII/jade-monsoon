@@ -22,7 +22,7 @@ func _ready() -> void:
 
 func _run() -> void:
 	print("=== JADE MONSOON UI & SCENE SMOKE TEST ===")
-	ProfileStore.reset_for_testing("user://ui_smoke_profile.json")
+	ProfileStore.reset_for_testing()
 
 	var main_packed: PackedScene = load("res://scenes/Main.tscn")
 	_assert(main_packed != null, "Loaded res://scenes/Main.tscn")
@@ -30,6 +30,16 @@ func _run() -> void:
 	add_child(main_inst)
 	await get_tree().process_frame
 	_assert(main_inst._current_screen is MainMenuView, "Mounted MainMenuView cleanly")
+
+	var hub: MainMenuView = main_inst._current_screen
+	ProfileStore.last_save_error = "Test write error"
+	ProfileStore.recovery_path = "user://example.corrupt"
+	hub.refresh()
+	_assert(hub._save_notice.visible and hub._save_notice.text.contains("Test write error") and hub._save_notice.text.contains("example.corrupt"), "Hub displays save failures and recovery location")
+	ProfileStore.last_save_error = ""
+	ProfileStore.recovery_path = ""
+	hub.refresh()
+	_assert(not hub._save_notice.visible, "No warning for a healthy save")
 
 	# Exercise LobbyView
 	main_inst._show_lobby()
@@ -48,12 +58,32 @@ func _run() -> void:
 	main_inst._current_screen._open_pack("supply_drop", true)
 	_assert(ProfileStore.data["unopened_packs"].size() == 2, "PackShopView opened Welcome Pack cleanly")
 
+	var shop: PackShopView = main_inst._current_screen
+	shop._open_pack("supply_drop", true)
+	shop._open_pack("faction_solari", false)
+	_assert(shop._buy_open_btn.disabled and shop._open_free_btn.disabled and ProfileStore.data.unopened_packs.size() == 2 and ProfileStore.data.scrip == 250, "An unfinished reveal blocks repeat purchases")
+	shop._flip_all_cards()
+	_assert(shop._flipped_count == 5 and not shop._open_free_btn.disabled and not shop._buy_open_btn.disabled, "Revealing all cards restores purchases")
+
 	# Exercise Holographic Foil CardInspectModal on an Epic with bespoke art
 	var epic_card := CardDB.get_card("sol_dreadnought")
 	main_inst._current_screen._inspect_modal.show_card(epic_card, true, true)
 	await get_tree().process_frame
 	_assert(main_inst._current_screen._inspect_modal.visible, "CardInspectModal displays Foil Epic showcase cleanly")
-	main_inst._current_screen._inspect_modal.close()
+	var modal: CardInspectModal = main_inst._current_screen._inspect_modal
+	var heavy_armor := false
+	for button: Button in modal.find_children("*", "Button", true, false):
+		if button.text == CardText.label("heavy_armor"):
+			button.grab_focus()
+			for line: Label in modal.find_children("*", "Label", true, false):
+				if line.text == CardText.ABILITIES["heavy_armor"]:
+					heavy_armor = button.button_pressed
+			break
+	_assert(heavy_armor, "Focusing an ability switches the card dossier to its rule")
+	modal.close()
+	main_inst._show_main_menu()
+	await get_tree().process_frame
+	_assert(CardDB._art_cache.keys().all(func(path): return not path.contains("/cards/") and not path.contains("/depth/")), "Returning to the menu releases card textures")
 
 	# Start Solo Match -> verify MatchView attaches & renders view
 	var pdeck := ProfileStore.decorate_deck_with_foils(CardDB.starter_decks[0])
@@ -72,7 +102,7 @@ func _run() -> void:
 	# Verify hex selection & inspector rendering on HQ hex
 	var hq_key := str(NetworkManager.current_view["players"][0]["hq_key"])
 	main_inst._current_screen._on_hex_clicked(hq_key, MOUSE_BUTTON_LEFT)
-	_assert(main_inst._current_screen._inspect_title.text.contains(hq_key), "MatchView inspector renders clicked HQ hex")
+	_assert(main_inst._current_screen._inspector.title_label.text.contains(hq_key), "MatchView inspector renders clicked HQ hex")
 
 	# Exercise Advanced Ops Tutorial UI mounting & Enclave spotlight
 	var adv_res := NetworkManager.start_tutorial(TutorialController.ADVANCED_SCRIPT_PATH)
@@ -80,7 +110,6 @@ func _run() -> void:
 	_assert(adv_res["ok"] and main_inst._current_screen is MatchView, "Mounted Advanced Ops Tutorial cleanly on MatchView")
 
 	NetworkManager.disconnect_session()
-	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://ui_smoke_profile.json"))
 
 	print("=== UI SMOKE RESULTS: %d passed, %d failed ===" % [_passed, _failed])
 	get_tree().quit(0 if _failed == 0 else 1)

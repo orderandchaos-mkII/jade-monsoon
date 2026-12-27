@@ -4,11 +4,50 @@ extends RefCounted
 ## Validates 1-3 faction Wardecks against budget, card count, tier coalition rules, and optional ownership.
 
 const DEFAULT_BUDGET := 200
+const BUDGETS := [150, DEFAULT_BUDGET, 250]
 const MIN_CARDS := 30
 const MAX_CARDS := 45
 const MAX_COPIES_STANDARD := 3
 const MAX_COPIES_UNIQUE := 1
 const DECK_CODE_PREFIX := "JM1:"
+
+
+static func budget_for(deck: Dictionary) -> int:
+	var budget = deck.get("budget", DEFAULT_BUDGET)
+	return int(budget) if _valid_budget(budget) else DEFAULT_BUDGET
+
+
+static func _valid_budget(value: Variant) -> bool:
+	return _whole_count(value, BUDGETS[0], BUDGETS[-1]) and int(value) in BUDGETS
+
+
+static func _whole_count(value: Variant, minimum: int, maximum: int) -> bool:
+	# JSON numbers arrive as floats. Never round a fractional card into a legal copy.
+	return (value is float or value is int) and value >= minimum and value <= maximum and int(value) == value
+
+
+static func format_error(deck: Dictionary) -> String:
+	# Deck codes, old saves and remote submissions are untyped. Check the shape
+	# before UI code indexes the first faction or the engine expands the deck.
+	if not deck.get("factions") is Array or deck["factions"].is_empty():
+		return "Select at least one faction."
+	for faction in deck["factions"]:
+		if not faction is String or faction.is_empty():
+			return "Invalid coalition."
+	if not deck.get("primary_faction") is String or deck["primary_faction"].is_empty() or not deck.get("hq_id") is String:
+		return "Choose a primary faction and HQ."
+	if not deck.get("name", "") is String or not deck.get("cards") is Array:
+		return "Invalid Wardeck name or card list."
+	if not deck.get("hq_foil", false) is bool:
+		return "Invalid HQ foil."
+	for entry in deck["cards"]:
+		if not entry is Dictionary or not entry.get("id") is String:
+			return "Invalid Wardeck entry."
+		if not _whole_count(entry.get("count"), 1, MAX_CARDS):
+			return "Invalid copy count for %s." % entry["id"]
+		if not _whole_count(entry.get("foil_count", 0), 0, int(entry["count"])):
+			return "Invalid foil count for %s." % entry["id"]
+	return ""
 
 
 static func validate(
@@ -20,16 +59,20 @@ static func validate(
 ) -> Dictionary:
 	card_db.ensure_loaded()
 	var errors: Array[String] = []
+	var malformed := format_error(deck)
+	if malformed != "":
+		errors.append(malformed)
+		deck = {}
 	var factions_raw: Array = deck.get("factions", [])
 	var factions: Array[String] = []
 	for f in factions_raw:
 		var fid := str(f)
-		if not factions.has(fid):
+		if factions.has(fid):
+			errors.append("Duplicate faction: %s" % fid)
+		else:
 			factions.append(fid)
 
 	var primary_faction := str(deck.get("primary_faction", ""))
-	if primary_faction == "" and not factions.is_empty():
-		primary_faction = factions[0]
 
 	if factions.size() < 1 or factions.size() > 3:
 		errors.append("Coalition must include between 1 and 3 factions (found %d)." % factions.size())
@@ -51,7 +94,7 @@ static func validate(
 			errors.append("HQ slot must be an HQ card (%s is %s)." % [hq_id, str(hq_card.get("card_type", ""))])
 		if str(hq_card.get("faction", "")) != primary_faction:
 			errors.append("HQ '%s' must belong to Primary Faction '%s'." % [str(hq_card.get("name", hq_id)), primary_faction])
-		if enforce_collection and int(owned_collection.get(hq_id, 0)) < 1:
+		if enforce_collection and not _whole_count(owned_collection.get(hq_id), 1, MAX_COPIES_STANDARD):
 			errors.append("You do not own HQ card: %s" % str(hq_card.get("name", hq_id)))
 
 	var coalition_size := factions.size()
@@ -64,8 +107,6 @@ static func validate(
 	for entry in deck.get("cards", []):
 		var cid := str(entry.get("id", ""))
 		var cnt := int(entry.get("count", 0))
-		if cnt <= 0:
-			continue
 		var card: Dictionary = card_db.get_card(cid)
 		if card.is_empty():
 			errors.append("Unknown card ID in deck: %s" % cid)
@@ -109,7 +150,8 @@ static func validate(
 			errors.append("Too many copies of '%s' (%d/%d)." % [str(card.get("name", cid)), int(seen_counts[cid]), max_allowed])
 
 		if enforce_collection:
-			var owned := int(owned_collection.get(cid, 0))
+			var available = owned_collection.get(cid, 0)
+			var owned := int(available) if _whole_count(available, 0, MAX_COPIES_STANDARD) else 0
 			if int(seen_counts[cid]) > owned:
 				errors.append("Insufficient owned copies of '%s' (need %d, own %d)." % [str(card.get("name", cid)), int(seen_counts[cid]), owned])
 
@@ -168,12 +210,16 @@ static func is_card_legal_for_coalition(card: Dictionary, coalition: Array, prim
 
 
 static func encode_deck_code(deck: Dictionary) -> String:
+	var cards: Array = []
+	for entry in deck.get("cards", []):
+		cards.append({"id": entry["id"], "count": entry["count"]})
 	var compact := {
 		"n": str(deck.get("name", "Custom Wardeck")),
 		"p": str(deck.get("primary_faction", "")),
 		"f": deck.get("factions", []),
 		"h": str(deck.get("hq_id", "")),
-		"c": deck.get("cards", []),
+		"c": cards,
+		"b": budget_for(deck),
 	}
 	var json_str := JSON.stringify(compact)
 	return DECK_CODE_PREFIX + Marshalls.utf8_to_base64(json_str)
@@ -181,18 +227,40 @@ static func encode_deck_code(deck: Dictionary) -> String:
 
 static func decode_deck_code(code: String) -> Dictionary:
 	var trimmed := code.strip_edges()
-	if not trimmed.begins_with(DECK_CODE_PREFIX):
+	if not trimmed.begins_with(DECK_CODE_PREFIX) or trimmed.length() > 16384:
 		return {}
 	var b64 := trimmed.substr(DECK_CODE_PREFIX.length())
+	if b64.is_empty() or b64.length() % 4 != 0:
+		return {}
+	for ch in b64:
+		if not ch in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=":
+			return {}
 	var json_str := Marshalls.base64_to_utf8(b64)
 	var parsed = JSON.parse_string(json_str)
-	if not (parsed is Dictionary):
+	if not parsed is Dictionary or not _valid_budget(parsed.get("b", DEFAULT_BUDGET)):
 		return {}
-	return {
-		"id": "imported_%d" % Time.get_unix_time_from_system(),
-		"name": str(parsed.get("n", "Imported Wardeck")),
-		"primary_faction": str(parsed.get("p", "")),
-		"factions": parsed.get("f", []),
-		"hq_id": str(parsed.get("h", "")),
-		"cards": parsed.get("c", []),
+	# Legacy shares without a primary used the first coalition member.
+	if not parsed.has("p") and parsed.get("f") is Array and not parsed["f"].is_empty():
+		parsed["p"] = parsed["f"][0]
+	var deck := {
+		"id": "imported_%d" % int(Time.get_unix_time_from_system() * 1000000),
+		"name": parsed.get("n", "Imported Wardeck"),
+		"primary_faction": parsed.get("p"),
+		"factions": parsed.get("f"),
+		"hq_id": parsed.get("h"),
+		"cards": parsed.get("c"),
+		"budget": int(parsed.get("b", DEFAULT_BUDGET)),
 	}
+	if format_error(deck) != "" or not deck["factions"].has(deck["primary_faction"]):
+		return {}
+	# Merge repeated entries once so editing, copy limits and ownership agree.
+	var counts := {}
+	for entry in deck["cards"]:
+		var cid: String = entry["id"]
+		counts[cid] = int(counts.get(cid, 0)) + int(entry["count"])
+		if int(counts[cid]) > MAX_COPIES_STANDARD:
+			return {}
+	deck["cards"] = []
+	for cid in counts:
+		deck["cards"].append({"id": cid, "count": counts[cid]})
+	return deck

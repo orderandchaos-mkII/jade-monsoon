@@ -56,19 +56,28 @@ static func choose_initiative_bid(engine: MatchEngine, ai_idx: int) -> Dictionar
 
 	var target_spend := MatchEngine.initiative_cost_for_bonus_dice(want_dice)
 	var bid := {"manpower": 0, "alloy": 0, "juice": 0, "resin": 0}
+	var keep_unit := _needs_deployment(engine.state, ai_idx)
+	var remaining := res.duplicate()
 	for _i in range(target_spend):
 		var best_k := ""
 		var best_score := -999
 		for rk in ["manpower", "alloy", "juice", "resin"]:
-			var avail := int(res[rk]) - int(bid[rk])
+			var avail := int(remaining[rk])
 			if avail <= 1:
 				continue
+			if keep_unit:
+				remaining[rk] = avail - 1
+				var still_playable := _can_field_unit(p, remaining, MatchEngine.RUNNERUP_AP)
+				remaining[rk] = avail
+				if not still_playable:
+					continue
 			var sc := avail * 3 - int(hand_need[rk]) * 2 - (3 if rk == "resin" else 0)
 			if sc > best_score:
 				best_score = sc
 				best_k = rk
 		if best_k != "":
-			bid[best_k] = int(bid[best_k]) + 1
+			bid[best_k] += 1
+			remaining[best_k] -= 1
 		else:
 			break
 	# Ensure total spent matches an exact bonus-die threshold (zero wasted partial spend!)
@@ -85,7 +94,7 @@ static func choose_initiative_bid(engine: MatchEngine, ai_idx: int) -> Dictionar
 
 
 static func choose_next_battle(engine: MatchEngine, ai_idx: int) -> Dictionary:
-	var battles: Array = engine.state.get("contested_battles", [])
+	var battles := FogOfWar.involved_battles(engine.state, ai_idx)
 	if battles.is_empty():
 		return {"type": "CONTINUE_COMBAT"}
 	var best_idx := 0
@@ -109,7 +118,6 @@ static func choose_combat_response(engine: MatchEngine, ai_idx: int) -> Dictiona
 	var side := str(combat.get("awaiting_priority", ""))
 	var stage := str(combat.get("stage", "pre_combat"))
 	var p: Dictionary = engine.state["players"][ai_idx]
-	var stack: Array = combat.get("stack", [])
 
 	# 1. Counter-ECM if opponent just placed an uncountered high-impact card on top of the Stack!
 	var top_enemy_item: Dictionary = CombatResolver.get_top_counter_target(combat, side)
@@ -130,9 +138,11 @@ static func choose_combat_response(engine: MatchEngine, ai_idx: int) -> Dictiona
 	var is_att := (side == "attacker")
 	var my_units: Array = (combat["att_front"] + combat["att_back"]) if is_att else (combat["def_front"] + combat["def_back"])
 	var opp_units: Array = (combat["def_front"] + combat["def_back"]) if is_att else (combat["att_front"] + combat["att_back"])
-	var my_front_hp := int(my_units[0].get("hp", 3)) if not my_units.is_empty() else 3
-	var opp_front_hp := int(opp_units[0].get("hp", 3)) if not opp_units.is_empty() else 3
-	var opp_total_hp := 0
+	var my_hero: Dictionary = combat["att_hero"] if is_att else combat["def_hero"]
+	var opp_hero: Dictionary = combat["def_hero"] if is_att else combat["att_hero"]
+	var my_front_hp := int(my_units[0]["hp"]) if not my_units.is_empty() else int(my_hero.get("hp", 0))
+	var opp_front_hp := int(opp_units[0]["hp"]) if not opp_units.is_empty() else int(opp_hero.get("hp", 0))
+	var opp_total_hp := int(opp_hero.get("hp", 0))
 	for ou in opp_units:
 		opp_total_hp += int(ou.get("hp", 2))
 
@@ -187,7 +197,7 @@ static func choose_combat_response(engine: MatchEngine, ai_idx: int) -> Dictiona
 			should_fate = true
 		elif is_att and opp_taking < opp_total_hp and opp_taking <= 2:
 			should_fate = true
-		if should_fate:
+		if should_fate and not CombatResolver.fate_reroll_indices(combat, side).is_empty():
 			return {"type": "COMBAT_RESPONSE", "choice": "fate"}
 
 	# 4. Score Post-Roll Combat Tactics / Wards / Strikes against actual damage & lethality!
@@ -240,15 +250,62 @@ static func choose_combat_response(engine: MatchEngine, ai_idx: int) -> Dictiona
 	return {"type": "COMBAT_RESPONSE", "choice": "pass"}
 
 
+# Reserve enough resources for one unit or hero when we have no army.
+static func _can_field_unit(player: Dictionary, resources: Dictionary, ap: int) -> bool:
+	for card in player["hand"]:
+		if card["card_type"] in ["unit", "hero"] and int(card.get("ap_cost", 1)) <= ap and MatchEngine.can_afford(resources, card.get("cost", {})):
+			return true
+	return false
+
+
+static func _needs_deployment(state: Dictionary, ai_idx: int) -> bool:
+	for army in state["armies"].values():
+		if int(army["owner"]) == ai_idx:
+			return false
+	var p: Dictionary = state["players"][ai_idx]
+	var ap := MatchEngine.RUNNERUP_AP if state["phase"] == "initiative_bid" else int(p["ap"])
+	return _can_field_unit(p, p["resources"], ap)
+
+
+static func _can_play_before_deploy(player: Dictionary, card: Dictionary, keep_unit: bool) -> bool:
+	var cost: Dictionary = card.get("cost", {})
+	var ap := 0 if card.get("timing") == "action_or_pre" else int(card.get("ap_cost", 1))
+	if ap > int(player["ap"]) or not MatchEngine.can_afford(player["resources"], cost):
+		return false
+	if not keep_unit:
+		return true
+	var remaining: Dictionary = player["resources"].duplicate()
+	var gain: Dictionary = card.get("effect", {}).get("resources", {})
+	for resource in remaining:
+		remaining[resource] += int(gain.get(resource, 0)) - int(cost.get(resource, 0))
+	return _can_field_unit(player, remaining, int(player["ap"]) - ap)
+
+
 static func choose_next_action(engine: MatchEngine, ai_idx: int) -> Dictionary:
 	var p: Dictionary = engine.state["players"][ai_idx]
 	if int(p["ap"]) <= 0:
 		return {"type": "END_ACTION_PHASE"}
 
+	var keep_unit := _needs_deployment(engine.state, ai_idx)
 	var supplied := engine.compute_supplied_hexes(ai_idx)
-	var tiles: Dictionary = engine.state["map"]["tiles"]
+	# Score the same contacts and objectives the player can see. The engine
+	# remains authoritative for legality, including blocked movement.
+	var view := engine.get_view_for_player(ai_idx)
+	var tiles: Dictionary = view["map"]["tiles"]
+	var detected: Dictionary = view["armies"]
+	var enemy_idx := 1 - ai_idx
+	var enemy_hq_pos := FogOfWar.estimated_enemy_hq(view, ai_idx)
 	var hq_key := str(p["hq_key"])
 	var hq_pos := HexMath.parse_key(hq_key)
+
+	var can_draw: bool = (p["hand"].size() < int(view["players"][ai_idx]["hand_limit"])
+		and int(p.get("ap_draws_this_round", 0)) < MatchEngine.MAX_AP_DRAWS_PER_TURN
+		and not p["deck"].is_empty())
+	# An opening hand of only facilities and operations can leave the HQ undefended.
+	# Take the paid draw before spending the resources a new unit would need.
+	if can_draw and engine.state.round == 1 and p.stats.units_deployed == 0 and p.hand.size() >= MatchEngine.OPENING_HAND_SIZE:
+		if not p.hand.any(func(c): return c.card_type in ["unit", "hero"]):
+			return {"type": "DRAW_CARD"}
 
 	# 0. Call an Action-Phase Supply Drop Event or Market Exchange Conversion (0 AP economic boost!)
 	var tot_res: int = int(p["resources"]["manpower"]) + int(p["resources"]["alloy"]) + int(p["resources"]["juice"]) + int(p["resources"]["resin"])
@@ -256,11 +313,11 @@ static func choose_next_action(engine: MatchEngine, ai_idx: int) -> Dictionary:
 		for i in range(p["hand"].size()):
 			var c: Dictionary = p["hand"][i]
 			if str(c.get("card_type", "")) == "event" and str(c.get("timing", "")) == "action_or_pre":
-				if _can_afford(p["resources"], c.get("cost", {})):
+				if _can_play_before_deploy(p, c, keep_unit):
 					return {"type": "PLAY_SUPPLY_DROP", "card_index": i}
 
 	# 0b. Black-Market Resource Converter: trade abundant surplus (>=6) into scarce resource (<=2) for 0 AP!
-	if not bool(p.get("market_used_this_round", false)) and engine._player_has_facility_kind(ai_idx, "market"):
+	if not keep_unit and not bool(p.get("market_used_this_round", false)) and engine._player_has_facility_kind(ai_idx, "market"):
 		var max_rk := ""
 		var max_rv := 5
 		var min_rk := ""
@@ -277,35 +334,34 @@ static func choose_next_action(engine: MatchEngine, ai_idx: int) -> Dictionary:
 			return {"type": "CONVERT_RESOURCE", "from": max_rk, "to": min_rk}
 
 	# 0c. Smart Action-Phase Operations (only trigger weather counters vs relevant enemy doctrines; salvage when corpse exists!)
-	var enemy_idx_op := 1 - ai_idx
 	for i in range(p["hand"].size()):
 		var c: Dictionary = p["hand"][i]
 		if str(c.get("card_type", "")) == "event" and str(c.get("timing", "")) == "action_op":
 			var et_op := str(c.get("effect", {}).get("type", ""))
-			if int(p["ap"]) < int(c.get("ap_cost", 1)) or not _can_afford(p["resources"], c.get("cost", {})):
+			if not _can_play_before_deploy(p, c, keep_unit):
 				continue
 			if et_op == "weather_ion":
 				if str(engine.state.get("weather", "")) != "":
 					continue
-				if _enemy_uses_drop_pods(engine, enemy_idx_op) and int(engine.state["round"]) <= 8:
+				if _enemy_uses_drop_pods(view, enemy_idx) and int(engine.state["round"]) <= 8:
 					return {"type": "PLAY_OPERATION", "card_index": i}
 			elif et_op == "weather_squall":
 				if str(engine.state.get("weather", "")) != "":
 					continue
-				if _enemy_uses_airlift(engine, enemy_idx_op):
+				if _enemy_uses_airlift(view, enemy_idx):
 					return {"type": "PLAY_OPERATION", "card_index": i}
 			elif et_op == "weather_amber":
 				if str(engine.state.get("weather", "")) == "" and _count_facilities(engine, ai_idx, "collector") >= 1:
 					return {"type": "PLAY_OPERATION", "card_index": i}
 			elif et_op in ["salvage_unit", "salvage_hero", "reanimate_husk"]:
-				if _has_eligible_salvage(engine, ai_idx, et_op) and p["hand"].size() < int(p.get("hand_limit", 8)):
+				if _has_eligible_salvage(engine, ai_idx, et_op) and p["hand"].size() < int(view["players"][ai_idx]["hand_limit"]):
 					return {"type": "PLAY_OPERATION", "card_index": i}
 
 	# 1. Build a Collector on an unclaimed supplied resource node
 	for i in range(p["hand"].size()):
 		var c: Dictionary = p["hand"][i]
 		if str(c.get("card_type", "")) == "facility" and str(c.get("facility_kind", "")) == "collector":
-			if int(p["ap"]) >= int(c.get("ap_cost", 1)) and _can_afford(p["resources"], c.get("cost", {})):
+			if _can_play_before_deploy(p, c, keep_unit):
 				var best_tile := _find_best_collector_tile(engine, ai_idx, supplied)
 				if best_tile != "":
 					return {"type": "DEPLOY_CARD", "card_index": i, "target_key": best_tile}
@@ -317,8 +373,8 @@ static func choose_next_action(engine: MatchEngine, ai_idx: int) -> Dictionary:
 			var c: Dictionary = p["hand"][i]
 			var fk_f := str(c.get("facility_kind", ""))
 			if str(c.get("card_type", "")) == "facility" and (fk_f == "outpost" or fk_f == "firebase"):
-				if int(p["ap"]) >= int(c.get("ap_cost", 1)) and _can_afford(p["resources"], c.get("cost", {})):
-					var fb_tile := _find_forward_firebase_tile(engine, ai_idx, supplied)
+				if _can_play_before_deploy(p, c, keep_unit):
+					var fb_tile := _find_forward_firebase_tile(engine, ai_idx, enemy_hq_pos)
 					if fb_tile != "":
 						return {"type": "DEPLOY_CARD", "card_index": i, "target_key": fb_tile}
 
@@ -328,17 +384,13 @@ static func choose_next_action(engine: MatchEngine, ai_idx: int) -> Dictionary:
 			var c: Dictionary = p["hand"][i]
 			var fk := str(c.get("facility_kind", ""))
 			if str(c.get("card_type", "")) == "facility" and fk in ["lab", "college", "intel", "market", "silo", "airbase", "wormhole"]:
-				if _count_facilities(engine, ai_idx, fk) == 0 and int(p["ap"]) >= int(c.get("ap_cost", 1)) and _can_afford(p["resources"], c.get("cost", {})):
+				if _count_facilities(engine, ai_idx, fk) == 0 and _can_play_before_deploy(p, c, keep_unit):
 					var sup_tile := _find_forward_silo_tile(engine, ai_idx, supplied) if fk == "silo" else _find_support_facility_tile(engine, ai_idx, supplied, hq_pos)
 					if sup_tile != "":
 						return {"type": "DEPLOY_CARD", "card_index": i, "target_key": sup_tile}
 
 	# 2c. Fire any ready Ballistic Artillery Silo at spotted enemies within SILO_BOMBARD_RANGE (6 hexes)!
-	if int(p["ap"]) >= 1 and int(p["resources"].get("juice", 0)) >= 1:
-		var enemy_idx_s := 1 - ai_idx
-		var vis_s := FogOfWar.compute_visibility(engine.state, ai_idx)
-		var vis_tiles_s: Dictionary = vis_s["visible"]
-		var det_s: Dictionary = vis_s["detected_armies"]
+	if not keep_unit and int(p["ap"]) >= 1 and int(p["resources"].get("juice", 0)) >= 1:
 		for sk in tiles.keys():
 			var sfac: Dictionary = tiles[sk].get("facility", {})
 			if sfac.is_empty() or int(sfac.get("owner", -1)) != ai_idx or str(sfac.get("facility_kind", "")) != "silo":
@@ -351,29 +403,29 @@ static func choose_next_action(engine: MatchEngine, ai_idx: int) -> Dictionary:
 			for tk_s in tiles.keys():
 				var s_dist := HexMath.distance(spos, HexMath.parse_key(tk_s))
 				if tk_s != sk and s_dist >= MatchEngine.ARTILLERY_MIN_RANGE and s_dist <= MatchEngine.SILO_BOMBARD_RANGE and not MatchEngine.is_tile_smoked(tiles[tk_s]):
-					var e_ar := engine._find_army_at(tk_s, enemy_idx_s)
-					var has_det_ar := e_ar != "" and det_s.has(e_ar) and not MatchEngine.is_flying_army(engine.state["armies"][e_ar])
+					var e_ar := engine._find_army_at(tk_s, enemy_idx)
+					var has_det_ar := e_ar != "" and detected.has(e_ar) and not MatchEngine.is_flying_army(engine.state["armies"][e_ar])
 					var e_fc: Dictionary = tiles[tk_s].get("facility", {})
-					var has_vis_fc := vis_tiles_s.has(tk_s) and (not e_fc.is_empty()) and int(e_fc.get("owner", -1)) == enemy_idx_s
+					var has_vis_fc: bool = int(e_fc.get("owner", -1)) == enemy_idx and FogOfWar.facility_spotted(e_fc, tk_s, view["visible_keys"])
 					if has_det_ar or has_vis_fc:
 						return {"type": "SILO_BOMBARD", "from_key": sk, "target_key": tk_s}
 
 	# 3. Deploy Hero or Units at HQ, forward Firebase, or Orbital Drop-Pod landing zone!
-	var base_spawn_hex := _pick_best_spawn_hex(engine, ai_idx)
+	var base_spawn_hex := _pick_best_spawn_hex(view, ai_idx, enemy_hq_pos)
 	if base_spawn_hex != "":
 		var best_card_idx := -1
 		var best_target_hex := base_spawn_hex
+		var bases := MatchEngine.base_spawn_hexes(view, ai_idx, supplied)
 		var best_score := -1
-		var vis_drop: Dictionary = FogOfWar.compute_visibility(engine.state, ai_idx)["visible"]
 		for i in range(p["hand"].size()):
 			var c: Dictionary = p["hand"][i]
 			var ct := str(c.get("card_type", ""))
 			if ct != "unit" and ct != "hero":
 				continue
-			if int(p["ap"]) < int(c.get("ap_cost", 1)) or not _can_afford(p["resources"], c.get("cost", {})):
+			if int(p["ap"]) < int(c.get("ap_cost", 1)) or not MatchEngine.can_afford(p["resources"], c.get("cost", {})):
 				continue
 
-			var tgt_hex := _choose_spawn_hex_for_card(engine, ai_idx, c, base_spawn_hex, hq_pos, supplied, vis_drop)
+			var tgt_hex := _choose_spawn_hex_for_card(engine, ai_idx, c, base_spawn_hex, hq_pos, supplied, bases, view)
 			if tgt_hex == "":
 				continue
 			var sc := int(c.get("attack", 2)) + int(c.get("defense", 2)) + int(c.get("hp", 2)) + (6 if ct == "hero" else 0) + (6 if int(c.get("tier", 1)) >= 3 else 0)
@@ -388,9 +440,8 @@ static func choose_next_action(engine: MatchEngine, ai_idx: int) -> Dictionary:
 	for i in range(p["hand"].size()):
 		var c: Dictionary = p["hand"][i]
 		if str(c.get("card_type", "")) == "tech":
-			var has_lab := engine._player_has_facility_kind(ai_idx, "lab") or engine._player_has_ability(ai_idx, "scientist")
-			var ap_need := int(c.get("ap_cost", 1)) + (0 if has_lab else 1)
-			if int(p["ap"]) >= ap_need and _can_afford(p["resources"], c.get("cost", {})):
+			var ap_need := MatchEngine.tech_ap_cost(engine.state, ai_idx, c)
+			if int(p["ap"]) >= ap_need and MatchEngine.can_afford(p["resources"], c.get("cost", {})):
 				var strongest := _find_strongest_army(engine, ai_idx)
 				if strongest != "":
 					return {"type": "ATTACH_TECH", "card_index": i, "army_id": strongest}
@@ -400,41 +451,48 @@ static func choose_next_action(engine: MatchEngine, ai_idx: int) -> Dictionary:
 		var t: Dictionary = tiles[k]
 		if t.get("enclave", {}).is_empty():
 			continue
-		var cost := engine.get_effective_bribe_cost(ai_idx, t["enclave"]["bribe_cost"])
-		if int(p["ap"]) >= 1 and _can_afford(p["resources"], cost):
+		var cost := MatchEngine.effective_bribe_cost(view, ai_idx, t["enclave"]["bribe_cost"])
+		if int(p["ap"]) >= 1 and MatchEngine.can_afford(p["resources"], cost):
 			var pos := HexMath.parse_key(k)
 			for a in engine.state["armies"].values():
 				if int(a["owner"]) == ai_idx and HexMath.distance(Vector2i(int(a["x"]), int(a["y"])), pos) <= 1:
 					return {"type": "BRIBE_ENCLAVE", "target_key": k}
 
 	# 5b. Execute Covert Operations (Assassinate / Sabotage / Spy) — supports free 0-Juice shadow_ledger!
-	var enemy_idx := 1 - ai_idx
 	var free_cov_ok: bool = engine._player_has_ability(ai_idx, "shadow_ledger") and not bool(p.get("free_covert_used", false))
 	if int(p["ap"]) >= 1 and (free_cov_ok or int(p["resources"].get("juice", 0)) >= 1):
-		var cov_act := _pick_covert_action(engine, ai_idx, enemy_idx)
+		var cov_act := _pick_covert_action(engine, ai_idx, enemy_idx, view)
 		if not cov_act.is_empty():
 			return cov_act
 
 	# 5c. Active Defoliation: strip Canopy/Spore (+2 DEF cover & Mycelial spore_nexus regen!) under visible enemies!
-	var vis_info := FogOfWar.compute_visibility(engine.state, ai_idx)
-	var detected: Dictionary = vis_info["detected_armies"]
 	if int(p["ap"]) >= 1 and int(p["resources"].get("juice", 0)) >= 1:
 		var def_act := _pick_defoliate_action(engine, ai_idx, enemy_idx, detected)
 		if not def_act.is_empty():
 			return def_act
 
 	# 5d. Proactive Tactical Smoke (0-AP Smoke Cover card OR 1-AP/0-JU Artillery Smoke Shell vs R3+ threats / threatened Groves)
-	var sm_pro := _pick_smoke_action(engine, ai_idx, enemy_idx, vis_info, true)
+	var sm_pro := _pick_smoke_action(engine, ai_idx, enemy_idx, view, true)
 	if not sm_pro.is_empty():
 		return sm_pro
 
 	# 6. Move & Fight with Doctrine-Aware Role Positioning!
 	var doc := _detect_doctrine(engine, ai_idx)
-	var enemy_hq_pos := HexMath.parse_key(str(engine.state["players"][enemy_idx]["hq_key"]))
+	var enemies_by_key := {}
+	var enemy_positions: Array[Vector2i] = []
+	for enemy in detected.values():
+		if int(enemy["owner"]) == enemy_idx:
+			var pos := Vector2i(enemy["x"], enemy["y"])
+			enemies_by_key[HexMath.key(pos)] = enemy
+			enemy_positions.append(pos)
+	var enemy_fac_positions: Array[Vector2i] = []
+	for key in tiles:
+		if int(tiles[key].get("facility", {}).get("owner", -1)) == enemy_idx:
+			enemy_fac_positions.append(HexMath.parse_key(key))
 
 	# Track friendly contested hexes under enemy assault so AI reinforces threatened battles!
 	var threatened_hexes: Dictionary = {}
-	for bat in engine.state.get("contested_battles", []):
+	for bat in view.get("contested_battles", []):
 		if int(bat.get("defender_idx", -1)) == ai_idx:
 			threatened_hexes[str(bat.get("target_key", ""))] = true
 
@@ -458,7 +516,7 @@ static func choose_next_action(engine: MatchEngine, ai_idx: int) -> Dictionary:
 			for nb in HexMath.neighbors(upos, int(engine.state["map"]["width"]), int(engine.state["map"]["height"])):
 				var nk := HexMath.key(nb)
 				var nt: Dictionary = tiles[nk]
-				var has_e: bool = (engine._find_army_at(nk, enemy_idx) != "") or (not nt.get("facility", {}).is_empty() and int(nt["facility"].get("owner", -1)) == enemy_idx)
+				var has_e: bool = enemies_by_key.has(nk) or (not nt.get("facility", {}).is_empty() and int(nt["facility"].get("owner", -1)) == enemy_idx)
 				if has_e:
 					usc += 45
 					if engine._find_contested_battle_idx(nk) >= 0:
@@ -487,7 +545,7 @@ static func choose_next_action(engine: MatchEngine, ai_idx: int) -> Dictionary:
 		var a_is_ranged := MatchEngine.get_army_attack_range(army_a) >= 2
 		for tk_a in atk_hexes.keys():
 			var tile_a: Dictionary = tiles[tk_a]
-			var eaid_a := engine._find_army_at(tk_a, enemy_idx)
+			var ea_obj: Dictionary = enemies_by_key.get(tk_a, {})
 			var has_efac_a: bool = not tile_a.get("facility", {}).is_empty() and int(tile_a["facility"].get("owner", -1)) == enemy_idx
 			var is_ehq_a: bool = has_efac_a and str(tile_a["facility"].get("card_type", "")) == "hq"
 			var is_joining_flank := engine._find_contested_battle_idx(tk_a) >= 0
@@ -497,8 +555,7 @@ static func choose_next_action(engine: MatchEngine, ai_idx: int) -> Dictionary:
 				asc += 65.0
 			if is_ehq_a:
 				asc += 180.0
-			elif eaid_a != "" and detected.has(eaid_a):
-				var ea_obj: Dictionary = engine.state["armies"][eaid_a]
+			elif not ea_obj.is_empty():
 				var epow_a := _army_strength(ea_obj)
 				var atk_dist_a := int(atk_hexes[tk_a].get("distance", 1))
 				var ef_obj_a: Dictionary = tile_a["facility"] if has_efac_a else {}
@@ -521,8 +578,8 @@ static func choose_next_action(engine: MatchEngine, ai_idx: int) -> Dictionary:
 				asc += 55.0 + (25.0 if a_has_ap else 0.0)
 			elif not tile_a.get("enclave", {}).is_empty():
 				# Don't attack an Enclave if we can afford to bribe it instead (huge swing for every faction!)
-				var bcost_a := engine.get_effective_bribe_cost(ai_idx, tile_a["enclave"]["bribe_cost"])
-				if bool(doc["is_wetwork"]) or _can_afford(p["resources"], bcost_a):
+				var bcost_a := MatchEngine.effective_bribe_cost(view, ai_idx, tile_a["enclave"]["bribe_cost"])
+				if bool(doc["is_wetwork"]) or MatchEngine.can_afford(p["resources"], bcost_a):
 					asc -= 15.0
 				else:
 					asc += (30.0 if apow >= 7 else -10.0)
@@ -549,20 +606,8 @@ static func choose_next_action(engine: MatchEngine, ai_idx: int) -> Dictionary:
 		var best_val := -9999.0
 		var max_rng := MatchEngine.get_army_attack_range(army)
 		var is_ranged_kiter := _is_ranged_kiter(army)
-		var is_covert_scout := _is_pure_covert_agent(army)
-		var goal_pos := _pick_goal_for_army(engine, ai_idx, army, army_power, cur_pos, enemy_hq_pos)
-
-		# Pre-collect visible enemy army/facility positions for ranged/covert distance scoring
-		var enemy_positions: Array[Vector2i] = []
-		for eaid_p in detected.keys():
-			if engine.state["armies"].has(eaid_p):
-				var eap: Dictionary = engine.state["armies"][eaid_p]
-				enemy_positions.append(Vector2i(int(eap["x"]), int(eap["y"])))
-		var enemy_fac_positions: Array[Vector2i] = []
-		for fk_e in tiles.keys():
-			var fe: Dictionary = tiles[fk_e].get("facility", {})
-			if not fe.is_empty() and int(fe.get("owner", -1)) == enemy_idx:
-				enemy_fac_positions.append(HexMath.parse_key(fk_e))
+		var is_covert_scout: bool = _is_pure_covert_agent(army) or (army["units"].is_empty() and _army_has_any_ability(army, ["assassinate", "sabotage", "spy"]))
+		var goal_pos := _pick_goal_for_army(view, ai_idx, army, army_power, cur_pos, enemy_hq_pos, enemies_by_key)
 
 		for tk in reachable.keys():
 			var tpos := HexMath.parse_key(tk)
@@ -588,8 +633,8 @@ static func choose_next_action(engine: MatchEngine, ai_idx: int) -> Dictionary:
 				for nb_b in HexMath.neighbors(tpos, int(engine.state["map"]["width"]), int(engine.state["map"]["height"])):
 					var nt_b: Dictionary = tiles[HexMath.key(nb_b)]
 					if not nt_b.get("enclave", {}).is_empty():
-						var bcost := engine.get_effective_bribe_cost(ai_idx, nt_b["enclave"]["bribe_cost"])
-						if _can_afford(p["resources"], bcost):
+						var bcost := MatchEngine.effective_bribe_cost(view, ai_idx, nt_b["enclave"]["bribe_cost"])
+						if MatchEngine.can_afford(p["resources"], bcost):
 							score += (34.0 if bool(doc["is_wetwork"]) else 24.0)
 							break
 
@@ -629,12 +674,11 @@ static func choose_next_action(engine: MatchEngine, ai_idx: int) -> Dictionary:
 				for nb_e in HexMath.neighbors(tpos, int(engine.state["map"]["width"]), int(engine.state["map"]["height"])):
 					var nk_e := HexMath.key(nb_e)
 					var nt_e: Dictionary = tiles[nk_e]
-					var e_nb := engine._find_army_at(nk_e, enemy_idx)
 					var ef_nb: bool = not nt_e.get("facility", {}).is_empty() and int(nt_e["facility"].get("owner", -1)) == enemy_idx
 					if ef_nb and str(nt_e["facility"].get("card_type", "")) == "hq":
 						score += 48.0
 						adj_to_enemy = true
-					elif e_nb != "" and detected.has(e_nb):
+					elif enemies_by_key.has(nk_e):
 						score += 22.0 + (12.0 if not army.get("cargo", []).is_empty() else 0.0)
 						adj_to_enemy = true
 					elif ef_nb:
@@ -671,44 +715,41 @@ static func choose_next_action(engine: MatchEngine, ai_idx: int) -> Dictionary:
 
 	# 6c. Fallback Tactical Smoke Shell (1 AP · 0 Juice): if artillery still didn't fire HE, screen a threatened Grove or blind R3+ guns
 	if int(p["ap"]) >= 1:
-		var sm_act := _pick_smoke_action(engine, ai_idx, enemy_idx, vis_info, false)
+		var sm_act := _pick_smoke_action(engine, ai_idx, enemy_idx, view, false)
 		if not sm_act.is_empty():
 			return sm_act
 
 	# 7. Develop a Tactic/Event card if we have a War College, Bastion HQ (tactic_supply), or Tactician Hero + spare Resin
-	if int(p["ap"]) >= 1 and int(p["resources"].get("resin", 0)) >= 2 and p["hand"].size() < int(p.get("hand_limit", 8)):
-		if engine._player_has_facility_kind(ai_idx, "college") or engine._player_has_ability(ai_idx, "tactician") or engine._player_has_ability(ai_idx, "tactic_supply"):
+	if int(p["ap"]) >= 1 and int(p["resources"].get("resin", 0)) >= 2 and p["hand"].size() < int(view["players"][ai_idx]["hand_limit"]):
+		if MatchEngine.has_tactic_doctrine(engine.state, ai_idx):
 			for dc in p["deck"]:
 				var dct := str(dc.get("card_type", ""))
 				if dct == "tactic" or dct == "event":
 					return {"type": "DEVELOP_TACTIC"}
 
-	# 8. Draw card if hand is light, AP remains, and turn draw cap not reached
-	if int(p["ap"]) >= 1 and p["hand"].size() < 5 and not p["deck"].is_empty() and int(p.get("ap_draws_this_round", 0)) < MatchEngine.MAX_AP_DRAWS_PER_TURN:
+	# 8. Refill a light hand.
+	if can_draw and p["hand"].size() < 5:
 		return {"type": "DRAW_CARD"}
 
 	return {"type": "END_ACTION_PHASE"}
 
 
-static func _pick_covert_action(engine: MatchEngine, ai_idx: int, enemy_idx: int) -> Dictionary:
-	var tiles: Dictionary = engine.state["map"]["tiles"]
-	var vis_info: Dictionary = FogOfWar.compute_visibility(engine.state, ai_idx)
-	var vis_tiles: Dictionary = vis_info["visible"]
-	var detected: Dictionary = vis_info["detected_armies"]
-	var explored: Dictionary = engine.state["players"][ai_idx]["explored"]
+static func _pick_covert_action(engine: MatchEngine, ai_idx: int, enemy_idx: int, view: Dictionary) -> Dictionary:
+	# Covert operations, like attacks, remain legal after a march.
+	var tiles: Dictionary = view["map"]["tiles"]
 	var spy_active: bool = int(engine.state["players"][ai_idx].get("spy_intel_rounds", 0)) > 0
 
-	for aid in engine.state["armies"].keys():
-		var army: Dictionary = engine.state["armies"][aid]
-		if int(army["owner"]) != ai_idx or bool(army.get("moved_this_round", false)):
+	for aid in view["armies"].keys():
+		var army: Dictionary = view["armies"][aid]
+		if int(army["owner"]) != ai_idx:
 			continue
 		var apos := Vector2i(int(army["x"]), int(army["y"]))
 
 		# Priority 1: Assassinate visible enemy Hero within range 2
 		if engine._best_ability_stat(army, "assassinate", "stealth") > 0:
-			for eaid in engine.state["armies"].keys():
-				var ea: Dictionary = engine.state["armies"][eaid]
-				if int(ea["owner"]) != enemy_idx or ea.get("hero", {}).is_empty() or not detected.has(eaid):
+			for eaid in view["armies"].keys():
+				var ea: Dictionary = view["armies"][eaid]
+				if int(ea["owner"]) != enemy_idx or ea.get("hero", {}).is_empty():
 					continue
 				var epos := Vector2i(int(ea["x"]), int(ea["y"]))
 				if HexMath.distance(apos, epos) <= 2:
@@ -722,9 +763,6 @@ static func _pick_covert_action(engine: MatchEngine, ai_idx: int, enemy_idx: int
 					continue
 				if int(fac.get("disabled_rounds", 0)) > 0:
 					continue
-				var fstl := int(fac.get("stealth", 0))
-				if not vis_tiles.has(k) or (fstl > 0 and int(vis_tiles[k]) < fstl):
-					continue
 				if HexMath.distance(apos, HexMath.parse_key(k)) <= 2:
 					return {"type": "COVERT_OP", "army_id": aid, "op": "sabotage", "target_key": k}
 
@@ -734,26 +772,21 @@ static func _pick_covert_action(engine: MatchEngine, ai_idx: int, enemy_idx: int
 				var fac: Dictionary = tiles[k].get("facility", {})
 				if fac.is_empty() or int(fac.get("owner", -1)) != enemy_idx:
 					continue
-				var fstl2 := int(fac.get("stealth", 0))
-				var see_f: bool = vis_tiles.has(k) and (fstl2 <= 0 or int(vis_tiles[k]) >= fstl2)
-				var exp_hq: bool = str(fac.get("card_type", "")) == "hq" and bool(explored.has(k))
-				if not see_f and not exp_hq:
-					continue
 				if HexMath.distance(apos, HexMath.parse_key(k)) <= 2:
 					return {"type": "COVERT_OP", "army_id": aid, "op": "spy", "target_key": k}
 
 	return {}
 
 
-static func _pick_goal_for_army(engine: MatchEngine, ai_idx: int, army: Dictionary, army_power: int, from_pos: Vector2i, enemy_hq: Vector2i) -> Vector2i:
-	var tiles: Dictionary = engine.state["map"]["tiles"]
-	var my_hq := HexMath.parse_key(str(engine.state["players"][ai_idx]["hq_key"]))
+static func _pick_goal_for_army(view: Dictionary, ai_idx: int, army: Dictionary, army_power: int, from_pos: Vector2i, enemy_hq: Vector2i, enemies_by_key: Dictionary) -> Vector2i:
+	var tiles: Dictionary = view["map"]["tiles"]
+	var my_hq := HexMath.parse_key(str(view["players"][ai_idx]["hq_key"]))
 	var enemy_idx := 1 - ai_idx
 
 	# Home HQ Emergency Defense: if hostile forces breach inner perimeter (dist <= 2), nearby armies intercept!
 	var hq_threat_pos := Vector2i(-1, -1)
 	var min_threat_d := 99
-	for ea in engine.state["armies"].values():
+	for ea in view["armies"].values():
 		if int(ea["owner"]) != enemy_idx:
 			continue
 		var ep := Vector2i(int(ea["x"]), int(ea["y"]))
@@ -769,9 +802,9 @@ static func _pick_goal_for_army(engine: MatchEngine, ai_idx: int, army: Dictiona
 		if bool(t["is_grove"]) and int(t["owner"]) == ai_idx:
 			my_groves += 1
 
-	var my_vp := int(engine.state["players"][ai_idx]["vp"])
-	var en_vp := int(engine.state["players"][enemy_idx]["vp"])
-	var rnd := int(engine.state["round"])
+	var my_vp := int(view["players"][ai_idx]["vp"])
+	var en_vp := int(view["players"][enemy_idx]["vp"])
+	var rnd := int(view["round"])
 	var has_t3 := _army_has_tier3(army)
 	var has_siege := _army_has_siege(army)
 	var dist_hq := HexMath.distance(from_pos, enemy_hq)
@@ -805,16 +838,16 @@ static func _pick_goal_for_army(engine: MatchEngine, ai_idx: int, army: Dictiona
 			var gp := HexMath.parse_key(k)
 			var d := HexMath.distance(from_pos, gp)
 			var gsc := -float(d) * 10.0
-			var eaid_g := engine._find_army_at(k, enemy_idx)
+			var garrison: Dictionary = enemies_by_key.get(k, {})
 			var g_enemy_owned: bool = int(t["owner"]) == enemy_idx
 			if g_enemy_owned:
 				# Flipping an enemy Grove is a 2-Grove Majority swing!
 				gsc += 18.0
 			if is_raider:
-				if eaid_g == "":
+				if garrison.is_empty():
 					# Ungarrisoned or Collector-only back Grove -> prime raid target for Air / Flankers!
 					gsc += 26.0
-				elif _army_strength(engine.state["armies"][eaid_g]) <= army_power + 2:
+				elif _army_strength(garrison) <= army_power + 2:
 					gsc += 12.0
 				else:
 					gsc -= 14.0
@@ -831,28 +864,27 @@ static func _choose_spawn_hex_for_card(
 	base_spawn_hex: String,
 	hq_pos: Vector2i,
 	supplied: Dictionary,
-	vis_drop: Dictionary
+	bases: Dictionary,
+	view: Dictionary
 ) -> String:
-	var ct := str(card.get("card_type", ""))
-	var enemy_idx := 1 - ai_idx
-	var tiles: Dictionary = engine.state["map"]["tiles"]
-	var p: Dictionary = engine.state["players"][ai_idx]
+	var drops := MatchEngine.orbital_drop_targets(view, ai_idx, card)
+	var modes := MatchEngine.troop_deployment_modes(engine.state, ai_idx, card, supplied, bases, drops)
+	if modes.is_empty():
+		return ""
 
-	# Orbital Drop-Pod units (or Solari Helios Infantry!) drop onto visible unowned Groves!
-	var has_orb_doc := (ct == "unit" and str(card.get("subtype", "")) == "infantry" and int(card.get("tier", 1)) <= 2 and engine._player_has_ability(ai_idx, "orbital_drop_doctrine"))
-	if ct == "unit" and (card.get("abilities", []).has("drop_pod") or has_orb_doc) and str(engine.state.get("weather", "")) != "ion_storm":
-		var drop_rng := 7 if engine._player_has_facility_kind(ai_idx, "airbase") else 5
-		var mid := Vector2i(int(engine.state["map"]["width"]) / 2, int(engine.state["map"]["height"]) / 2)
+	# Prefer open orbital landing zones, particularly unclaimed Groves.
+	var board: Dictionary = view["map"]
+	var width := int(board["width"])
+	var height := int(board["height"])
+	if not drops.is_empty():
+		var mid := Vector2i(width / 2, height / 2)
 		var best_drop := ""
 		var best_drop_sc := -999
-		for k in vis_drop.keys():
-			var t: Dictionary = tiles[k]
-			if engine._find_army_at(k, enemy_idx) != "" or engine._find_army_at(k, ai_idx) != "" or not t.get("enclave", {}).is_empty():
+		for k in drops:
+			if modes.get(k) != "new":
 				continue
-			var pos := HexMath.parse_key(k)
-			if HexMath.distance(hq_pos, pos) > drop_rng:
-				continue
-			var sc := -HexMath.distance(pos, mid) * 3
+			var t: Dictionary = board["tiles"][k]
+			var sc := -HexMath.distance(HexMath.parse_key(k), mid) * 3
 			if bool(t["is_grove"]) and int(t["owner"]) != ai_idx:
 				sc += 40
 			if sc > best_drop_sc:
@@ -861,45 +893,23 @@ static func _choose_spawn_hex_for_card(
 		if best_drop != "":
 			return best_drop
 
-	# Otherwise check primary forward Firebase/Outpost, open adjacent supplied hexes, HQ, and friendly APCs!
+	# Prioritize supplied transports, the preferred base, HQ and their neighbors.
 	var candidates: Array[String] = [base_spawn_hex]
 	if MatchEngine.is_troop_card(card):
-		for a_m in engine.state["armies"].values():
-			if int(a_m["owner"]) == ai_idx and MatchEngine.get_cargo_free_slots(a_m) > 0:
-				var mk := HexMath.key(Vector2i(int(a_m["x"]), int(a_m["y"])))
-				if supplied.has(mk) and not candidates.has(mk):
-					candidates.insert(0, mk)
-	var hq_k := str(p["hq_key"])
-	if hq_k != base_spawn_hex:
-		candidates.append(hq_k)
-	var bpos := HexMath.parse_key(base_spawn_hex)
-	for nb in HexMath.neighbors(bpos, int(engine.state["map"]["width"]), int(engine.state["map"]["height"])):
-		var nk := HexMath.key(nb)
-		if supplied.has(nk) and not candidates.has(nk):
-			candidates.append(nk)
-	for nb_h in HexMath.neighbors(hq_pos, int(engine.state["map"]["width"]), int(engine.state["map"]["height"])):
-		var nkh := HexMath.key(nb_h)
-		if supplied.has(nkh) and not candidates.has(nkh):
-			candidates.append(nkh)
-
-	for ck in candidates:
-		var t: Dictionary = tiles[ck]
-		if engine._find_army_at(ck, enemy_idx) != "" or not t.get("enclave", {}).is_empty():
-			continue
-		var ex_aid := engine._find_army_at(ck, ai_idx)
-		if ct == "hero":
-			if ex_aid != "" and not engine.state["armies"][ex_aid]["hero"].is_empty():
-				continue
-			return ck
-		else:
-			if ex_aid == "":
-				return ck
-			var ex_a: Dictionary = engine.state["armies"][ex_aid]
-			if ex_a["units"].is_empty() and not ex_a["hero"].is_empty():
-				return ck
-			if MatchEngine.is_troop_card(card) and MatchEngine.get_cargo_free_slots(ex_a) > 0:
-				return ck
-	return ""
+		for army in view["armies"].values():
+			if int(army["owner"]) == ai_idx and MatchEngine.get_cargo_free_slots(army) > 0:
+				var key := HexMath.key(Vector2i(int(army["x"]), int(army["y"])))
+				if supplied.has(key) and not candidates.has(key):
+					candidates.push_front(key)
+	candidates.append(HexMath.key(hq_pos))
+	for origin in [HexMath.parse_key(base_spawn_hex), hq_pos]:
+		for nb in HexMath.neighbors(origin, width, height):
+			candidates.append(HexMath.key(nb))
+	for key in candidates:
+		if modes.has(key):
+			return key
+	# Other active outposts can still reinforce when the preferred sites are full.
+	return str(modes.keys()[0])
 
 
 static func _army_has_tier3(army: Dictionary) -> bool:
@@ -955,11 +965,10 @@ static func _find_support_facility_tile(engine: MatchEngine, ai_idx: int, suppli
 	return best
 
 
-static func _find_forward_firebase_tile(engine: MatchEngine, ai_idx: int, _supplied: Dictionary) -> String:
+static func _find_forward_firebase_tile(engine: MatchEngine, ai_idx: int, enemy_hq: Vector2i) -> String:
 	# FOBs / Firebases can ONLY be placed on an open hex 1 hex away from an advanced friendly unit (2+ hexes from HQ)!
 	var tiles: Dictionary = engine.state["map"]["tiles"]
 	var mid := Vector2i(int(engine.state["map"]["width"]) / 2, int(engine.state["map"]["height"]) / 2)
-	var enemy_hq := HexMath.parse_key(str(engine.state["players"][1 - ai_idx]["hq_key"]))
 	var existing_fwd := _count_facilities(engine, ai_idx, "firebase") + _count_facilities(engine, ai_idx, "outpost")
 	var anchor := enemy_hq if existing_fwd >= 1 else mid
 	var best := ""
@@ -996,29 +1005,26 @@ static func _find_forward_silo_tile(engine: MatchEngine, ai_idx: int, supplied: 
 	return best
 
 
-static func _pick_best_spawn_hex(engine: MatchEngine, ai_idx: int) -> String:
-	var tiles: Dictionary = engine.state["map"]["tiles"]
-	var hq_k := str(engine.state["players"][ai_idx]["hq_key"])
+static func _pick_best_spawn_hex(view: Dictionary, ai_idx: int, enemy_hq: Vector2i) -> String:
+	var tiles: Dictionary = view["map"]["tiles"]
+	var hq_k := str(view["players"][ai_idx]["hq_key"])
 	var my_hq := HexMath.parse_key(hq_k)
 	var enemy_idx := 1 - ai_idx
 	# If enemy armies breach our HQ inner perimeter (dist <= 2) and our HQ garrison is light/absent, defend HQ first!
 	var hq_threatened := false
-	for ea in engine.state["armies"].values():
+	for ea in view["armies"].values():
 		if int(ea["owner"]) == enemy_idx and HexMath.distance(Vector2i(int(ea["x"]), int(ea["y"])), my_hq) <= 2:
 			hq_threatened = true
 			break
 	if hq_threatened:
-		var garr := engine._find_army_at(hq_k, ai_idx)
-		if garr == "":
+		if not MatchEngine.build_visible_armies_by_key(view["armies"]).has(hq_k):
 			return hq_k
 
-	var enemy_hq := HexMath.parse_key(str(engine.state["players"][enemy_idx]["hq_key"]))
 	var best := hq_k
 	var best_d := HexMath.distance(my_hq, enemy_hq)
 	for k in tiles.keys():
 		var fac: Dictionary = tiles[k].get("facility", {})
-		var fk_p := str(fac.get("facility_kind", ""))
-		if not fac.is_empty() and int(fac.get("owner", -1)) == ai_idx and (fk_p == "firebase" or fk_p == "outpost"):
+		if int(fac.get("owner", -1)) == ai_idx and MatchEngine._is_spawn_facility(fac):
 			var d := HexMath.distance(HexMath.parse_key(k), enemy_hq)
 			if d < best_d:
 				best_d = d
@@ -1059,45 +1065,39 @@ static func _count_facilities(engine: MatchEngine, ai_idx: int, kind: String) ->
 	return cnt
 
 
-static func _can_afford(res: Dictionary, cost: Dictionary) -> bool:
-	for k in cost.keys():
-		if int(res.get(k, 0)) < int(cost[k]):
-			return false
-	return true
-
-
 static func _detect_doctrine(engine: MatchEngine, ai_idx: int) -> Dictionary:
 	var p: Dictionary = engine.state["players"][ai_idx]
 	var hq_f: Dictionary = engine.state["map"]["tiles"].get(str(p.get("hq_key", "")), {}).get("facility", {})
 	var hq_abs: Array = hq_f.get("abilities", [])
 	return {
 		"is_drop_tempo": hq_abs.has("orbital_drop_doctrine") or engine._player_has_facility_kind(ai_idx, "airbase"),
-		"is_air_blitz": hq_abs.has("airlift") or hq_abs.has("river_mastery"),
+		"is_air_blitz": hq_abs.has("river_mastery"),
 		"is_spore_sustain": hq_abs.has("spore_nexus") or hq_abs.has("spore_harvest"),
 		"is_wetwork": hq_abs.has("bribe_master") or hq_abs.has("shadow_ledger") or str(p.get("primary_faction", "")) == "kuronoir",
 		"is_heavy_attrition": hq_abs.has("auto_foundry") or hq_abs.has("heavy_armor"),
 	}
 
 
-static func _enemy_uses_drop_pods(engine: MatchEngine, enemy_idx: int) -> bool:
-	var ep: Dictionary = engine.state["players"][enemy_idx]
-	var ehq: Dictionary = engine.state["map"]["tiles"].get(str(ep.get("hq_key", "")), {}).get("facility", {})
+static func _enemy_uses_drop_pods(view: Dictionary, enemy_idx: int) -> bool:
+	var ep: Dictionary = view["players"][enemy_idx]
+	var key := HexMath.key(FogOfWar.estimated_enemy_hq(view, 1 - enemy_idx))
+	var ehq: Dictionary = view["map"]["tiles"].get(key, {}).get("facility", {})
 	if ehq.get("abilities", []).has("orbital_drop_doctrine"):
 		return true
 	if str(ep.get("primary_faction", "")) == "solari":
 		return true
-	for a in engine.state["armies"].values():
+	for a in view["armies"].values():
 		if int(a["owner"]) == enemy_idx and _army_has_any_ability(a, ["drop_pod"]):
 			return true
 	return false
 
 
-static func _enemy_uses_airlift(engine: MatchEngine, enemy_idx: int) -> bool:
-	var ep: Dictionary = engine.state["players"][enemy_idx]
+static func _enemy_uses_airlift(view: Dictionary, enemy_idx: int) -> bool:
+	var ep: Dictionary = view["players"][enemy_idx]
 	if str(ep.get("primary_faction", "")) == "riverine":
 		return true
 	var air_cnt := 0
-	for a in engine.state["armies"].values():
+	for a in view["armies"].values():
 		if int(a["owner"]) == enemy_idx and MatchEngine.is_flying_army(a):
 			air_cnt += 1
 	return air_cnt >= 2
@@ -1138,7 +1138,7 @@ static func _pick_defoliate_action(engine: MatchEngine, ai_idx: int, enemy_idx: 
 	return {}
 
 
-static func _pick_smoke_action(engine: MatchEngine, ai_idx: int, enemy_idx: int, vis_info: Dictionary, proactive: bool) -> Dictionary:
+static func _pick_smoke_action(engine: MatchEngine, ai_idx: int, enemy_idx: int, view: Dictionary, proactive: bool) -> Dictionary:
 	# Restrained tactical smoke:
 	# - Mode A (0 AP Smoke Cover card): proactively shield a Grove defender under heavy ranged threat (2+ ranged enemies or R3+ sniper/artillery)
 	#   or blind an exposed enemy R4+ sniper/artillery nest threatening our units.
@@ -1146,8 +1146,8 @@ static func _pick_smoke_action(engine: MatchEngine, ai_idx: int, enemy_idx: int,
 	#   or screen a threatened VP defender if the battery has no better HE shot left (fallback).
 	var tiles: Dictionary = engine.state["map"]["tiles"]
 	var p: Dictionary = engine.state["players"][ai_idx]
-	var detected: Dictionary = vis_info["detected_armies"]
-	var vis_tiles: Dictionary = vis_info["visible"]
+	var detected: Dictionary = view["armies"]
+	var vis_tiles: Dictionary = view["visible_keys"]
 
 	# Pre-collect spotted enemy ranged units (Range 2+)
 	var enemy_ranged: Array = []
@@ -1201,7 +1201,7 @@ static func _pick_smoke_action(engine: MatchEngine, ai_idx: int, enemy_idx: int,
 			var c: Dictionary = p["hand"][ci]
 			if not MatchEngine.is_smoke_cover_card(c):
 				continue
-			if not _can_afford(p["resources"], c.get("cost", {})):
+			if not MatchEngine.can_afford(p["resources"], c.get("cost", {})):
 				continue
 			for tg in threatened_groves:
 				var tk_g: String = str(tg["key"])
@@ -1250,15 +1250,9 @@ static func _pick_smoke_action(engine: MatchEngine, ai_idx: int, enemy_idx: int,
 
 
 static func _army_has_any_ability(army: Dictionary, wanted: Array) -> bool:
-	for u in army.get("units", []):
-		for ab in wanted:
-			if u.get("abilities", []).has(ab):
-				return true
-	var h: Dictionary = army.get("hero", {})
-	if not h.is_empty():
-		for ab2 in wanted:
-			if h.get("abilities", []).has(ab2):
-				return true
+	for ability in wanted:
+		if MatchEngine._army_has_ability_static(army, ability):
+			return true
 	return false
 
 
@@ -1281,16 +1275,3 @@ static func _is_pure_covert_agent(army: Dictionary) -> bool:
 		return false
 	var u: Dictionary = units[0]
 	return int(u.get("attack", 2)) <= 1 and (u.get("abilities", []).has("spy") or u.get("abilities", []).has("sabotage"))
-
-
-static func _can_army_stealth(army: Dictionary) -> bool:
-	var units: Array = army.get("units", [])
-	var h: Dictionary = army.get("hero", {})
-	if units.is_empty() and h.is_empty():
-		return false
-	for u in units:
-		if int(u.get("stealth", 0)) <= 0:
-			return false
-	if not h.is_empty() and int(h.get("stealth", 0)) <= 0:
-		return false
-	return true

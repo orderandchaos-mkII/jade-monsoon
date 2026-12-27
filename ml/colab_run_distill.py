@@ -1,9 +1,4 @@
-"""Runs On-Policy Teacher -> Student Distillation on Colab L4 (10 parallel Godot workers):
-1) Collects 160,000 fresh Teacher soft-target decisions across Blitz & Standard (all 14 decks)
-2) Trains 105K-param JadeMonsoonStudent (KL + Hard CE + Value MSE) for 20 epochs
-3) Exports 205 KB int16 .jmnet binary for pure-GDScript Desktop & WebAssembly runtime
-4) Benchmarks distilled Student vs SkirmishAI (56 Blitz + 28 Standard) and vs Teacher (28 Blitz)!
-"""
+"""Distill the uploaded or trained PPO teacher into a Godot student and benchmark it."""
 
 import os
 import subprocess
@@ -12,6 +7,11 @@ import sys
 WORK_DIR = "/content/jade_monsoon"
 GODOT_BIN = open("/content/godot_bin.txt").read().strip()
 CKPT_DIR = "/content/checkpoints"
+TEACHER = next((p for p in (
+    "/content/ppo_best.pt", "/content/ppo_best_final.pt", os.path.join(CKPT_DIR, "ppo_best.pt"), "/content/ppo_init.pt",
+) if os.path.isfile(p)), None)
+if not TEACHER:
+    raise SystemExit("Train PPO or upload /content/ppo_best.pt before distillation.")
 os.makedirs(CKPT_DIR, exist_ok=True)
 
 if os.path.exists("/content/jm_bundle.tar.gz"):
@@ -26,7 +26,7 @@ cmd = [
     "-u",
     os.path.join(WORK_DIR, "ml/distill_student.py"),
     "--teacher",
-    "/content/ppo_best.pt",
+    TEACHER,
     "--godot",
     GODOT_BIN,
     "--project",

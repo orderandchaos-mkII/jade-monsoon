@@ -20,7 +20,9 @@ void fragment() {
 	vec2 cell = floor(r_uv);
 	vec2 f = fract(r_uv);
 	float rnd = hash21(cell);
-	float streak = step(0.86, rnd) * smoothstep(0.45, 0.5, f.x) * smoothstep(0.58, 0.5, f.x) * smoothstep(0.0, 0.3, f.y) * smoothstep(1.0, 0.4, f.y);
+	float streak_x = smoothstep(0.45, 0.5, f.x) * (1.0 - smoothstep(0.5, 0.58, f.x));
+	float streak_y = smoothstep(0.0, 0.3, f.y) * (1.0 - smoothstep(0.4, 1.0, f.y));
+	float streak = step(0.86, rnd) * streak_x * streak_y;
 
 	// Slow floating cyan/amber spores
 	vec2 s_uv = uv * vec2(14.0, 9.0);
@@ -29,7 +31,7 @@ void fragment() {
 	vec2 sc = floor(s_uv);
 	vec2 sf = fract(s_uv) - vec2(0.5);
 	float sr = hash21(sc + vec2(19.3, 7.1));
-	float dot_mask = step(0.82, sr) * smoothstep(0.16, 0.02, length(sf)) * (0.5 + 0.5 * sin(TIME * 2.1 + sr * 20.0));
+	float dot_mask = step(0.82, sr) * (1.0 - smoothstep(0.02, 0.16, length(sf))) * (0.5 + 0.5 * sin(TIME * 2.1 + sr * 20.0));
 
 	vec3 rain_col = vec3(0.55, 0.78, 0.82);
 	vec3 spore_col = mix(vec3(0.21, 0.84, 0.78), vec3(0.91, 0.65, 0.23), step(0.91, sr));

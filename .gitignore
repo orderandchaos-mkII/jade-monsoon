@@ -1,16 +1,7 @@
 # Godot 4+ specific ignores
 .godot/
 
-# Godot-specific ignores
 *.translation
-
-# Imported textures and samples
-.import/
-
-# Mono-specific ignores
-.mono/
-data_*/
-mono_crash.*.json
 
 # Exported builds & high-bitrate local video masters (web stream lives in docs/media/)
 build/
@@ -27,6 +18,5 @@ ml/.venv/
 ml/data/
 ml/checkpoints/
 ml/runs/
-ml/__pycache__/
 **/__pycache__/
 *.pyc

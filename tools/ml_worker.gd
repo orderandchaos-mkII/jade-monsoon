@@ -3,7 +3,7 @@ extends SceneTree
 ## Headless Godot ML Worker for Jade Monsoon.
 ## Modes (pass via user args after `--`):
 ##   1) --mode=selftest --games=20 --preset=blitz
-##        Verifies 100% legal-action coverage vs SkirmishAI, 0% illegal enumerated actions,
+##        Checks SkirmishAI decisions against the enumerator, samples legal actions,
 ##        canonical odd-r hex symmetry, and benchmarks simulation speed.
 ##   2) --mode=dump_bc --games=500 --preset=blitz --decks=starter --out=/tmp/bc.jmbin --seed=1000 --eps=0.05
 ##        Generates gzip-compressed binary trajectories of SkirmishAI vs SkirmishAI for Stage 1 BC + Value pretraining.
@@ -23,6 +23,7 @@ extends SceneTree
 ##       If done == 0:
 ##         [f32 * GRID_SIZE][f32 * GLOBAL_DIM][f32 * CRITIC_DIM][f32 * n_actions * ACTION_DIM][i32 * n_actions * 4]
 
+const Roster = preload("res://tools/simulation_roster.json")
 const ActionEnum = preload("res://src/ai/ActionEnumerator.gd")
 const ObsBuilder = preload("res://src/ai/ObservationBuilder.gd")
 
@@ -68,13 +69,25 @@ func _parse_args() -> Dictionary:
 
 
 func _run() -> void:
-	_cdb = load("res://src/core/CardDB.gd").new()
+	_cdb = root.get_node("CardDB")
 	_cdb.ensure_loaded()
-	_decks = _build_all_decks(_cdb)
+	_decks = _cdb.starter_decks + Roster.data["decks"]
+	for deck in _decks:
+		var result := WardeckValidator.validate(deck, _cdb, WardeckValidator.DEFAULT_BUDGET)
+		if not result["valid"]:
+			printerr("Invalid roster deck ", deck["id"], ": ", result["errors"])
+			quit(1)
+			return
 
 	var args := _parse_args()
 	var mode := str(args.get("mode", "selftest"))
 
+	if mode in ["selftest", "dump_bc"]:
+		var preset := str(args.get("preset", "blitz"))
+		if int(args.get("games", 1)) < 1 or (preset not in PRESET_NAMES and not (mode == "dump_bc" and preset == "mixed")):
+			printerr("Expected a positive game count and a supported preset")
+			quit(1)
+			return
 	match mode:
 		"selftest":
 			var ok := _run_selftest(int(args.get("games", 16)), str(args.get("preset", "blitz")))
@@ -84,15 +97,15 @@ func _run() -> void:
 				int(args.get("games", 100)),
 				str(args.get("preset", "blitz")),
 				str(args.get("decks", "all")),
-				str(args.get("out", "/tmp/jade_monsoon_bc.jmbin")),
+				str(args.get("out", OS.get_cache_dir().path_join("jade_monsoon_bc.jmbin"))),
 				int(args.get("seed", 10000)),
-				float(args.get("eps", 0.05))
+				float(args.get("eps", 0.05)),
+				int(args.get("game-offset", 0))
 			)
 			quit(0 if ok else 1)
 		"server":
 			var port := int(args.get("port", 5555))
-			_run_server(port)
-			quit(0)
+			quit(0 if _run_server(port) else 1)
 		_:
 			printerr("Unknown --mode=%s (expected selftest, dump_bc, or server)" % mode)
 			quit(1)
@@ -103,7 +116,7 @@ func _run() -> void:
 # ------------------------------------------------------------------------------
 
 func _run_selftest(num_games: int, preset: String) -> bool:
-	print("=== JADE MONSOON ML WORKER SELFTEST (%d %s games, %d decks) ===" % [num_games, preset, _decks.size()])
+	print("=== JADE MONSOON ML WORKER SELFTEST (%d %s games, %d decks, roster v%d) ===" % [num_games, preset, _decks.size(), int(Roster.data["version"])])
 	var failures := 0
 
 	# 1. Verify exact odd-r 180-degree canonical hex isomorphism across all presets!
@@ -135,7 +148,7 @@ func _run_selftest(num_games: int, preset: String) -> bool:
 	var missed_skirmish := 0
 	var total_action_count := 0
 	var max_action_count := 0
-	var illegal_random := 0
+	var illegal_actions := 0
 	var completed := 0
 	_rng.seed = 4242
 
@@ -183,12 +196,9 @@ func _run_selftest(num_games: int, preset: String) -> bool:
 			if m_idx >= 0:
 				matched_skirmish += 1
 			else:
-				# Check if expert_act itself was even legal in MatchEngine (SkirmishAI occasionally emits fallback/un-affordable action)
-				var probe_eng := _clone_not_needed_check(eng, pidx, expert_act)
-				if probe_eng:
-					missed_skirmish += 1
-					if missed_skirmish <= 8:
-						printerr("  [MISS] phase=%s expert_act=%s (n_legal=%d)" % [str(eng.state["phase"]), str(expert_act), actions.size()])
+				missed_skirmish += 1
+				if missed_skirmish <= 8:
+					printerr("  [MISS] phase=%s expert_act=%s (n_legal=%d)" % [str(eng.state["phase"]), str(expert_act), actions.size()])
 
 			var exec_idx := m_idx if m_idx >= 0 else 0
 			var was_random := false
@@ -198,13 +208,12 @@ func _run_selftest(num_games: int, preset: String) -> bool:
 
 			var er := eng.execute_action(pidx, actions[exec_idx])
 			if not er["ok"]:
-				illegal_random += 1
+				illegal_actions += 1
 				printerr("[FAIL] Enumerated action rejected by MatchEngine! phase=%s act=%s err=%s (random=%s)" % [
 					str(eng.state["phase"]), str(actions[exec_idx]), str(er.get("error", "")), str(was_random)
 				])
 				failures += 1
-				# Fallback to avoid infinite loop
-				_fallback_step(eng, pidx)
+				break
 
 		if eng.state["phase"] == "game_over":
 			completed += 1
@@ -218,30 +227,25 @@ func _run_selftest(num_games: int, preset: String) -> bool:
 		float(total_action_count) / maxf(1.0, float(total_decisions)), max_action_count
 	])
 	print("  SkirmishAI Match: %d / %d (%.2f%%) | Missed: %d" % [matched_skirmish, matched_skirmish + missed_skirmish, match_pct, missed_skirmish])
-	print("  Illegal Actions : %d" % illegal_random)
+	print("  Illegal Actions : %d" % illegal_actions)
 
-	if illegal_random > 0 or missed_skirmish > 0 or completed < num_games:
+	if illegal_actions > 0 or missed_skirmish > 0 or completed < num_games:
 		failures += 1
 	print("=== SELFTEST %s ===" % ("PASSED" if failures == 0 else "FAILED (%d issues)" % failures))
 	return failures == 0
-
-
-static func _clone_not_needed_check(eng: MatchEngine, pidx: int, act: Dictionary) -> bool:
-	# Known SkirmishAI edge case: SkirmishAI inspects raw state and may target an unseen Fog-of-War enemy!
-	var at := str(act.get("type", ""))
-	if at == "STAGE_ATTACK" or at == "SILO_BOMBARD":
-		var tk := str(act.get("target_key", ""))
-		var view := eng.get_view_for_player(pidx)
-		if not ActionEnum._is_known_hostile_in_view(view, view.get("armies", {}), tk, 1 - pidx):
-			return false
-	return true
 
 
 # ------------------------------------------------------------------------------
 # MODE 2: FAST OFFLINE BC + VALUE DATASET DUMPER (GZIP BINARY)
 # ------------------------------------------------------------------------------
 
-func _run_dump_bc(num_games: int, preset: String, deck_mode: String, out_path: String, base_seed: int, eps: float) -> bool:
+func _run_dump_bc(num_games: int, preset: String, deck_mode: String, out_path: String, base_seed: int, eps: float, game_offset: int) -> bool:
+	if game_offset < 0:
+		printerr("Expected --game-offset to be nonnegative")
+		return false
+	if deck_mode not in ["all", "starter"] or not is_finite(eps) or eps < 0 or eps > 1:
+		printerr("Expected --decks=all or starter and --eps between 0 and 1")
+		return false
 	var deck_pool: Array = _cdb.starter_decks if deck_mode == "starter" else _decks
 	var n_decks := deck_pool.size()
 	var t0 := Time.get_ticks_msec()
@@ -271,7 +275,8 @@ func _run_dump_bc(num_games: int, preset: String, deck_mode: String, out_path: S
 		var d1_idx := _rng.randi_range(0, n_decks - 1)
 		var game_preset := preset
 		if preset == "mixed":
-			game_preset = "blitz" if (g % 2 == 0) else "standard"
+			# Alternate across the entire dataset, including one-game shards.
+			game_preset = "blitz" if (game_offset + g) % 2 == 0 else "standard"
 
 		var eng := MatchEngine.new()
 		var res := eng.init_match({
@@ -303,21 +308,21 @@ func _run_dump_bc(num_games: int, preset: String, deck_mode: String, out_path: S
 			var hand: Array = eng.state["players"][pidx]["hand"]
 			var m_idx: int = ActionEnum.match_action_index(actions, expert_act, hand)
 
-			var chosen_idx := m_idx if m_idx >= 0 else 0
-			var is_expert := 1 if m_idx >= 0 else 0
-			var exec_idx := chosen_idx
+			if m_idx < 0:
+				printerr("No legal action matches expert decision ", expert_act)
+				break
+			var exec_idx := m_idx
 
 			# Optional light exploration so Value head sees diverse states while BC still learns expert target!
 			if eps > 0.0 and actions.size() > 1 and _rng.randf() < eps:
 				exec_idx = _rng.randi_range(0, actions.size() - 1)
 
 			# Record only decisions with >= 2 choices (skip trivial 1-option steps)
-			if actions.size() >= 2 and is_expert == 1:
+			if actions.size() >= 2:
 				traj.append({
 					"n_actions": actions.size(),
-					"chosen_idx": chosen_idx,
+					"chosen_idx": m_idx,
 					"player_idx": pidx,
-					"is_expert": is_expert,
 					"grid": obs["grid"],
 					"global_vec": obs["global_vec"],
 					"critic_vec": obs["critic_vec"],
@@ -327,7 +332,8 @@ func _run_dump_bc(num_games: int, preset: String, deck_mode: String, out_path: S
 
 			var er := eng.execute_action(pidx, actions[exec_idx])
 			if not er["ok"]:
-				_fallback_step(eng, pidx)
+				printerr("Rejected expert or exploration action: ", er.get("error", ""))
+				break
 
 		if eng.state["phase"] != "game_over":
 			skipped += 1
@@ -345,7 +351,7 @@ func _run_dump_bc(num_games: int, preset: String, deck_mode: String, out_path: S
 			chunk.put_32(int(rec["n_actions"]))
 			chunk.put_32(int(rec["chosen_idx"]))
 			chunk.put_32(p_rec)
-			chunk.put_32(int(rec["is_expert"]))
+			chunk.put_32(1) # Expert label in the v1 shard format.
 			chunk.put_float(outcome)
 			chunk.put_data((rec["grid"] as PackedFloat32Array).to_byte_array())
 			chunk.put_data((rec["global_vec"] as PackedFloat32Array).to_byte_array())
@@ -366,8 +372,13 @@ func _run_dump_bc(num_games: int, preset: String, deck_mode: String, out_path: S
 
 	# End-of-stream marker: 0-length chunk
 	raw_file.store_32(0)
+	raw_file.flush()
+	var fsize_mb := float(raw_file.get_length()) / (1024.0 * 1024.0)
+	var write_error := raw_file.get_error()
 	raw_file.close()
-	var fsize_mb := float(FileAccess.get_file_as_bytes(out_path).size()) / (1024.0 * 1024.0)
+	if write_error != OK or completed != num_games or total_steps == 0:
+		printerr("Incomplete shard: %d/%d games, %d steps, file error %d" % [completed, num_games, total_steps, write_error])
+		return false
 	print("DUMP COMPLETE: %s (%.1f MB, %d games, %d steps, %d skipped)" % [out_path, fsize_mb, completed, total_steps, skipped])
 	return true
 
@@ -376,12 +387,15 @@ func _run_dump_bc(num_games: int, preset: String, deck_mode: String, out_path: S
 # MODE 3: BINARY TCP ENVIRONMENT SERVER (RL SELF-PLAY & EVAL)
 # ------------------------------------------------------------------------------
 
-func _run_server(port: int) -> void:
+func _run_server(port: int) -> bool:
+	if port < 1 or port > 65535:
+		printerr("Expected a TCP port between 1 and 65535")
+		return false
 	var server := TCPServer.new()
 	var err := server.listen(port, "127.0.0.1")
 	if err != OK:
 		printerr("TCPServer failed to listen on 127.0.0.1:%d (err=%d)" % [port, err])
-		return
+		return false
 	print("READY 127.0.0.1:%d" % port)
 
 	# Wait for client connection
@@ -409,7 +423,7 @@ func _run_server(port: int) -> void:
 		var hdr_buf := StreamPeerBuffer.new()
 		hdr_buf.data_array = len_arr[1]
 		var payload_len := hdr_buf.get_u32()
-		if payload_len == 0 or payload_len > 16 * 1024 * 1024:
+		if payload_len not in [1, 6, 22]:
 			break
 
 		var body_bytes := _read_exact(peer, int(payload_len))
@@ -419,6 +433,9 @@ func _run_server(port: int) -> void:
 		var req := StreamPeerBuffer.new()
 		req.data_array = body_bytes
 		var cmd := req.get_u8()
+		var expected_length := {CMD_INFO: 1, CMD_RESET: 22, CMD_STEP: 6, CMD_QUIT: 1}
+		if expected_length.get(cmd, 0) != payload_len:
+			break
 
 		match cmd:
 			CMD_INFO:
@@ -435,15 +452,15 @@ func _run_server(port: int) -> void:
 
 			CMD_RESET:
 				var seed_v := req.get_32()
-				var preset_id := clampi(req.get_32(), 0, PRESET_NAMES.size() - 1)
-				var deck0 := req.get_32() % _decks.size()
-				var deck1 := req.get_32() % _decks.size()
-				if deck0 < 0:
-					deck0 += _decks.size()
-				if deck1 < 0:
-					deck1 += _decks.size()
+				var preset_id := req.get_32()
+				var deck0 := req.get_32()
+				var deck1 := req.get_32()
 				_opp_mode = req.get_32()
 				var inc_critic := req.get_u8() != 0
+				if preset_id < 0 or preset_id >= PRESET_NAMES.size() or _opp_mode not in [0, 1, 2] \
+						or deck0 < 0 or deck0 >= _decks.size() or deck1 < 0 or deck1 >= _decks.size():
+					_send_frame(peer, _reject_step())
+					continue
 				_engine = MatchEngine.new()
 				_match_steps = 0
 				var init_r := _engine.init_match({
@@ -463,8 +480,6 @@ func _run_server(port: int) -> void:
 				if _engine != null and _engine.state["phase"] != "game_over" and act_idx >= 0 and act_idx < _cur_actions.size():
 					var er := _engine.execute_action(_cur_player, _cur_actions[act_idx])
 					step_ok = bool(er.get("ok", false))
-					if not step_ok:
-						_fallback_step(_engine, _cur_player)
 					_match_steps += 1
 				var out_bytes := _advance_and_pack(inc_critic, step_ok)
 				_send_frame(peer, out_bytes)
@@ -475,23 +490,33 @@ func _run_server(port: int) -> void:
 
 	peer.disconnect_from_host()
 	server.stop()
+	return true
+
+
+func _reject_step() -> PackedByteArray:
+	# Do not substitute another move and credit the learner for it.
+	_cur_actions = []
+	_engine = null
+	return _pack_step_response(true, -1, {}, {}, false)
 
 
 func _advance_and_pack(include_critic: bool, step_ok: bool) -> PackedByteArray:
 	# Advance past trivial phases and SkirmishAI turns (if opp_mode != 0) until an agent decision or game_over.
-	while _engine != null and _engine.state["phase"] != "game_over" and _match_steps < _max_match_steps:
+	if not step_ok or _engine == null:
+		return _reject_step()
+	while _engine.state["phase"] != "game_over" and _match_steps < _max_match_steps:
 		if _auto_advance_trivial(_engine):
 			_match_steps += 1
 			continue
 		var pidx := _next_actor_for_engine(_engine)
 		if pidx < 0:
-			break
+			return _reject_step()
 		var is_skirmish_turn := (_opp_mode == 1 and pidx == 1) or (_opp_mode == 2 and pidx == 0)
 		if is_skirmish_turn:
 			var s_act := _skirmish_choose(_engine, pidx)
 			var sr := _engine.execute_action(pidx, s_act)
 			if not sr["ok"]:
-				_fallback_step(_engine, pidx)
+				return _reject_step()
 			_match_steps += 1
 			continue
 
@@ -500,24 +525,23 @@ func _advance_and_pack(include_critic: bool, step_ok: bool) -> PackedByteArray:
 		var en: Dictionary = ActionEnum.enumerate(_engine, pidx, obs["view"])
 		var actions: Array[Dictionary] = en["actions"]
 		if actions.is_empty():
-			_fallback_step(_engine, pidx)
-			_match_steps += 1
-			continue
+			return _reject_step()
 		# Auto-execute if only 1 legal action (saves round-trips & avoids 0-entropy PPO noise!)
 		if actions.size() == 1:
 			var sr1 := _engine.execute_action(pidx, actions[0])
 			if not sr1["ok"]:
-				_fallback_step(_engine, pidx)
+				return _reject_step()
 			_match_steps += 1
 			continue
 
 		_cur_player = pidx
 		_cur_actions = actions
-		return _pack_step_response(false, pidx, obs, en, step_ok)
+		return _pack_step_response(false, pidx, obs, en, true)
 
-	# Game over (or step cap reached)
+	if _engine.state["phase"] != "game_over":
+		return _reject_step()
 	_cur_actions = []
-	return _pack_step_response(true, -1, {}, {}, step_ok)
+	return _pack_step_response(true, -1, {}, {}, true)
 
 
 func _pack_step_response(done: bool, pidx: int, obs: Dictionary, en: Dictionary, step_ok: bool) -> PackedByteArray:
@@ -564,9 +588,10 @@ static func _get_hq_hp_ratio(st: Dictionary, pidx: int) -> float:
 
 static func _read_exact(peer: StreamPeerTCP, n: int) -> PackedByteArray:
 	var out := PackedByteArray()
-	out.resize(n)
-	var got := 0
-	while got < n:
+	var deadline := Time.get_ticks_msec() + 10000
+	while out.size() < n:
+		if Time.get_ticks_msec() >= deadline:
+			return PackedByteArray()
 		peer.poll()
 		if peer.get_status() != StreamPeerTCP.STATUS_CONNECTED:
 			return PackedByteArray()
@@ -574,14 +599,11 @@ static func _read_exact(peer: StreamPeerTCP, n: int) -> PackedByteArray:
 		if avail <= 0:
 			OS.delay_usec(100)
 			continue
-		var want := mini(avail, n - got)
+		var want := mini(avail, n - out.size())
 		var res := peer.get_data(want)
 		if res[0] != OK:
 			return PackedByteArray()
-		var chunk: PackedByteArray = res[1]
-		for i in range(chunk.size()):
-			out[got + i] = chunk[i]
-		got += chunk.size()
+		out.append_array(res[1])
 	return out
 
 
@@ -593,7 +615,7 @@ static func _send_frame(peer: StreamPeerTCP, payload: PackedByteArray) -> void:
 
 
 # ------------------------------------------------------------------------------
-# SHARED ENGINE HELPERS & DECK ROSTER
+# SHARED ENGINE HELPERS
 # ------------------------------------------------------------------------------
 
 static func _auto_advance_trivial(eng: MatchEngine) -> bool:
@@ -632,172 +654,3 @@ static func _skirmish_choose(eng: MatchEngine, pidx: int) -> Dictionary:
 			return SkirmishAI.choose_combat_response(eng, pidx)
 		_:
 			return SkirmishAI.choose_next_action(eng, pidx)
-
-
-static func _fallback_step(eng: MatchEngine, pidx: int) -> void:
-	var ph := str(eng.state["phase"])
-	if ph == "action":
-		eng.execute_action(pidx, {"type": "END_ACTION_PHASE"})
-	elif ph == "combat_priority":
-		eng.execute_action(pidx, {"type": "COMBAT_RESPONSE", "choice": "pass"})
-	elif ph == "combat_order":
-		eng.execute_action(pidx, {"type": "CHOOSE_BATTLE", "battle_index": 0})
-	elif ph == "initiative_bid":
-		eng.execute_action(pidx, {"type": "BID_INITIATIVE", "bid": {"manpower": 0, "alloy": 0, "juice": 0, "resin": 0}})
-
-
-static func _build_all_decks(cdb: Node) -> Array:
-	# Full 14-deck competitive roster (5 Starter + 9 Wave 2/3 Archetype decks)
-	var out: Array = []
-	for sd in cdb.starter_decks:
-		out.append(sd.duplicate(true))
-
-	out.append({
-		"id": "w2_helios_drop", "name": "[W2] Helios Orbital Drop (Mono)",
-		"primary_faction": "solari", "factions": ["solari"], "hq_id": "sol_hq_helios",
-		"cards": [
-			{"id": "sol_fusiliers", "count": 3}, {"id": "sol_outriders", "count": 2},
-			{"id": "sol_flak_skiff", "count": 1}, {"id": "sol_mortar_team", "count": 1}, {"id": "sol_drop_lancers", "count": 3},
-			{"id": "sol_breacher_apc", "count": 2}, {"id": "sol_cataphract", "count": 2},
-			{"id": "sol_dreadnought", "count": 1}, {"id": "sol_hero_kestrel", "count": 1},
-			{"id": "sol_hero_valerius", "count": 1}, {"id": "sol_collector", "count": 3},
-			{"id": "sol_outpost", "count": 2}, {"id": "sol_firebase", "count": 2},
-			{"id": "sol_airbase", "count": 1}, {"id": "sol_tech_ram", "count": 2},
-			{"id": "sol_tactic_salvo", "count": 2}, {"id": "sol_event_drop_pod", "count": 2},
-			{"id": "sol_event_supply", "count": 2}, {"id": "sol_event_mandate", "count": 1},
-			{"id": "merc_exchange", "count": 1},
-		]
-	})
-	out.append({
-		"id": "w2_penthouse_noir", "name": "[W2] Velvet Syndicate (Mono)",
-		"primary_faction": "kuronoir", "factions": ["kuronoir"], "hq_id": "kur_hq_penthouse",
-		"cards": [
-			{"id": "kur_fixers", "count": 3}, {"id": "kur_ghost", "count": 2},
-			{"id": "kur_flak_trike", "count": 2}, {"id": "kur_debt_collectors", "count": 2},
-			{"id": "kur_blade", "count": 2}, {"id": "kur_skimmer", "count": 2},
-			{"id": "kur_smuggler_van", "count": 2}, {"id": "kur_black_sapper", "count": 1},
-			{"id": "kur_specter", "count": 1}, {"id": "kur_hero_rei", "count": 1},
-			{"id": "kur_hero_mira", "count": 1}, {"id": "kur_collector", "count": 3},
-			{"id": "kur_outpost", "count": 2}, {"id": "kur_firebase", "count": 2},
-			{"id": "kur_market", "count": 1}, {"id": "kur_tech_cloak", "count": 2},
-			{"id": "kur_tactic_rigged", "count": 2}, {"id": "kur_event_dead_drop", "count": 1},
-			{"id": "kur_event_ambush", "count": 1}, {"id": "kur_event_hijack", "count": 1},
-			{"id": "kur_event_payout", "count": 1},
-		]
-	})
-	out.append({
-		"id": "w2_kiln_spore", "name": "[W2] Kiln Symbionts (Dual)",
-		"primary_faction": "rusted", "factions": ["rusted", "mycelial"], "hq_id": "rus_hq_kiln",
-		"cards": [
-			{"id": "rus_chassis", "count": 3}, {"id": "rus_flak_walker", "count": 2},
-			{"id": "rus_crusher", "count": 2}, {"id": "rus_foundry_crawler", "count": 2},
-			{"id": "rus_demolisher", "count": 1}, {"id": "rus_colossus", "count": 1},
-			{"id": "rus_hero_kilnmaster", "count": 1}, {"id": "rus_collector", "count": 3},
-			{"id": "rus_outpost", "count": 2}, {"id": "rus_firebase", "count": 2},
-			{"id": "rus_silo", "count": 1}, {"id": "rus_event_reassemble", "count": 1},
-			{"id": "rus_event_thermite", "count": 1}, {"id": "gold_myc_rus", "count": 2},
-			{"id": "myc_drones", "count": 2}, {"id": "myc_moth", "count": 2},
-			{"id": "myc_spore_belcher", "count": 2}, {"id": "myc_stalker", "count": 2},
-			{"id": "myc_hero_vesper", "count": 1}, {"id": "myc_event_overgrowth", "count": 1},
-			{"id": "merc_exchange", "count": 1},
-		]
-	})
-	out.append({
-		"id": "w2_mekong_ops", "name": "[W2] Mekong Black-Ops (Dual)",
-		"primary_faction": "riverine", "factions": ["riverine", "kuronoir"], "hq_id": "riv_hq_mekong",
-		"cards": [
-			{"id": "riv_grunts", "count": 3}, {"id": "riv_quad_guntruck", "count": 2},
-			{"id": "riv_huey", "count": 2}, {"id": "riv_amtrac_apc", "count": 2},
-			{"id": "riv_gunboat", "count": 2}, {"id": "riv_spooky", "count": 1},
-			{"id": "riv_hero_kowalski", "count": 1}, {"id": "riv_collector", "count": 3},
-			{"id": "riv_outpost", "count": 2}, {"id": "riv_firebase", "count": 2},
-			{"id": "riv_silo", "count": 1}, {"id": "riv_event_airdrop", "count": 1},
-			{"id": "riv_event_smoke_out", "count": 1}, {"id": "gold_riv_kur", "count": 2},
-			{"id": "kur_fixers", "count": 2}, {"id": "kur_ghost", "count": 2},
-			{"id": "kur_debt_collectors", "count": 2}, {"id": "kur_hero_mira", "count": 1},
-			{"id": "kur_market", "count": 1}, {"id": "kur_event_blackout", "count": 1},
-			{"id": "kur_event_deadmans", "count": 1},
-		]
-	})
-	out.append({
-		"id": "w2_merc_coalition", "name": "[W2] Freelance Monsoon (Tri)",
-		"primary_faction": "solari", "factions": ["solari", "riverine", "kuronoir"], "hq_id": "sol_hq",
-		"cards": [
-			{"id": "sol_fusiliers", "count": 2}, {"id": "sol_outriders", "count": 2},
-			{"id": "sol_drop_lancers", "count": 2}, {"id": "sol_hero_kestrel", "count": 1},
-			{"id": "sol_collector", "count": 3}, {"id": "sol_firebase", "count": 2},
-			{"id": "gold_sol_riv", "count": 2}, {"id": "gold_sol_kur", "count": 1},
-			{"id": "gold_riv_kur", "count": 1}, {"id": "riv_grunts", "count": 2},
-			{"id": "riv_huey", "count": 2}, {"id": "riv_event_chaff", "count": 1},
-			{"id": "kur_ghost", "count": 1}, {"id": "merc_mortar_crew", "count": 1}, {"id": "kur_market", "count": 1},
-			{"id": "merc_fob", "count": 2}, {"id": "merc_raiders", "count": 2},
-			{"id": "merc_sapper", "count": 1}, {"id": "merc_sniper_pair", "count": 1}, {"id": "merc_apc", "count": 2},
-			{"id": "merc_hero_vance", "count": 1}, {"id": "merc_tech_kit", "count": 1},
-			{"id": "merc_event_convoy", "count": 1},
-		]
-	})
-	out.append({
-		"id": "w3_sungate_seraphs", "name": "[W3] Sun-Gate Seraphs (Mono)",
-		"primary_faction": "solari", "factions": ["solari"], "hq_id": "sol_hq_bastion",
-		"cards": [
-			{"id": "sol_pioneers", "count": 3}, {"id": "sol_shield_guard", "count": 2},
-			{"id": "sol_scout_drone", "count": 2}, {"id": "sol_valkyrie_drop", "count": 2},
-			{"id": "sol_vanguard_tank", "count": 2}, {"id": "sol_sky_carrier", "count": 2},
-			{"id": "sol_titan_seraph", "count": 1}, {"id": "sol_orbital_cruiser", "count": 1},
-			{"id": "sol_hero_cassian", "count": 1}, {"id": "sol_hero_aurelia", "count": 1},
-			{"id": "sol_collector", "count": 3}, {"id": "sol_outpost", "count": 2},
-			{"id": "sol_firebase", "count": 2}, {"id": "sol_silo", "count": 1},
-			{"id": "sol_tech_reactive", "count": 2}, {"id": "sol_tactic_phalanx", "count": 2},
-			{"id": "sol_event_jam_beam", "count": 2}, {"id": "sol_event_guard_drop", "count": 2},
-			{"id": "sol_event_tithe_drop", "count": 2},
-		]
-	})
-	out.append({
-		"id": "w3_canopy_overmind", "name": "[W3] Canopy Overmind (Mono)",
-		"primary_faction": "mycelial", "factions": ["mycelial"], "hq_id": "myc_hq_canopy",
-		"cards": [
-			{"id": "myc_tendril_pack", "count": 3}, {"id": "myc_burrow_grub", "count": 2},
-			{"id": "myc_glow_gnats", "count": 2}, {"id": "myc_canopy_lurker", "count": 2},
-			{"id": "myc_blight_hulk", "count": 2}, {"id": "myc_leech_swarms", "count": 2},
-			{"id": "myc_elder_behemoth", "count": 1}, {"id": "myc_world_root_titan", "count": 1},
-			{"id": "myc_hero_silas", "count": 1}, {"id": "myc_hero_nyx", "count": 1},
-			{"id": "myc_collector", "count": 3}, {"id": "myc_outpost", "count": 2},
-			{"id": "myc_firebase", "count": 2}, {"id": "myc_silo", "count": 1},
-			{"id": "myc_tech_chitin_plating", "count": 2}, {"id": "myc_tactic_mycelial_mend", "count": 2},
-			{"id": "myc_event_pollen_static", "count": 2}, {"id": "myc_event_hive_burst", "count": 2},
-			{"id": "myc_event_sap_harvest", "count": 2},
-		]
-	})
-	out.append({
-		"id": "w3_velvet_iron", "name": "[W3] Velvet Iron (Dual)",
-		"primary_faction": "kuronoir", "factions": ["kuronoir", "rusted"], "hq_id": "kur_hq_exchange",
-		"cards": [
-			{"id": "kur_street_runners", "count": 3}, {"id": "kur_neon_enforcers", "count": 2},
-			{"id": "kur_phantom_coupe", "count": 2}, {"id": "kur_ledger_raiders", "count": 2},
-			{"id": "kur_obsidian_wraith", "count": 1}, {"id": "kur_hero_jin", "count": 1},
-			{"id": "kur_collector", "count": 3}, {"id": "kur_outpost", "count": 2},
-			{"id": "kur_firebase", "count": 2}, {"id": "kur_event_proxy_spoof", "count": 2},
-			{"id": "kur_event_smuggler_cache", "count": 2}, {"id": "gold_hero_kur_rus", "count": 1},
-			{"id": "gold_kur_rus", "count": 2}, {"id": "rus_rivet_guard", "count": 3},
-			{"id": "rus_kiln_walker", "count": 2}, {"id": "rus_furnace_apc", "count": 2},
-			{"id": "rus_market", "count": 1}, {"id": "rus_event_arc_intercept", "count": 1},
-			{"id": "rus_tactic_emergency_patch", "count": 1},
-		]
-	})
-	out.append({
-		"id": "w3_charter_guild", "name": "[W3] Charter Mercs (Tri)",
-		"primary_faction": "riverine", "factions": ["riverine", "solari", "mycelial"], "hq_id": "riv_hq_delta",
-		"cards": [
-			{"id": "riv_pathfinders", "count": 2}, {"id": "riv_pbr_skiff", "count": 2},
-			{"id": "riv_cobras", "count": 2}, {"id": "riv_collector", "count": 3},
-			{"id": "riv_airbase", "count": 1}, {"id": "gold_hero_sol_riv", "count": 1},
-			{"id": "gold_hero_riv_myc", "count": 1}, {"id": "gold_ev_sol_myc", "count": 2},
-			{"id": "sol_pioneers", "count": 2}, {"id": "myc_tendril_pack", "count": 2},
-			{"id": "merc_militia", "count": 3}, {"id": "merc_bikers", "count": 1}, {"id": "merc_mortar_crew", "count": 1},
-			{"id": "merc_heavy_tank", "count": 2}, {"id": "merc_drop_commando", "count": 2},
-			{"id": "merc_fob", "count": 2}, {"id": "merc_exchange", "count": 1},
-			{"id": "merc_hero_kane", "count": 1}, {"id": "merc_event_jammer", "count": 1}, {"id": "merc_sniper_pair", "count": 1},
-			{"id": "merc_event_drop_team", "count": 1}, {"id": "merc_tactic_paid_steel", "count": 1},
-		]
-	})
-	return out

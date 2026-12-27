@@ -16,13 +16,12 @@ from typing import Dict, List, Tuple
 import numpy as np
 import torch
 import torch.nn.functional as F
-from torch.distributions import Categorical
 from torch.utils.data import DataLoader, Dataset
 
-from eval_arena import DECK_NAMES, load_teacher_checkpoint
+from eval_arena import eval_model_vs_model, eval_vs_skirmish, load_teacher_checkpoint, require_complete_eval
 from model import JadeMonsoonStudent, JadeMonsoonTeacher, count_parameters
-from protocol import ACTION_DIM, COORD_DIM, GLOBAL_DIM, GRID_C, GRID_H, GRID_W, ParallelGodotEnv, StepObs
-from train_bc import LengthBucketBatchSampler
+from protocol import ACTION_DIM, COORD_DIM, ParallelGodotEnv, StepObs
+from train_bc import LengthBucketBatchSampler, split_sizes
 
 JMNT_MAGIC = b"JMNT"
 JMNT_VERSION = 1
@@ -173,7 +172,8 @@ def collect_teacher_rollouts(
         if r < 0.55:
             opp = 0
         else:
-            opp = 1 if (match_counter % 2 == 0) else 2
+            # Alternate seats independently of the alternating map.
+            opp = 1 + (match_counter // 2) % 2
         # Mild exploration on 35% of games so student also learns recovery from off-peak positions
         worker_temp[w] = 0.35 if (rng.random() < 0.35) else 0.0
         return (seed * 100 + match_counter * 31, pr, d0, d1, opp, False)
@@ -181,14 +181,15 @@ def collect_teacher_rollouts(
     active: Dict[int, StepObs] = {}
     init_obs = env.reset_many([next_spec(w) for w in range(env.n_workers)])
     for w, o in enumerate(init_obs):
-        if not o.done:
-            active[w] = o
+        if o.done:
+            raise RuntimeError(f"Worker {w} finished at reset before a teacher decision")
+        active[w] = o
 
     games_done = 0
     last_log = 0
 
     while len(af_list) < target_steps:
-        w_list = list(active.keys())
+        w_list = list(active)[:target_steps - len(af_list)]
         o_list = [active[w] for w in w_list]
         bsz = len(o_list)
         max_a = max(o.n_actions for o in o_list)
@@ -237,11 +238,15 @@ def collect_teacher_rollouts(
                 probs /= probs.sum()
                 acts.append(int(np.random.choice(na, p=probs)))
 
+        if len(af_list) == target_steps:
+            break
         next_list = env.step_many(w_list, acts, include_critic=False)
         active.clear()
         to_reset = []
         for w, nxt in zip(w_list, next_list):
             if nxt.done:
+                if nxt.winner < 0:
+                    raise RuntimeError(f"Worker {w} stalled during teacher rollout")
                 games_done += 1
                 to_reset.append((w, next_spec(w)))
             else:
@@ -250,8 +255,9 @@ def collect_teacher_rollouts(
             rfuts = [(w, env.pool.submit(env.workers[w].reset, *spec)) for w, spec in to_reset]
             for w, fut in rfuts:
                 o = fut.result()
-                if not o.done:
-                    active[w] = o
+                if o.done:
+                    raise RuntimeError(f"Worker {w} finished at reset before a teacher decision")
+                active[w] = o
 
         if len(af_list) - last_log >= 2500:
             last_log = len(af_list)
@@ -270,158 +276,6 @@ def collect_teacher_rollouts(
     )
 
 
-@torch.no_grad()
-def eval_student_vs_opponent(
-    student: JadeMonsoonStudent,
-    env: ParallelGodotEnv,
-    device: torch.device,
-    num_pairs: int = 20,
-    preset: str = "blitz",
-    opp_teacher: JadeMonsoonTeacher | None = None,
-    base_seed: int = 92000,
-) -> Dict[str, float]:
-    """Mirrored evaluation of JadeMonsoonStudent vs SkirmishAI (if opp_teacher is None) or vs Teacher."""
-    student.eval()
-    if opp_teacher is not None:
-        opp_teacher.eval()
-    t0 = time.time()
-    n_decks = env.num_decks
-
-    jobs: List[Tuple[int, str, int, int, int]] = []
-    for i in range(num_pairs):
-        seed = base_seed + i * 197 + 13
-        d0 = i % n_decks
-        d1 = (i * 3 + 1) % n_decks
-        if d1 == d0:
-            d1 = (d1 + 1) % n_decks
-        if opp_teacher is None:
-            jobs.append((seed, preset, d0, d1, 1))
-            jobs.append((seed, preset, d1, d0, 2))
-        else:
-            jobs.append((seed, preset, d0, d1, 0))
-            jobs.append((seed, preset, d1, d0, -1))  # -1 marks student=seat1 in H2H
-
-    next_job = 0
-    active_obs: Dict[int, StepObs] = {}
-    active_job: Dict[int, Tuple[int, str, int, int, int]] = {}
-
-    def start_job(w: int, job: Tuple[int, str, int, int, int]):
-        seed, pr, d0, d1, tag = job
-        active_job[w] = job
-        opp_mode = tag if opp_teacher is None else 0
-        return env.pool.submit(env.workers[w].reset, seed, pr, d0, d1, opp_mode, False)
-
-    futs = []
-    for w in range(min(env.n_workers, len(jobs))):
-        j = jobs[next_job]
-        next_job += 1
-        futs.append((w, start_job(w, j)))
-
-    wins = p0_w = p0_g = p1_w = p1_g = total = rounds_sum = stuck = 0
-
-    def rec_done(w: int, obs: StepObs) -> None:
-        nonlocal wins, p0_w, p0_g, p1_w, p1_g, total, rounds_sum, stuck
-        tag = active_job[w][4]
-        seat = (0 if tag == 1 else 1) if opp_teacher is None else (0 if tag == 0 else 1)
-        if obs.winner < 0:
-            stuck += 1
-            return
-        total += 1
-        rounds_sum += obs.round_num
-        won = obs.winner == seat
-        if won:
-            wins += 1
-        if seat == 0:
-            p0_g += 1
-            if won:
-                p0_w += 1
-        else:
-            p1_g += 1
-            if won:
-                p1_w += 1
-
-    for w, fut in futs:
-        o = fut.result()
-        if o.done:
-            rec_done(w, o)
-        else:
-            active_obs[w] = o
-
-    def infer_batch(mdl, o_list: List[StepObs]) -> List[int]:
-        bsz = len(o_list)
-        max_a = max(o.n_actions for o in o_list)
-        grids = torch.from_numpy(np.stack([o.grid for o in o_list])).to(device)
-        gvecs = torch.from_numpy(np.stack([o.global_vec for o in o_list])).to(device)
-        af = np.zeros((bsz, max_a, ACTION_DIM), dtype=np.float32)
-        ac = np.full((bsz, max_a, COORD_DIM), -1, dtype=np.int64)
-        am = np.zeros((bsz, max_a), dtype=np.bool_)
-        for i, o in enumerate(o_list):
-            na = o.n_actions
-            af[i, :na] = o.action_feats
-            ac[i, :na] = o.action_coords
-            am[i, :na] = True
-        out = mdl(grids, gvecs, torch.from_numpy(af).to(device), torch.from_numpy(ac).to(device), torch.from_numpy(am).to(device))
-        return [int(a) for a in out["logits"].float().argmax(dim=-1).cpu().tolist()]
-
-    while active_obs:
-        ws, os_list, wt, ot_list = [], [], [], []
-        for w, o in active_obs.items():
-            if opp_teacher is None:
-                ws.append(w)
-                os_list.append(o)
-            else:
-                seat = 0 if active_job[w][4] == 0 else 1
-                if o.player_idx == seat:
-                    ws.append(w)
-                    os_list.append(o)
-                else:
-                    wt.append(w)
-                    ot_list.append(o)
-        step_w: List[int] = []
-        step_a: List[int] = []
-        if ws:
-            step_w.extend(ws)
-            step_a.extend(infer_batch(student, os_list))
-        if wt:
-            step_w.extend(wt)
-            step_a.extend(infer_batch(opp_teacher, ot_list))
-
-        next_list = env.step_many(step_w, step_a, include_critic=False)
-        active_obs.clear()
-        to_reset = []
-        for w, nxt in zip(step_w, next_list):
-            if nxt.done:
-                rec_done(w, nxt)
-                if next_job < len(jobs):
-                    to_reset.append((w, jobs[next_job]))
-                    next_job += 1
-            else:
-                active_obs[w] = nxt
-        if to_reset:
-            rfuts = [(w, start_job(w, j)) for w, j in to_reset]
-            for w, fut in rfuts:
-                o = fut.result()
-                if o.done:
-                    rec_done(w, o)
-                else:
-                    active_obs[w] = o
-
-    wr = wins / max(1, total)
-    wr_c = min(0.995, max(0.005, wr))
-    elo = 400.0 * math.log10(wr_c / (1.0 - wr_c))
-    return {
-        "wins": wins,
-        "games": total,
-        "stuck": stuck,
-        "win_rate": 100.0 * wr,
-        "p0_win_rate": 100.0 * p0_w / max(1, p0_g),
-        "p1_win_rate": 100.0 * p1_w / max(1, p1_g),
-        "elo_diff": elo,
-        "avg_rounds": rounds_sum / max(1, total),
-        "elapsed_s": time.time() - t0,
-    }
-
-
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--teacher", type=str, required=True)
@@ -438,6 +292,10 @@ def main() -> None:
     p.add_argument("--out-jmnet", type=str, default="checkpoints/neural_student.jmnet")
     p.add_argument("--seed", type=int, default=7777)
     args = p.parse_args()
+    if min(args.epochs, args.batch_size, args.workers) < 1 or args.steps < 2 or args.hidden_dim < 2:
+        p.error("Use positive epochs, batch size and workers, with at least two steps and two hidden units")
+    if not math.isfinite(args.temp) or args.temp <= 0:
+        p.error("--temp must be positive and finite")
 
     random.seed(args.seed)
     np.random.seed(args.seed)
@@ -454,9 +312,8 @@ def main() -> None:
     env = ParallelGodotEnv(args.workers, args.godot, args.project)
     try:
         full_ds = collect_teacher_rollouts(teacher, env, device, target_steps=args.steps, seed=args.seed)
-        n_total = len(full_ds)
-        n_val = max(2048, int(n_total * 0.08))
-        n_train = n_total - n_val
+        n_train, n_val = split_sizes(len(full_ds))
+        print(f"[DISTILL] train={n_train:,} val={n_val:,}", flush=True)
 
         train_ds = DistillDataset(
             full_ds.grids[:n_train], full_ds.globals[:n_train],
@@ -472,14 +329,14 @@ def main() -> None:
 
         train_loader = DataLoader(
             train_ds,
-            batch_sampler=LengthBucketBatchSampler([a.shape[0] for a in train_ds.act_feats], args.batch_size, True, args.seed),
+            batch_sampler=LengthBucketBatchSampler([a.shape[0] for a in train_ds.act_feats], args.batch_size, seed=args.seed),
             num_workers=0,
             pin_memory=(device.type == "cuda"),
             collate_fn=collate_distill,
         )
         val_loader = DataLoader(
             val_ds,
-            batch_sampler=LengthBucketBatchSampler([a.shape[0] for a in val_ds.act_feats], args.batch_size * 2, False, args.seed + 1),
+            batch_sampler=LengthBucketBatchSampler([a.shape[0] for a in val_ds.act_feats], args.batch_size * 2, seed=args.seed + 1),
             num_workers=0,
             pin_memory=(device.type == "cuda"),
             collate_fn=collate_distill,
@@ -487,7 +344,7 @@ def main() -> None:
 
         opt = torch.optim.AdamW(student.parameters(), lr=args.lr, weight_decay=1e-4)
         total_steps = args.epochs * len(train_loader)
-        warmup = max(20, int(0.05 * total_steps))
+        warmup = min(total_steps, max(20, int(0.05 * total_steps)))
 
         def lr_lambda(step: int) -> float:
             if step < warmup:
@@ -503,7 +360,7 @@ def main() -> None:
         for ep in range(1, args.epochs + 1):
             student.train()
             t0 = time.time()
-            kl_sum = ce_sum = vmse_sum = 0.0
+            kl_sum = ce_sum = 0.0
             nb = 0
             for batch in train_loader:
                 grid = batch["grid"].to(device, non_blocking=True)
@@ -537,7 +394,6 @@ def main() -> None:
 
                 kl_sum += float(kl.item())
                 ce_sum += float(ce_hard.item())
-                vmse_sum += float(vmse.item())
                 nb += 1
 
             # Validation
@@ -592,7 +448,7 @@ def main() -> None:
                 )
 
         # Reload best student & export compact int16 .jmnet binary!
-        best_ckpt = torch.load(args.out_pt, map_location=device, weights_only=False)
+        best_ckpt = torch.load(args.out_pt, map_location=device, weights_only=True)
         student.load_state_dict(best_ckpt["model_state"])
         nbytes = export_jmnet(student, args.out_jmnet, quant_int16=True)
         print(
@@ -602,14 +458,17 @@ def main() -> None:
 
         # Benchmark distilled Student on Blitz (56g) & Standard (28g) vs SkirmishAI + H2H vs Teacher (28g)!
         for preset, pairs in [("blitz", 28), ("standard", 14)]:
-            res = eval_student_vs_opponent(student, env, device, num_pairs=pairs, preset=preset, opp_teacher=None)
+            res = eval_vs_skirmish(student, env, device, num_pairs=pairs, preset=preset, base_seed=92000)
+            require_complete_eval(res, pairs)
             print(
                 f"[STUDENT vs SkirmishAI {preset}] {res['wins']}/{res['games']} ({res['win_rate']:.1f}%) | "
                 f"P0={res['p0_win_rate']:.1f}% P1={res['p1_win_rate']:.1f}% | "
-                f"Elo={res['elo_diff']:+.0f} | avg_rnd={res['avg_rounds']:.1f} | {res['elapsed_s']:.1f}s",
+                f"Elo={res['elo_vs_skirmish']:+.0f} | avg_rnd={res['avg_rounds']:.1f} | {res['elapsed_s']:.1f}s",
                 flush=True,
             )
-        h2h = eval_student_vs_opponent(student, env, device, num_pairs=14, preset="blitz", opp_teacher=teacher)
+        # Keep the original student benchmark seeds for comparison across runs.
+        h2h = eval_model_vs_model(student, teacher, env, device, num_pairs=14, preset="blitz", base_seed=92000, seed_pattern=(197, 13))
+        require_complete_eval(h2h, 14)
         print(
             f"[STUDENT vs TEACHER blitz] {h2h['wins']}/{h2h['games']} ({h2h['win_rate']:.1f}%) | "
             f"Elo={h2h['elo_diff']:+.0f} vs 2.67M Teacher | {h2h['elapsed_s']:.1f}s",

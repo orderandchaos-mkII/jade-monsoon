@@ -3,6 +3,8 @@ extends SceneTree
 ## Headless verification test suite for Jade Monsoon core engine.
 ## Run with: godot --headless --path . --script res://tests/run_tests.gd
 
+const Simulation = preload("res://tests/simulation.gd")
+
 var _passed := 0
 var _failed := 0
 
@@ -18,10 +20,7 @@ func _assert(cond: bool, msg: String) -> void:
 
 func _initialize() -> void:
 	print("=== JADE MONSOON HEADLESS TEST SUITE ===")
-	var card_db = root.get_node_or_null("CardDB")
-	if card_db == null:
-		card_db = load("res://src/core/CardDB.gd").new()
-		root.add_child(card_db)
+	var card_db := root.get_node("CardDB")
 	card_db.ensure_loaded()
 
 	_test_card_db(card_db)
@@ -44,20 +43,38 @@ func _test_card_db(card_db: Node) -> void:
 	print("\n[1] Testing CardDB & Starter Decks...")
 	_assert(card_db.factions.size() == 5, "Loaded 5 factions")
 	_assert(card_db.cards.size() == 350, "Loaded 350 distinct Core Set cards (found %d)" % card_db.cards.size())
-	var art_loaded_ok := 0
-	var unique_art_ok := 0
-	var depth_split_ok := 0
+	var missing: Array[String] = []
+	var invalid_layers: Array[String] = []
+	var single_count := 0
+	var missing_rules: Array[String] = []
 	for c in card_db.card_list:
-		var cid := str(c["id"])
-		if card_db.get_card_art(cid) != null:
-			art_loaded_ok += 1
-		if FileAccess.file_exists("res://assets/art/cards/%s.png" % cid) and card_db.get_card_art(cid) != null:
-			unique_art_ok += 1
-		if card_db.get_card_depth(cid) != null and card_db.get_card_fg(cid) != null and card_db.get_card_bg(cid) != null:
-			depth_split_ok += 1
-	_assert(art_loaded_ok == 350, "All %d/350 cards resolve painted artwork cleanly" % art_loaded_ok)
-	_assert(unique_art_ok == 350, "Complete 350-card Core Set bespoke artwork loaded (%d/350 unique PNGs on disk)" % unique_art_ok)
-	_assert(depth_split_ok == 350, "All %d/350 cards have neural Depth Field + FG cutout + BG inpaint loaded" % depth_split_ok)
+		var cid := str(c.id)
+		for ability in c.get("abilities", []) + c.get("bonuses", {}).get("abilities", []):
+			if not CardText.ABILITIES.has(ability):
+				missing_rules.append("%s/%s" % [cid, ability])
+		if c.card_type == "facility" and CardText.facility_rule(c).is_empty():
+			missing_rules.append(cid)
+		if c.has("timing") and not CardText.TIMINGS.has(c.timing):
+			missing_rules.append(cid)
+		var art: Texture2D = card_db.get_card_art(cid)
+		var images: Dictionary = card_db.get_foil_images(cid)
+		var fg: Texture2D = images.cutout
+		var bg: Texture2D = images.base
+		if art == null or images.depth == null or bg == null:
+			missing.append(cid)
+			continue
+		var layers := int(c.get("foil_layers", 2))
+		if layers == 1:
+			single_count += 1
+			if bg != art or fg != null:
+				invalid_layers.append(cid)
+		elif layers != 2 or fg == null or fg.get_size() != bg.get_size() or not fg.get_image().get_used_rect().has_area():
+			invalid_layers.append(cid)
+	_assert(missing_rules.is_empty(), "All abilities, facilities and play windows have descriptions. Missing %s" % [missing_rules])
+	_assert(missing.is_empty(), "Base and depth images exist for every card. Missing %s" % [missing])
+	_assert(invalid_layers.is_empty(), "Foil layers match metadata with visible cutouts. Invalid %s" % [invalid_layers])
+	_assert(single_count > 0 and single_count < card_db.card_list.size(), "Tested both foil render paths")
+	_assert(card_db._art_cache.size() <= card_db.ART_CACHE_LIMIT, "Art cache stays bounded across the full catalog")
 	var ter_ok := 0
 	for tid in ["canopy", "river", "spore", "ridge", "clearing", "ruins", "hex_grove", "hex_enclave", "hex_fog_canopy"]:
 		if card_db.get_terrain_art(tid) != null:
@@ -168,7 +185,7 @@ func _test_match_flow_and_fow(card_db: Node) -> void:
 	var deploy_idx := -1
 	for i in range(eng.state["players"][active]["hand"].size()):
 		var c: Dictionary = eng.state["players"][active]["hand"][i]
-		if c["card_type"] == "unit" and eng._can_afford(eng.state["players"][active]["resources"], c.get("cost", {})):
+		if c["card_type"] == "unit" and MatchEngine.can_afford(eng.state["players"][active]["resources"], c.get("cost", {})):
 			deploy_idx = i
 			break
 	if deploy_idx >= 0:
@@ -207,6 +224,7 @@ func _test_combat_and_priority(card_db: Node) -> void:
 	eng.init_match({
 		"map_preset": "blitz",
 		"seed": 777,
+		"scripted_rolls": {"combat_def": [[1]]}, # Give Fate a blank to reroll.
 		"decks": [card_db.starter_decks[0], card_db.starter_decks[1]],
 		"player_names": ["Alpha", "Beta"],
 	}, card_db)
@@ -276,30 +294,34 @@ func _test_combat_and_priority(card_db: Node) -> void:
 
 func _test_profile_and_packs() -> void:
 	print("\n[7] Testing Collectible ProfileStore, Packs, Crafting & Rewards...")
-	var store = root.get_node_or_null("ProfileStore")
-	if store == null:
-		store = load("res://src/meta/ProfileStore.gd").new()
-	store.reset_for_testing("user://test_profile_tmp.json")
+	var store = root.get_node("ProfileStore")
+	store.reset_for_testing("user://test_profile_%d.json" % OS.get_process_id())
 	_assert(int(store.data["scrip"]) == 250, "Fresh profile starts with 250 Scrip")
 	_assert(store.data["unopened_packs"].size() == 3, "Fresh profile starts with 3 Welcome Packs")
 	_assert(store.data["decks"].size() == 2, "Fresh profile grants 2 playable starter decks")
 
-	var open_res: Dictionary = store.buy_and_open_pack("supply_drop", true)
-	_assert(open_res["ok"] and open_res["pulled"].size() == 5, "Opened Welcome Supply Drop (5 cards)")
-	_assert(store.data["unopened_packs"].size() == 2, "Unopened pack count decremented to 2")
-
-	var buy_res: Dictionary = store.buy_and_open_pack("faction_kuronoir", false)
-	_assert(buy_res["ok"] and buy_res["pulled"].size() == 4, "Purchased Kuro-Noir pack (4 cards)")
-	_assert(int(store.data["scrip"]) == 150, "Scrip deducted to 150")
-
+	# Verify starter inventory and crafting before a random pack can change either.
+	var starting_scrap := int(store.data["scrap"])
 	var craft_res: Dictionary = store.craft_card("myc_stalker")
 	_assert(craft_res["ok"], "Crafted card with starting Scrap")
 
 	_assert(store.get_foil_count("riv_hq") == 1 and store.get_foil_count("sol_hero_kestrel") == 1, "Starter profile grants Foil Rare HQs & Heroes")
 	var fcraft: Dictionary = store.craft_foil_card("riv_grunts")
 	_assert(fcraft["ok"] and store.get_foil_count("riv_grunts") == 1, "Forged Holo Foil copy with Scrap")
+	_assert(int(store.data["scrap"]) == starting_scrap - int(craft_res.get("cost", 0)) - int(fcraft.get("cost", 0)), "Crafting deducts the two quoted Scrap costs")
 	var dec: Dictionary = store.decorate_deck_with_foils(store.get_active_deck())
 	_assert(bool(dec.get("hq_foil", false)), "Deck decorated with owned Foil HQ")
+
+	var open_res: Dictionary = store.buy_and_open_pack("supply_drop", true)
+	_assert(open_res["ok"] and open_res["pulled"].size() == 5, "Opened Welcome Supply Drop (5 cards)")
+	_assert(store.data["unopened_packs"].size() == 2, "Unopened pack count decremented to 2")
+
+	var bad_pack: Dictionary = store.buy_and_open_pack("not_a_pack", false)
+	_assert(not bad_pack.ok and int(store.data.scrip) == 250 and int(store.data.stats.packs_opened) == 1, "Unknown packs do not charge Scrip or open a substitute")
+
+	var buy_res: Dictionary = store.buy_and_open_pack("faction_kuronoir", false)
+	_assert(buy_res["ok"] and buy_res["pulled"].size() == 4, "Purchased Kuro-Noir pack (4 cards)")
+	_assert(int(store.data["scrip"]) == 150, "Scrip deducted to 150")
 
 	var reward: Dictionary = store.record_match_result({
 		"won": true, "vp": 12, "coalition_size": 2,
@@ -316,54 +338,52 @@ func _test_profile_and_packs() -> void:
 	store._loaded = false
 	store.ensure_loaded()
 	_assert(int(store.data.get("schema_version", 0)) == 3 and store.get_owned_count("riv_outpost") >= 2 and store.get_owned_count("merc_fob") >= 2, "ProfileStore v3 migration unlocks Outposts, Mercenaries & updates untouched starter decks")
-	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://test_profile_tmp.json"))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(store.save_path))
+
+	store.reset_for_testing()
+	store.data.owned_cards["riv_grunts"] = 4
+	store.data.owned_cards["riv_hq"] = 4
+	store.data.owned_foils["riv_hq"] = 4
+	store.data.owned_cards["other_edition"] = 5
+	_assert(store._repair_profile() and store.get_owned_count("riv_grunts") == 3
+		and store.get_owned_count("riv_hq") == 1 and store.get_foil_count("riv_hq") == 1
+		and store.get_owned_count("other_edition") == 5 and store.validate_player_deck(store.get_active_deck(), 200).valid,
+		"Repair oversized inventory counts without invalidating a starter deck or rewriting unknown cards")
+
+	# Repeated rolls include weighted neutral epics, absent from that faction.
+	store._rng.seed = 20261226
+	for pack in store.PACK_CATALOG:
+		var valid := true
+		var allowed := ["rare", "epic"] if pack.faction == "" else ["uncommon", "rare", "epic"]
+		for i in range(64):
+			store.data.unopened_packs.append(pack.id)
+			var result: Dictionary = store.buy_and_open_pack(pack.id, true)
+			if not result.ok or result.pulled.size() != pack.count or not result.pulled[-1].card.rarity in allowed:
+				valid = false
+				break
+		_assert(valid, "%s keeps the finale rarity guarantee across 64 packs" % pack.name)
 
 
 func _test_ai_vs_ai_simulation(card_db: Node) -> void:
 	print("\n[8] Simulating Full AI vs AI Match (Blitz Preset)...")
-	var eng := MatchEngine.new()
-	eng.init_match({
-		"map_preset": "blitz",
-		"seed": 2026,
-		"decks": [card_db.starter_decks[0], card_db.starter_decks[4]],
-		"player_names": ["AI-Riverine", "AI-TriCoalition"],
-	}, card_db)
-
-	var safety := 0
-	while eng.state["phase"] != "game_over" and safety < 800:
-		safety += 1
-		var ph := str(eng.state["phase"])
-		if ph == "initiative_bid":
-			if not bool(eng.state["players"][0]["bid_submitted"]):
-				eng.execute_action(0, SkirmishAI.choose_initiative_bid(eng, 0))
-			if eng.state["phase"] == "initiative_bid" and not bool(eng.state["players"][1]["bid_submitted"]):
-				eng.execute_action(1, SkirmishAI.choose_initiative_bid(eng, 1))
-		elif ph == "combat_order":
-			var picker := int(eng.state["active_player"])
-			eng.execute_action(picker, SkirmishAI.choose_next_battle(eng, picker))
-		elif ph == "combat_resolved":
-			eng.execute_action(0, {"type": "CONTINUE_COMBAT"})
-		elif ph == "combat_priority":
-			var side := str(eng.state["combat"]["awaiting_priority"])
-			var pidx := int(eng.state["combat"]["defender_idx"]) if side == "defender" else int(eng.state["combat"]["attacker_idx"])
-			var cr := eng.execute_action(pidx, SkirmishAI.choose_combat_response(eng, pidx))
-			if not cr["ok"]:
-				eng.execute_action(pidx, {"type": "COMBAT_RESPONSE", "choice": "pass"})
-		elif ph == "action":
-			var ap := int(eng.state["active_player"])
-			var act := SkirmishAI.choose_next_action(eng, ap)
-			var ar := eng.execute_action(ap, act)
-			if not ar["ok"]:
-				eng.execute_action(ap, {"type": "END_ACTION_PHASE"})
-
-	_assert(eng.state["phase"] == "game_over", "AI vs AI match terminated cleanly in %d steps (Round %d, Reason: %s)" % [
-		safety, int(eng.state["round"]), str(eng.state["win_reason"])
+	var ratings := Simulation.ratings([4, 2, 0], 2)
+	var swapped := Simulation.ratings([0, 2, 4], 2)
+	_assert(ratings[0] > ratings[1] and ratings[1] > ratings[2] and is_finite(ratings[0]) and is_finite(ratings[2]),
+		"Round-robin ratings remain finite after a sweep")
+	_assert(is_equal_approx(ratings[0], swapped[2]) and is_equal_approx(ratings[1], swapped[1]) and is_equal_approx(ratings[2], swapped[0]),
+		"Deck order does not affect simulated ratings")
+	var result := Simulation.play(card_db, card_db.starter_decks[0], card_db.starter_decks[4], 2026, "blitz")
+	_assert(not result.is_empty(), "Blitz match finished without rejected moves")
+	if result.is_empty():
+		return
+	var state: Dictionary = result.engine.state
+	_assert(state.winner in [0, 1] and state.phase == "game_over", "Player %d won in %d steps (round %d, %s)" % [
+		state.winner + 1, result.steps, state.round, state.win_reason
 	])
-	_assert(int(eng.state["winner"]) in [0, 1], "Valid winner determined: Player %d" % (int(eng.state["winner"]) + 1))
 
 
 func _test_scripted_tutorial(card_db: Node) -> void:
-	print("\n[9] Testing Deterministic Field Bootcamp Tutorial (All 14 Steps & Fixed Enemy Moves)...")
+	print("\n[9] Testing Deterministic Field Bootcamp Tutorial with fixed enemy moves...")
 	var tut := TutorialController.new()
 	_assert(tut.load_script(), "Loaded data/tutorial_boot_camp.json cleanly")
 
@@ -848,7 +868,7 @@ func _test_1upt_transports_and_air_overflight(card_db: Node) -> void:
 	}
 	var eng_rps := MatchEngine.new()
 	eng_rps.init_match({"map_preset": "blitz", "seed": 7777, "decks": [kur_deck, sol_deck], "validate_decks": false}, card_db)
-	var disc_raiders := eng_rps.get_effective_bribe_cost(0, {"manpower": 1, "alloy": 1, "juice": 1, "resin": 0})
+	var disc_raiders := MatchEngine.effective_bribe_cost(eng_rps.state, 0, {"manpower": 1, "alloy": 1, "juice": 1, "resin": 0})
 	var disc_sum: int = int(disc_raiders["manpower"]) + int(disc_raiders["alloy"]) + int(disc_raiders["juice"]) + int(disc_raiders["resin"])
 	_assert(disc_sum == 2, "bribe_master grants crisp -1 discount on 1/1/1 enclave without dropping to 0 cost (cost=%d)" % disc_sum)
 
@@ -891,7 +911,7 @@ func _test_1upt_transports_and_air_overflight(card_db: Node) -> void:
 	}
 	var c_rad := CombatResolver.start_combat(eng_rps.state, 0, 1, ["att_amb"], "5,3", {"att_amb": "4,3"}, rps_rng)
 	_assert(bool(c_rad["att_stats"]["radar_jammed"]) and int(c_rad["att_stats"]["ambush_bonus"]) == 0, "Radar Array jams enemy Stealth Ambush strike within 3 hexes")
-	eng_rps.state["weather"] = "weather_ion"
+	eng_rps.state["weather"] = "ion_storm"
 	CombatResolver._recompute_preview_stats(eng_rps.state, c_rad)
 	_assert((not bool(c_rad["att_stats"]["radar_jammed"])) and int(c_rad["att_stats"]["ambush_bonus"]) == 1, "Ion Storm jams defender Radar Array, restoring Stealth Ambush")
 	eng_rps.state["weather"] = ""

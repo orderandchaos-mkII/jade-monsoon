@@ -80,6 +80,22 @@ func _ready() -> void:
 	_start_monsoon_ambience()
 
 
+func stop_playback() -> void:
+	# Paused streams report playing=false but still own a mixer playback.
+	var players := _sfx_pool.duplicate()
+	if _ambience_player != null:
+		players.append(_ambience_player)
+	var pending: Array[WeakRef] = []
+	for player in players:
+		if player.has_stream_playback():
+			pending.append(weakref(player.get_stream_playback()))
+		player.stop()
+	# Mixer time is independent of the game clock in fixed-FPS captures.
+	var timeout := Time.get_ticks_msec() + 1000
+	while pending.any(func(ref): return ref.get_ref() != null) and Time.get_ticks_msec() < timeout:
+		await get_tree().process_frame
+
+
 func toggle_mute() -> bool:
 	muted = not muted
 	if _ambience_player != null:
@@ -97,8 +113,6 @@ func play_sfx(name_id: String, pitch_scale: float = 1.0, vol_offset_db: float = 
 		_slice_cursor += 1
 	elif _sfx_cache.has(name_id):
 		stream = _sfx_cache[name_id]
-	elif name_id == "pack" and _sfx_cache.has("pack_rip_burst"):
-		stream = _sfx_cache["pack_rip_burst"]
 
 	if stream == null:
 		return

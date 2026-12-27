@@ -1,8 +1,5 @@
 shader_type canvas_item;
 
-// Subtle forged-steel archival print film grain (ZERO muddy corner vignette or dark scanline mud!).
-uniform float scanline_strength : hint_range(0.0, 0.25) = 0.0;
-uniform float vignette_strength : hint_range(0.0, 0.8) = 0.0;
 uniform float grain_strength : hint_range(0.0, 0.08) = 0.014;
 
 float hash(vec2 p) {

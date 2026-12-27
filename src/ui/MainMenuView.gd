@@ -22,6 +22,7 @@ var _contracts_count_lbl: Label
 var _archive_pct_lbl: Label
 var _archive_bar: Control
 var _name_edit: LineEdit
+var _save_notice: Label
 var _mute_btn: Button
 var _mute_dot: ColorRect
 var _pack_badge_panel: PanelContainer
@@ -34,6 +35,7 @@ var _adv_tut_badge_lbl: Label
 
 
 func _ready() -> void:
+	ProfileStore.ensure_loaded()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_build_ui()
 	ProfileStore.profile_changed.connect(refresh)
@@ -85,7 +87,7 @@ func _build_ui() -> void:
 		var spine_x := 36.0
 		scrim.draw_line(Vector2(spine_x, 22.0), Vector2(spine_x, h - 56.0), Color(1, 1, 1, 0.14), 1.0)
 		for fy in [46.0, 256.0, h - 108.0]:
-			scrim.draw_line(Vector2(spine_x - 4.0, fy), Vector2(spine_x + 4.0, fy), ThemePalette.SIGNAL_ORANGE * Color(1, 1, 1, 0.72), 1.2)
+			scrim.draw_line(Vector2(spine_x - 4.0, fy), Vector2(spine_x + 4.0, fy), ThemePalette.SIGNAL_VOLT * Color(1, 1, 1, 0.72), 1.2)
 		# Subtle diagonal hatch band behind left header block (SL24 / XCR1 texture)
 		var hx := 36.0
 		while hx < 460.0:
@@ -95,13 +97,13 @@ func _build_ui() -> void:
 		var bar_h := 52.0
 		scrim.draw_rect(Rect2(0, h - bar_h, w, bar_h), Color(0.025, 0.032, 0.040, 0.96), true)
 		scrim.draw_line(Vector2(0, h - bar_h), Vector2(w, h - bar_h), ThemePalette.LINE_BRIGHT, 1.5)
-		scrim.draw_rect(Rect2(0, h - bar_h, 36.0, 3.0), ThemePalette.SIGNAL_ORANGE, true)
+		scrim.draw_rect(Rect2(0, h - bar_h, 36.0, 3.0), ThemePalette.SIGNAL_VOLT, true)
 	)
 	add_child(scrim)
 
 	var chrome := GraphicChrome.new()
 	chrome.accent_color = ThemePalette.SIGNAL_VOLT
-	chrome.secondary_accent = ThemePalette.SIGNAL_ORANGE
+	chrome.secondary_accent = ThemePalette.SIGNAL_VOLT
 	chrome.sector_code = "SYS.VESPERA-IV // BUILD 0.9"
 	add_child(chrome)
 
@@ -144,8 +146,8 @@ func _build_ui() -> void:
 	ThemePalette.style_mono_label(eyebrow, 9, ThemePalette.TEXT_FAINT, true)
 	eye_hb.add_child(eyebrow)
 
-	eye_hb.add_child(GraphicChrome.make_signal_barcode("VESPERA_IV_JM", ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.28), 52.0, 14.0))
-	eye_hb.add_child(GraphicChrome.make_emblem("star4", 16.0, ThemePalette.BG_CARBON, ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.42)))
+	eye_hb.add_child(GraphicChrome.make_signal_barcode("VESPERA_IV_JM", ThemePalette.BONE_WHITE * Color(1, 1, 1, 0.28), 52.0, 14.0))
+	eye_hb.add_child(GraphicChrome.make_emblem("star4", 16.0, ThemePalette.BG_CARBON, ThemePalette.BONE_WHITE * Color(1, 1, 1, 0.42)))
 
 	var title_vb := VBoxContainer.new()
 	title_vb.add_theme_constant_override("separation", 6)
@@ -162,14 +164,14 @@ func _build_ui() -> void:
 
 	var title_top := Label.new()
 	title_top.text = "JADE"
-	ThemePalette.style_title_label(title_top, 84, ThemePalette.INDUSTRIAL_WHITE)
+	ThemePalette.style_title_label(title_top, 84, ThemePalette.BONE_WHITE)
 	top_word_hb.add_child(title_top)
 
 	# Whisper-contrast brutalist ghosted edition numeral (pure Swiss architectural typography, zero noise!)
 	var ghost_num := Label.new()
 	ghost_num.text = "024"
 	ghost_num.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	ThemePalette.style_title_label(ghost_num, 42, ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.16))
+	ThemePalette.style_title_label(ghost_num, 42, ThemePalette.BONE_WHITE * Color(1, 1, 1, 0.16))
 	ghost_num.remove_theme_color_override("font_shadow_color")
 	top_word_hb.add_child(ghost_num)
 
@@ -190,10 +192,10 @@ func _build_ui() -> void:
 	gap.custom_minimum_size = Vector2(0, 6)
 	left_vb.add_child(gap)
 
-	# 4C. Bespoke Brutalist Command Rail Buttons (01 Pure Signal Orange Hero / 02 & 03 Forged Graphite + White!)
+	# Command rail
 	var deploy_btn := _make_command_slab(
-		"01", "DEPLOY TO THEATER", "SOLO SKIRMISH VS. AI  ·  ENET P2P TABLES",
-		ThemePalette.SIGNAL_ORANGE, true, null,
+		"01", "DEPLOY TO THEATER", "SOLO SKIRMISH VS. AI" if OS.has_feature("web") else "SOLO SKIRMISH VS. AI  ·  ENET P2P TABLES",
+		ThemePalette.SIGNAL_VOLT, true, null,
 		func(): open_lobby.emit()
 	)
 	left_vb.add_child(deploy_btn)
@@ -213,19 +215,19 @@ func _build_ui() -> void:
 	_deck_badge_lbl = Label.new()
 	_deck_badge_lbl.text = "200P"
 	_deck_badge_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ThemePalette.style_mono_label(_deck_badge_lbl, 9, ThemePalette.INDUSTRIAL_WHITE, true)
+	ThemePalette.style_mono_label(_deck_badge_lbl, 9, ThemePalette.BONE_WHITE, true)
 	deck_badge_p.add_child(_deck_badge_lbl)
 
 	left_vb.add_child(_make_command_slab(
 		"02", "WARDECK ARCHITECT", "1–3 FACTION COALITIONS  ·  FORGE HOLO FOILS",
-		ThemePalette.INDUSTRIAL_WHITE, false, deck_badge_p,
+		ThemePalette.BONE_WHITE, false, deck_badge_p,
 		func(): open_deck_builder.emit()
 	))
 
-	# 03 Supply Requisition with live Signal Orange unopened drops alert slab
+	# 03 Supply Requisition with available pack count
 	_pack_badge_panel = PanelContainer.new()
 	var pb_sb := StyleBoxFlat.new()
-	pb_sb.bg_color = ThemePalette.SIGNAL_ORANGE
+	pb_sb.bg_color = ThemePalette.SIGNAL_VOLT
 	pb_sb.content_margin_left = 7
 	pb_sb.content_margin_right = 7
 	pb_sb.content_margin_top = 3
@@ -240,14 +242,14 @@ func _build_ui() -> void:
 
 	left_vb.add_child(_make_command_slab(
 		"03", "SUPPLY REQUISITION", "UNSEAL ORBITAL FOIL BOOSTER DROPS",
-		ThemePalette.INDUSTRIAL_WHITE, false, _pack_badge_panel,
+		ThemePalette.BONE_WHITE, false, _pack_badge_panel,
 		func(): open_pack_shop.emit()
 	))
 
 	# 04 Guided Field Bootcamp (fixed-move interactive tutorial!)
 	_tut_badge_panel = PanelContainer.new()
 	var tb_sb := StyleBoxFlat.new()
-	tb_sb.bg_color = ThemePalette.INDUSTRIAL_WHITE
+	tb_sb.bg_color = ThemePalette.BONE_WHITE
 	tb_sb.content_margin_left = 7
 	tb_sb.content_margin_right = 7
 	tb_sb.content_margin_top = 3
@@ -261,8 +263,8 @@ func _build_ui() -> void:
 	_tut_badge_panel.add_child(_tut_badge_lbl)
 
 	var tut_slab := _make_command_slab(
-		"04", "FIELD BOOTCAMP", "BIDDING · COLLECTORS · VP · STACK  ·  +150S",
-		ThemePalette.INDUSTRIAL_WHITE, false, _tut_badge_panel,
+		"04", "FIELD BOOTCAMP", "BIDDING · COLLECTORS · VP · COUNTERS" if ProfileStore.data.get("tutorial_completed", false) else "LEARN TO PLAY  ·  +150 SCRIP  ·  +1 PACK",
+		ThemePalette.BONE_WHITE, false, _tut_badge_panel,
 		func(): start_tutorial.emit()
 	)
 	left_vb.add_child(tut_slab)
@@ -284,7 +286,7 @@ func _build_ui() -> void:
 	_adv_tut_badge_panel.add_child(_adv_tut_badge_lbl)
 
 	var adv_tut_slab := _make_command_slab(
-		"05", "ADVANCED OPS", "MERCENARIES · AIR · FOBS · HQ KILL  ·  +150S",
+		"05", "ADVANCED OPS", "MERCENARIES · AIR · FOBS · HQ KILL" if ProfileStore.data.get("tutorial_advanced_completed", false) else "AIR · FOBS · HQ KILL  ·  +150 SCRIP  ·  +1 PACK",
 		ThemePalette.SIGNAL_CYAN, false, _adv_tut_badge_panel,
 		func(): start_advanced_tutorial.emit()
 	)
@@ -361,7 +363,7 @@ func _build_ui() -> void:
 	mute_lbl.name = "MuteLbl"
 	mute_lbl.text = "AUDIO // ON"
 	mute_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ThemePalette.style_mono_label(mute_lbl, 9, ThemePalette.INDUSTRIAL_WHITE, true)
+	ThemePalette.style_mono_label(mute_lbl, 9, ThemePalette.BONE_WHITE, true)
 	mb_hb.add_child(mute_lbl)
 
 	# 5. Top-Right Chamfered Field Contracts Hardware Card (XCR1 C/01 Style!)
@@ -373,12 +375,20 @@ func _build_ui() -> void:
 	c_host.offset_bottom = 228
 	add_child(c_host)
 
+	_save_notice = Label.new()
+	_save_notice.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_save_notice.offset_top = 10
+	_save_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_save_notice.add_theme_stylebox_override("normal", ThemePalette.make_panel_style(ThemePalette.BG_CARBON, ThemePalette.SIGNAL_AMBER, 1, 0, 10))
+	ThemePalette.style_grotesk_label(_save_notice, 14, ThemePalette.BONE_WHITE)
+	c_host.add_child(_save_notice)
+
 	c_host.add_child(GraphicChrome.make_chamfer_backdrop(
 		Color(0.044, 0.048, 0.052, 0.94),
 		ThemePalette.LINE_BRIGHT,
 		ThemePalette.SIGNAL_VOLT,
 		16.0,
-		ThemePalette.INDUSTRIAL_WHITE,
+		ThemePalette.BONE_WHITE,
 		true
 	))
 
@@ -402,12 +412,12 @@ func _build_ui() -> void:
 	var chdr := Label.new()
 	chdr.text = "FIELD CONTRACTS"
 	chdr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ThemePalette.style_expanded_label(chdr, 9, ThemePalette.INDUSTRIAL_WHITE, true)
+	ThemePalette.style_expanded_label(chdr, 9, ThemePalette.BONE_WHITE, true)
 	chdr_hb.add_child(chdr)
 
 	var cnt_pill := PanelContainer.new()
 	var cp_sb := StyleBoxFlat.new()
-	cp_sb.bg_color = ThemePalette.INDUSTRIAL_WHITE
+	cp_sb.bg_color = ThemePalette.BONE_WHITE
 	cp_sb.content_margin_left = 5
 	cp_sb.content_margin_right = 5
 	cp_sb.content_margin_top = 1
@@ -440,10 +450,10 @@ func _build_ui() -> void:
 	arch_hb.add_child(arch_t)
 	_archive_pct_lbl = Label.new()
 	_archive_pct_lbl.text = "00.0%"
-	ThemePalette.style_mono_label(_archive_pct_lbl, 8, ThemePalette.INDUSTRIAL_WHITE, true)
+	ThemePalette.style_mono_label(_archive_pct_lbl, 8, ThemePalette.BONE_WHITE, true)
 	arch_hb.add_child(_archive_pct_lbl)
 
-	_archive_bar = GraphicChrome.make_hatch_progress_bar(0.2, ThemePalette.SIGNAL_ORANGE, 7.0)
+	_archive_bar = GraphicChrome.make_hatch_progress_bar(0.2, ThemePalette.SIGNAL_VOLT, 7.0)
 	arch_vb.add_child(_archive_bar)
 
 	# 6. Bottom Contiguous Architectural Telemetry Footer Rail (52px tall!)
@@ -480,7 +490,7 @@ func _build_ui() -> void:
 	sr_t.text = "SCRAP"
 	ThemePalette.style_mono_label(sr_t, 9, ThemePalette.TEXT_MUTED, true)
 	scrap_hb.add_child(sr_t)
-	_scrap_odo = GraphicChrome.make_odometer_counter(0, 4, false, 18.0, 26.0, ThemePalette.INDUSTRIAL_WHITE, ThemePalette.INDUSTRIAL_WHITE)
+	_scrap_odo = GraphicChrome.make_odometer_counter(0, 4, false, 18.0, 26.0, ThemePalette.BONE_WHITE, ThemePalette.BONE_WHITE)
 	scrap_hb.add_child(_scrap_odo)
 
 	bot_hb.add_child(_make_vbar())
@@ -491,7 +501,7 @@ func _build_ui() -> void:
 	meta_col.add_theme_constant_override("separation", 1)
 	bot_hb.add_child(meta_col)
 	_archive_lbl = Label.new()
-	ThemePalette.style_mono_label(_archive_lbl, 10, ThemePalette.INDUSTRIAL_WHITE, true)
+	ThemePalette.style_mono_label(_archive_lbl, 10, ThemePalette.BONE_WHITE, true)
 	meta_col.add_child(_archive_lbl)
 	_holo_lbl = Label.new()
 	ThemePalette.style_mono_label(_holo_lbl, 9, ThemePalette.SIGNAL_VOLT, true)
@@ -508,14 +518,14 @@ func _build_ui() -> void:
 	bot_hb.add_child(deck_col)
 	_deck_lbl = Label.new()
 	_deck_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	ThemePalette.style_header_label(_deck_lbl, 15, ThemePalette.INDUSTRIAL_WHITE)
+	ThemePalette.style_header_label(_deck_lbl, 15, ThemePalette.BONE_WHITE)
 	deck_col.add_child(_deck_lbl)
 	_deck_meta_lbl = Label.new()
 	_deck_meta_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	ThemePalette.style_mono_label(_deck_meta_lbl, 8, ThemePalette.TEXT_MUTED, true)
 	deck_col.add_child(_deck_meta_lbl)
 
-	bot_hb.add_child(GraphicChrome.make_data_matrix("JM_VSP_2389_HUB", ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.34), 30.0))
+	bot_hb.add_child(GraphicChrome.make_data_matrix("JM_VSP_2389_HUB", ThemePalette.BONE_WHITE * Color(1, 1, 1, 0.34), 30.0))
 
 
 func _make_vbar() -> ColorRect:
@@ -562,7 +572,7 @@ func _make_command_slab(idx_txt: String, title_txt: String, sub_txt: String, acc
 	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pad.add_child(hb)
 
-	var norm_ink := ThemePalette.BG_CARBON if is_hero else ThemePalette.INDUSTRIAL_WHITE
+	var norm_ink := ThemePalette.BG_CARBON if is_hero else ThemePalette.BONE_WHITE
 	var sub_ink := Color(0.04, 0.04, 0.05, 0.86) if is_hero else ThemePalette.TEXT_MUTED
 	var idx_ink := ThemePalette.BG_CARBON if is_hero else accent
 
@@ -638,13 +648,27 @@ func _sync_mute_visual(muted: bool) -> void:
 
 func _on_name_changed(new_name: String) -> void:
 	var clean := new_name.strip_edges()
-	if clean != "":
-		ProfileStore.data["commander_name"] = clean
+	var old := str(ProfileStore.data.get("commander_name", "Commander"))
+	_name_edit.text = old if clean.is_empty() else clean
+	if _name_edit.text != old:
+		ProfileStore.data["commander_name"] = _name_edit.text
 		ProfileStore.save_profile()
+		_refresh_save_notice()
+
+
+func _refresh_save_notice() -> void:
+	var lines: Array[String] = []
+	if not ProfileStore.last_save_error.is_empty():
+		lines.append("Progress is not being saved. " + ProfileStore.last_save_error)
+	if not ProfileStore.recovery_path.is_empty():
+		lines.append("Profile recovery saved the original file at " + ProfileStore.recovery_path)
+	_save_notice.text = "\n".join(lines)
+	_save_notice.visible = not lines.is_empty()
 
 
 func refresh() -> void:
 	ProfileStore.ensure_loaded()
+	_refresh_save_notice()
 	_name_edit.text = str(ProfileStore.data.get("commander_name", "Commander"))
 	var scrip := int(ProfileStore.data.get("scrip", 0))
 	var scrap := int(ProfileStore.data.get("scrap", 0))
@@ -671,15 +695,15 @@ func refresh() -> void:
 
 	_pack_badge_lbl.text = "%02d READY" % packs if packs > 0 else "SHOP"
 	var pbsb: StyleBoxFlat = _pack_badge_panel.get_theme_stylebox("panel").duplicate()
-	pbsb.bg_color = ThemePalette.SIGNAL_ORANGE if packs > 0 else ThemePalette.GRAPHITE_SURFACE
+	pbsb.bg_color = ThemePalette.SIGNAL_VOLT if packs > 0 else ThemePalette.GRAPHITE_SURFACE
 	_pack_badge_panel.add_theme_stylebox_override("panel", pbsb)
 	_pack_badge_lbl.add_theme_color_override("font_color", ThemePalette.BG_CARBON if packs > 0 else ThemePalette.TEXT_MUTED)
 
 	if _tut_badge_lbl != null and _tut_badge_panel != null:
 		var tut_done := bool(ProfileStore.data.get("tutorial_completed", false))
-		_tut_badge_lbl.text = "DONE" if tut_done else "START"
+		_tut_badge_lbl.text = "DONE" if tut_done else "START HERE"
 		var tbsb: StyleBoxFlat = _tut_badge_panel.get_theme_stylebox("panel").duplicate()
-		tbsb.bg_color = ThemePalette.GRAPHITE_SURFACE if tut_done else ThemePalette.INDUSTRIAL_WHITE
+		tbsb.bg_color = ThemePalette.GRAPHITE_SURFACE if tut_done else ThemePalette.SIGNAL_VOLT
 		_tut_badge_panel.add_theme_stylebox_override("panel", tbsb)
 		_tut_badge_lbl.add_theme_color_override("font_color", ThemePalette.TEXT_MUTED if tut_done else ThemePalette.BG_CARBON)
 
@@ -692,13 +716,14 @@ func refresh() -> void:
 		_adv_tut_badge_lbl.add_theme_color_override("font_color", ThemePalette.TEXT_MUTED if adv_done else ThemePalette.BG_CARBON)
 
 	var active := ProfileStore.get_active_deck()
-	var val := WardeckValidator.validate(active, CardDB, 200)
+	var budget := WardeckValidator.budget_for(active)
+	var val := ProfileStore.validate_player_deck(active, budget)
 	var facs: Array = active.get("factions", [])
 	var pts := int(val["stats"]["points"])
-	_deck_badge_lbl.text = "%03d/200P" % pts
+	_deck_badge_lbl.text = "%03d/%dP" % [pts, budget]
 	_deck_lbl.text = "ACTIVE // %s" % str(active.get("name", "None")).to_upper()
-	_deck_meta_lbl.text = "%s  ·  %03d/200 PTS  ·  %s" % [
-		"+".join(facs).to_upper(), pts, "LEGAL" if val["valid"] else "REVIEW"
+	_deck_meta_lbl.text = "%s  ·  %03d/%d PTS  ·  %s" % [
+		"+".join(facs).to_upper(), pts, budget, "LEGAL" if val["valid"] else "REVIEW"
 	]
 
 	for ch in _contracts_box.get_children():
@@ -737,7 +762,7 @@ func refresh() -> void:
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		lbl.clip_text = true
 		lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		ThemePalette.style_mono_label(lbl, 9, ThemePalette.TEXT_FAINT if done else ThemePalette.INDUSTRIAL_WHITE, not done)
+		ThemePalette.style_mono_label(lbl, 9, ThemePalette.TEXT_FAINT if done else ThemePalette.BONE_WHITE, not done)
 		hb.add_child(lbl)
 
 		var rew := Label.new()

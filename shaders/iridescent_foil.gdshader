@@ -11,7 +11,6 @@ shader_type canvas_item;
 // 0 = Compact CardWidget Art (Depth POM + Depth-Masked Iridescent Holo)
 // 1 = Layered Inpainted BG + Sandwiched BG Iridescent Foil (behind FG cutout)
 // 2 = Layered FG Cutout + Intra-Subject Depth Relief + Contoured Etch & Rim Iridescence
-// 4 = Neural Depth Field Topographic Visualizer
 uniform int render_mode_id = 0;
 
 // 0 = Matte, 1 = Cosmos Reverse, 2 = Sunpillar Rare, 3 = Radiant Etch, 4 = Prismatic Secret
@@ -120,10 +119,10 @@ float studio_light_cone(vec2 uv, vec2 eff_ptr, vec2 eff_tilt) {
 	vec2 dir = normalize(vec2(0.76, 0.65));
 	float sweep_center = dot(eff_ptr - vec2(0.5), dir) * 1.15 + dot(eff_tilt, vec2(0.32, 0.22));
 	float ribbon_d = abs(dot(uv - vec2(0.5), dir) - sweep_center);
-	float ribbon = smoothstep(0.68, 0.04, ribbon_d);
+	float ribbon = 1.0 - smoothstep(0.04, 0.68, ribbon_d);
 	// Radial spotlight centered on pointer
 	float spot_d = length((uv - eff_ptr) * vec2(1.0, 1.28));
-	float spot = smoothstep(1.05, 0.08, spot_d);
+	float spot = 1.0 - smoothstep(0.08, 1.05, spot_d);
 	return clamp(0.28 + ribbon * 0.55 + spot * 0.45, 0.0, 1.25);
 }
 
@@ -152,7 +151,7 @@ vec3 cosmos_iridescence(vec2 uv, vec2 eff_tilt, vec2 eff_ptr, float t, out float
 	// Physical facet winking: bright peak when tilt aligns with this foil facet's angle!
 	float facet1 = cos(r1.x * 6.2831 + dot(eff_tilt, vec2(4.8, 3.6)) + t * 1.2);
 	float wink1 = pow(clamp(facet1 * 0.5 + 0.5, 0.0, 1.0), 2.2);
-	float orb_ring = smoothstep(0.30, 0.04, dist1) * (0.65 + 0.35 * smoothstep(0.14, 0.26, dist1));
+	float orb_ring = (1.0 - smoothstep(0.04, 0.30, dist1)) * (0.65 + 0.35 * smoothstep(0.14, 0.26, dist1));
 	orb_ring *= step(0.30, r1.y);
 	vec3 col1 = thin_film_spectrum(r1.x * 1.4 + eff_tilt.x * 1.1 + uv.y * 0.5);
 	accum += col1 * orb_ring * (0.38 + 1.15 * wink1);
@@ -165,10 +164,10 @@ vec3 cosmos_iridescence(vec2 uv, vec2 eff_tilt, vec2 eff_ptr, float t, out float
 	vec2 d2 = f2 - (r2 - 0.5) * 0.54;
 	float facet2 = cos(r2.y * 6.2831 + dot(eff_tilt, vec2(-6.2, 5.1)) + t * 1.9);
 	float wink2 = pow(clamp(facet2 * 0.5 + 0.5, 0.0, 1.0), 3.4);
-	float core2 = smoothstep(0.19, 0.015, length(d2)) * step(0.42, r2.x);
+	float core2 = (1.0 - smoothstep(0.015, 0.19, length(d2))) * step(0.42, r2.x);
 	// Chromatic-split 4-point star spikes!
-	float spike_x = smoothstep(0.032, 0.0, abs(d2.y)) * smoothstep(0.38, 0.0, abs(d2.x));
-	float spike_y = smoothstep(0.032, 0.0, abs(d2.x)) * smoothstep(0.38, 0.0, abs(d2.y));
+	float spike_x = (1.0 - smoothstep(0.0, 0.032, abs(d2.y))) * (1.0 - smoothstep(0.0, 0.38, abs(d2.x)));
+	float spike_y = (1.0 - smoothstep(0.0, 0.032, abs(d2.x))) * (1.0 - smoothstep(0.0, 0.38, abs(d2.y)));
 	float star2 = max(spike_x, spike_y) * step(0.62, r2.x);
 	vec3 col2 = thin_film_spectrum(r2.y + eff_tilt.y * 1.3 + uv.x * 0.8);
 	vec3 star_rgb = mix(col2, vec3(1.0, 0.98, 1.0), 0.38) * (core2 * 0.85 + star2 * 1.45) * (0.28 + 1.35 * wink2);
@@ -180,7 +179,7 @@ vec3 cosmos_iridescence(vec2 uv, vec2 eff_tilt, vec2 eff_ptr, float t, out float
 	vec2 f3 = fract(g3) - 0.5;
 	vec2 r3 = hash22(id3 + vec2(41.1, 23.8));
 	float wink3 = pow(max(0.0, cos(r3.x * 6.2831 + dot(eff_tilt, vec2(13.0, -11.0)) + t * 2.8)), 5.0);
-	float dust = smoothstep(0.24, 0.02, length(f3 - (r3 - 0.5) * 0.45)) * step(0.55, r3.y) * wink3;
+	float dust = (1.0 - smoothstep(0.02, 0.24, length(f3 - (r3 - 0.5) * 0.45))) * step(0.55, r3.y) * wink3;
 	vec3 dust_col = thin_film_spectrum(r3.y + eff_tilt.x * 1.6);
 	accum += dust_col * dust * 1.55;
 
@@ -228,7 +227,7 @@ vec3 radiant_etch_iridescence(vec2 uv, float depth_val, vec3 surf_normal, vec2 e
 		: ((uv.x * 0.7 + uv.y * 0.7) * 84.0);
 	float ridge = sin(contour_phase);
 	float ridge_hi = smoothstep(-0.2, 0.85, ridge);
-	float ridge_lo = smoothstep(0.2, -0.85, ridge);
+	float ridge_lo = 1.0 - smoothstep(-0.85, 0.2, ridge);
 
 	// 2. Ultra-fine 45 / -45 deg diamond crosshatch micro-engraving
 	vec2 p = uv * vec2(118.0, 172.0);
@@ -319,7 +318,7 @@ vec3 apply_iridescent_foil(vec3 base, vec2 uv, float depth_val, vec3 surf_normal
 	// Compact card radial studio glare
 	if (render_mode_id == 0) {
 		float gdist = length((uv - eff_ptr) * vec2(1.0, 1.35));
-		float glare_spot = smoothstep(0.88, 0.05, gdist);
+		float glare_spot = 1.0 - smoothstep(0.05, 0.88, gdist);
 		vec3 g_tint = mix(vec3(0.20, 0.23, 0.28), mix(vec3(0.95, 0.97, 1.0), thin_film_spectrum(uv.x + uv.y + eff_tilt.x), 0.25), glare_spot);
 		res = mix(res, blend_overlay(res, g_tint), (0.20 + 0.34 * hover_boost) * clamp(foil_intensity, 0.4, 1.0));
 	}
@@ -335,21 +334,8 @@ void fragment() {
 	vec2 eff_tilt = clamp(tilt + idle_sway, vec2(-1.25), vec2(1.25));
 	vec2 eff_ptr = clamp(pointer + idle_sway * 0.18, vec2(0.05), vec2(0.95));
 
-	// MODE 4: Neural Depth Field Topographic Visualizer
-	if (render_mode_id == 4) {
-		float d = has_depth > 0.5 ? texture(depth_tex, uv).r : 0.5;
-		vec3 col = mix(vec3(0.04, 0.06, 0.09), vec3(0.0, 0.45, 0.52), smoothstep(0.0, 0.35, d));
-		col = mix(col, vec3(0.0, 0.90, 0.78), smoothstep(0.35, 0.62, d));
-		col = mix(col, vec3(0.84, 1.0, 0.0), smoothstep(0.62, 0.86, d));
-		col = mix(col, vec3(0.97, 0.97, 0.94), smoothstep(0.86, 1.0, d));
-		float contour = smoothstep(0.92, 0.98, abs(sin(d * 3.14159 * 12.0)));
-		float split_line = smoothstep(0.022, 0.0, abs(d - 0.55));
-		col = mix(col, vec3(0.03, 0.04, 0.06), contour * 0.38);
-		col = mix(col, vec3(1.0, 0.28, 0.34), split_line * 0.85);
-		COLOR = vec4(col, 1.0);
-	}
 	// MODE 1: Layered Inpainted Background + Sandwiched BG Iridescence (behind FG cutout!)
-	else if (render_mode_id == 1) {
+	if (render_mode_id == 1) {
 		vec4 tex = texture(TEXTURE, uv);
 		float d = has_depth > 0.5 ? texture(depth_tex, uv).r : 0.25;
 		vec3 norm = vec3(0.0, 0.0, 1.0);

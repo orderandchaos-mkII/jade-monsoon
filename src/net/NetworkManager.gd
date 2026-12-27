@@ -13,10 +13,12 @@ signal peer_disconnected_notice(reason: String)
 
 const DEFAULT_PORT := 4550
 const LAN_DISCOVERY_PORT := 4551
+const BEACON_SECONDS := 1.5
 const NeuralClient = preload("res://src/ai/NeuralAIClient.gd")
 const DistilledAI = preload("res://src/ai/DistilledNeuralAI.gd")
 
 enum Mode { NONE, SOLO, HOST, CLIENT }
+enum SoloAI { HEURISTIC, NEURAL, LOCAL_SERVER }
 
 var mode: Mode = Mode.NONE
 var local_player_idx: int = 0
@@ -24,14 +26,7 @@ var engine: MatchEngine = null
 var tutorial: TutorialController = null
 var current_view: Dictionary = {}
 
-var lobby: Dictionary = {
-	"room_name": "Monsoon Table #01",
-	"map_preset": "standard",
-	"deck_budget": 200,
-	"clock_seconds": 2400,
-	"all_access": false,
-	"players": {}, # peer_id -> { "slot": int, "name": String, "ready": bool, "deck_name": String, "factions": Array }
-}
+var lobby: Dictionary = {}
 
 var _peer_decks: Dictionary = {} # peer_id -> full deck dict (Host only!)
 var _client_peer_id: int = -1
@@ -42,7 +37,8 @@ var _broadcast_timer: float = 0.0
 var _clock_sync_timer: float = 0.0
 var _ai_timer: float = 0.0
 var ai_speed_mult: float = 1.0 # 1.0 = visible cinematic pacing (0.9s), 2.0 = brisk (0.45s)
-var use_neural_ai: bool = true # Set via Lobby AI Engine selector; when true uses local ml/inference_server.py or embedded data/neural_student.jmnet
+var solo_ai := SoloAI.NEURAL
+var _server_active := false
 var _match_active: bool = false
 var _result_recorded: bool = false
 
@@ -59,26 +55,26 @@ func _process(delta: float) -> void:
 	# LAN Host Beacon
 	if mode == Mode.HOST and not _match_active and _udp_broadcaster != null:
 		_broadcast_timer += delta
-		if _broadcast_timer >= 1.5:
+		if _broadcast_timer >= BEACON_SECONDS:
 			_broadcast_timer = 0.0
 			var payload := JSON.stringify({
 				"game": "jade_monsoon",
 				"room_name": lobby["room_name"],
 				"map_preset": lobby["map_preset"],
-				"port": DEFAULT_PORT,
+				"port": lobby["port"],
 				"players": lobby["players"].size(),
 			}).to_utf8_buffer()
 			_udp_broadcaster.put_packet(payload)
 
 	# LAN Room Listener
-	if _udp_listener != null:
-		while _udp_listener.get_available_packet_count() > 0:
-			var pkt := _udp_listener.get_packet()
-			var ip := _udp_listener.get_packet_ip()
-			var parsed = JSON.parse_string(pkt.get_string_from_utf8())
-			if parsed is Dictionary and str(parsed.get("game", "")) == "jade_monsoon":
-				parsed["ip"] = ip
-				lan_room_discovered.emit(parsed)
+	# A discovery handler can immediately join and close the listener.
+	while _udp_listener != null and _udp_listener.get_available_packet_count() > 0:
+		var pkt := _udp_listener.get_packet()
+		var ip := _udp_listener.get_packet_ip()
+		var parsed = JSON.parse_string(pkt.get_string_from_utf8())
+		if parsed is Dictionary and str(parsed.get("game", "")) == "jade_monsoon":
+			parsed["ip"] = ip
+			lan_room_discovered.emit(parsed)
 
 	# Active match chess clock & AI stepping
 	if _match_active and engine != null and engine.state.get("phase", "") != "game_over":
@@ -100,12 +96,15 @@ func _process(delta: float) -> void:
 # LAN DISCOVERY
 # ------------------------------------------------------------------------------
 
-func start_lan_scan() -> void:
+func start_lan_scan(bind_ip: String = "*") -> bool:
 	stop_lan_scan()
 	if OS.has_feature("web"):
-		return
+		return false
 	_udp_listener = PacketPeerUDP.new()
-	_udp_listener.bind(LAN_DISCOVERY_PORT)
+	if _udp_listener.bind(LAN_DISCOVERY_PORT, bind_ip) != OK:
+		_udp_listener = null
+		return false
+	return true
 
 
 func stop_lan_scan() -> void:
@@ -149,32 +148,35 @@ func start_tutorial(script_path: String = TutorialController.DEFAULT_SCRIPT_PATH
 
 
 func start_solo_match(player_deck: Dictionary, ai_deck: Dictionary, config: Dictionary) -> Dictionary:
+	var budget := int(config.get("deck_budget", WardeckValidator.DEFAULT_BUDGET))
+	if budget not in WardeckValidator.BUDGETS or budget < WardeckValidator.DEFAULT_BUDGET:
+		return {"ok": false, "error": "Choose 200 or 250 points for Solo. 150 is available at P2P tables."}
+	var validation := ProfileStore.validate_player_deck(player_deck, budget)
+	if not validation["valid"]:
+		return {"ok": false, "error": "Your Wardeck · " + str(validation["errors"][0])}
 	disconnect_session()
 	mode = Mode.SOLO
 	local_player_idx = 0
 	_result_recorded = false
 
 	engine = MatchEngine.new()
-	if config.has("use_neural_ai"):
-		use_neural_ai = bool(config["use_neural_ai"])
-	var neural_server_online := use_neural_ai and not OS.has_feature("web") and NeuralClient.is_available()
-	var neural_embedded_ready := use_neural_ai and DistilledAI.is_available()
+	solo_ai = config.get("solo_ai", solo_ai)
+	_server_active = solo_ai == SoloAI.LOCAL_SERVER and NeuralClient.is_available()
 	var ai_prefix := "HEURISTIC AI — "
-	if neural_server_online:
-		ai_prefix = "NEURAL AI [PRO] — "
-	elif neural_embedded_ready:
+	if _server_active:
+		ai_prefix = "LOCAL PYTORCH — "
+	elif solo_ai != SoloAI.HEURISTIC and DistilledAI.is_available():
 		ai_prefix = "NEURAL AI — "
 	var full_cfg := {
 		"map_preset": str(config.get("map_preset", "standard")),
 		"seed": int(config.get("seed", Time.get_unix_time_from_system())),
-		"deck_budget": int(config.get("deck_budget", 200)),
+		"deck_budget": budget,
 		"clock_seconds": float(config.get("clock_seconds", 2400.0)),
 		"player_names": [
 			str(ProfileStore.data.get("commander_name", "Commander")),
 			ai_prefix + str(ai_deck.get("name", "Vespera Rival")),
 		],
 		"decks": [player_deck, ai_deck],
-		"validate_decks": bool(config.get("validate_decks", true)),
 	}
 	var res := engine.init_match(full_cfg, CardDB)
 	if not res["ok"]:
@@ -203,6 +205,9 @@ func _step_solo_ai(delta: float) -> void:
 		var target := int(engine.state["combat"]["defender_idx"]) if side == "defender" else int(engine.state["combat"]["attacker_idx"])
 		if target == 1:
 			ai_needs_turn = true
+	elif phase == "combat_resolved":
+		# A hidden battle against a neutral enclave has no player review button.
+		ai_needs_turn = current_view.get("combat", {}).is_empty()
 
 	if not ai_needs_turn:
 		return
@@ -213,12 +218,19 @@ func _step_solo_ai(delta: float) -> void:
 
 	var prev_seq: int = int(engine.state.get("event_seq", 0))
 	var act: Dictionary = {}
-	if is_tutorial_active():
+	# The last player directive can finish before the defender's response.
+	# Keep scripted enemy decisions until the tutorial match has resolved.
+	if phase == "combat_resolved":
+		act = {"type": "CONTINUE_COMBAT"}
+	elif tutorial != null:
 		act = tutorial.choose_enemy_action(engine)
 	else:
-		if use_neural_ai and not OS.has_feature("web"):
+		if _server_active:
 			act = NeuralClient.choose_action(engine, 1)
-		if act.is_empty() and use_neural_ai:
+			if act.is_empty():
+				_server_active = false
+				NeuralClient.disconnect_client()
+		if act.is_empty() and solo_ai != SoloAI.HEURISTIC:
 			act = DistilledAI.choose_action(engine, 1)
 		if act.is_empty():
 			if phase == "initiative_bid":
@@ -259,13 +271,20 @@ func _step_solo_ai(delta: float) -> void:
 # P2P HOST & JOIN (ENet Authoritative Host)
 # ------------------------------------------------------------------------------
 
-func host_lobby(room_name: String, map_preset: String, budget: int, clock_sec: int, all_access: bool, port: int = DEFAULT_PORT) -> Dictionary:
+func host_lobby(room_name: String, map_preset: String, budget: int, clock_sec: int, all_access: bool, port: int = DEFAULT_PORT, bind_ip: String = "*") -> Dictionary:
 	if OS.has_feature("web"):
 		return {"ok": false, "error": "P2P ENet requires the Desktop build. Launch Solo Skirmish to play right here in the Web demo!"}
+	if not valid_game_port(port):
+		return {"ok": false, "error": "Use port 1–65535, excluding discovery port %d." % LAN_DISCOVERY_PORT}
+	if not MapGenerator.PRESETS.has(map_preset) or budget not in WardeckValidator.BUDGETS or clock_sec <= 0:
+		return {"ok": false, "error": "Select a valid map, Wardeck budget and clock."}
 	disconnect_session()
 	_enet = ENetMultiplayerPeer.new()
-	var err := _enet.create_server(port, 2)
+	if bind_ip != "*":
+		_enet.set_bind_ip(bind_ip)
+	var err := _enet.create_server(port, 1)
 	if err != OK:
+		_enet = null
 		return {"ok": false, "error": "Failed to bind UDP port %d (code %d)." % [port, err]}
 
 	multiplayer.multiplayer_peer = _enet
@@ -282,6 +301,7 @@ func host_lobby(room_name: String, map_preset: String, budget: int, clock_sec: i
 		"deck_budget": budget,
 		"clock_seconds": clock_sec,
 		"all_access": all_access,
+		"port": port,
 		"players": {
 			1: {
 				"slot": 0,
@@ -295,25 +315,33 @@ func host_lobby(room_name: String, map_preset: String, budget: int, clock_sec: i
 
 	# Start LAN broadcast beacon
 	_udp_broadcaster = PacketPeerUDP.new()
-	_udp_broadcaster.set_broadcast_enabled(true)
-	_udp_broadcaster.set_dest_address("255.255.255.255", LAN_DISCOVERY_PORT)
+	_udp_broadcaster.set_broadcast_enabled(bind_ip == "*")
+	_udp_broadcaster.set_dest_address("255.255.255.255" if bind_ip == "*" else bind_ip, LAN_DISCOVERY_PORT)
 
 	network_status_changed.emit("HOSTING on UDP :%d (waiting for challenger...)" % port)
 	lobby_updated.emit(lobby)
 	return {"ok": true}
 
 
+static func valid_game_port(port: int) -> bool:
+	return port >= 1 and port <= 65535 and port != LAN_DISCOVERY_PORT
+
+
 func join_lobby(host_ip: String, port: int = DEFAULT_PORT) -> Dictionary:
 	if OS.has_feature("web"):
 		return {"ok": false, "error": "P2P ENet requires the Desktop build. Launch Solo Skirmish to play right here in the Web demo!"}
+	if not valid_game_port(port) or host_ip.strip_edges().is_empty():
+		return {"ok": false, "error": "Enter the host address and game port."}
 	disconnect_session()
 	_enet = ENetMultiplayerPeer.new()
 	var err := _enet.create_client(host_ip.strip_edges(), port)
 	if err != OK:
+		_enet = null
 		return {"ok": false, "error": "Failed to connect to %s:%d (code %d)." % [host_ip, port, err]}
 
 	multiplayer.multiplayer_peer = _enet
 	mode = Mode.CLIENT
+	lobby = {"port": port}
 	local_player_idx = 1
 	_match_active = false
 	_result_recorded = false
@@ -322,6 +350,8 @@ func join_lobby(host_ip: String, port: int = DEFAULT_PORT) -> Dictionary:
 
 
 func disconnect_session() -> void:
+	_server_active = false
+	NeuralClient.disconnect_client()
 	stop_lan_scan()
 	if _udp_broadcaster != null:
 		_udp_broadcaster.close()
@@ -337,14 +367,41 @@ func disconnect_session() -> void:
 	_match_active = false
 	_client_peer_id = -1
 	_peer_decks.clear()
+	lobby = {}
+	_broadcast_timer = 0.0
+	_clock_sync_timer = 0.0
 	current_view = {}
 
 
 func submit_lobby_ready(deck: Dictionary, player_name: String) -> void:
+	if _match_active or lobby.get("players", {}).is_empty():
+		return
 	if mode == Mode.HOST:
 		_server_receive_ready(1, deck, player_name)
 	elif mode == Mode.CLIENT:
-		_rpc_submit_ready.rpc_id(1, deck, player_name)
+		var all_access := bool(lobby.get("all_access", false))
+		var check := ProfileStore.validate_player_deck(deck, int(lobby["deck_budget"]), all_access)
+		if not check["valid"]:
+			action_rejected.emit(str(check["errors"][0]))
+			return
+		var copies := _ready_copy_counts(deck, all_access)
+		if rpc_id(1, &"_rpc_submit_ready", deck, player_name, copies) != OK:
+			action_rejected.emit("Could not send your Wardeck to the host.")
+
+
+func _ready_copy_counts(deck: Dictionary, all_access: bool) -> Dictionary:
+	# The host only needs confirmation of the copies used, including split
+	# entries. Leave spare copies and cards outside this roster private.
+	var copies := {}
+	if all_access:
+		return copies
+	var hq_id := str(deck["hq_id"])
+	copies[hq_id] = mini(1, ProfileStore.get_owned_count(hq_id))
+	for entry in deck["cards"]:
+		var cid := str(entry["id"])
+		var needed := int(copies.get(cid, 0)) + int(entry["count"])
+		copies[cid] = mini(needed, ProfileStore.get_owned_count(cid))
+	return copies
 
 
 func send_match_action(action: Dictionary) -> void:
@@ -376,7 +433,7 @@ func send_match_action(action: Dictionary) -> void:
 func _on_peer_connected(id: int) -> void:
 	if mode != Mode.HOST:
 		return
-	if _client_peer_id != -1:
+	if _client_peer_id != -1 or _match_active:
 		# Room full
 		multiplayer.multiplayer_peer.disconnect_peer(id)
 		return
@@ -399,8 +456,10 @@ func _on_peer_disconnected(id: int) -> void:
 			lobby["players"].erase(id)
 			_peer_decks.erase(id)
 			if _match_active:
-				_match_active = false
-				peer_disconnected_notice.emit("Challenger disconnected from the match.")
+				var finished: bool = current_view.get("phase", "") == "game_over"
+				disconnect_session()
+				if not finished:
+					peer_disconnected_notice.emit("Challenger disconnected from the match.")
 			else:
 				network_status_changed.emit("Challenger left lobby. Waiting...")
 				lobby_updated.emit(lobby)
@@ -411,34 +470,37 @@ func _on_connected_to_server() -> void:
 
 
 func _on_connection_failed() -> void:
+	var port := int(lobby.get("port", DEFAULT_PORT))
 	disconnect_session()
-	network_status_changed.emit("CONNECTION FAILED — Check Host IP / UDP port %d." % DEFAULT_PORT)
+	network_status_changed.emit("CONNECTION FAILED — Check Host IP / UDP port %d." % port)
 
 
 func _on_server_disconnected() -> void:
 	var was_active := _match_active
+	var finished: bool = current_view.get("phase", "") == "game_over"
 	disconnect_session()
-	if was_active:
-		peer_disconnected_notice.emit("Host disconnected; match closed.")
-	else:
+	if was_active and not finished:
+		peer_disconnected_notice.emit("Host disconnected. Match closed.")
+	elif not was_active:
 		network_status_changed.emit("Disconnected from Host.")
 
 
 @rpc("any_peer", "reliable")
-func _rpc_submit_ready(deck: Dictionary, player_name: String) -> void:
+func _rpc_submit_ready(deck: Dictionary, player_name: String, copies: Dictionary) -> void:
 	if mode != Mode.HOST:
 		return
 	var sender := multiplayer.get_remote_sender_id()
-	_server_receive_ready(sender, deck, player_name)
+	_server_receive_ready(sender, deck, player_name, copies)
 
 
-func _server_receive_ready(peer_id: int, deck: Dictionary, player_name: String) -> void:
-	if not lobby["players"].has(peer_id):
+func _server_receive_ready(peer_id: int, deck: Dictionary, player_name: String, copies: Dictionary = {}) -> void:
+	if _match_active or not lobby["players"].has(peer_id) or lobby["players"][peer_id]["ready"]:
 		return
 	var budget := int(lobby["deck_budget"])
-	var val := WardeckValidator.validate(deck, CardDB, budget)
+	var owned: Dictionary = ProfileStore.data["owned_cards"] if peer_id == 1 else copies
+	var val := WardeckValidator.validate(deck, CardDB, budget, owned, not bool(lobby.get("all_access", false)))
 	if not val["valid"]:
-		var msg := "Wardeck rejected: " + "; ".join(val["errors"])
+		var msg := "Wardeck rejected · " + str(val["errors"][0])
 		if peer_id == 1:
 			action_rejected.emit(msg)
 		else:
@@ -482,8 +544,8 @@ func _start_p2p_match() -> void:
 	var v0 := engine.get_view_for_player(0)
 	var v1 := engine.get_view_for_player(1)
 	current_view = v0
-	match_started.emit(v0)
 	_rpc_match_started.rpc_id(_client_peer_id, v1)
+	match_started.emit(v0)
 
 
 @rpc("any_peer", "reliable")
@@ -516,10 +578,10 @@ func _push_views_to_all() -> void:
 		return
 	var v0 := engine.get_view_for_player(0)
 	current_view = v0
-	view_updated.emit(v0)
 	if mode == Mode.HOST and _client_peer_id != -1:
 		var v1 := engine.get_view_for_player(1)
 		_rpc_view_updated.rpc_id(_client_peer_id, v1)
+	view_updated.emit(v0)
 
 
 func _sync_clocks() -> void:
@@ -571,6 +633,8 @@ func claim_match_rewards_once() -> Dictionary:
 		return {}
 	_result_recorded = true
 	if tutorial != null:
+		if not tutorial.completed or int(current_view.get("winner", -1)) != local_player_idx:
+			return {}
 		return ProfileStore.claim_tutorial_reward(str(tutorial.script_data.get("id", "boot_camp_01")))
 	if engine != null and (mode == Mode.SOLO or mode == Mode.HOST):
 		return ProfileStore.record_match_result(engine.build_match_summary(local_player_idx))
@@ -578,6 +642,7 @@ func claim_match_rewards_once() -> Dictionary:
 	var p: Dictionary = current_view["players"][local_player_idx]
 	return ProfileStore.record_match_result({
 		"won": int(current_view["winner"]) == local_player_idx,
+		"win_type": str(current_view.get("win_type", "")),
 		"win_reason": str(current_view.get("win_reason", "")),
 		"rounds": int(current_view.get("round", 1)),
 		"vp": int(p.get("vp", 0)),

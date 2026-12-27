@@ -6,7 +6,6 @@ extends Control
 ## with a contiguous Swiss specimen specification grid, normalized stat bars,
 ## 2D Data-Matrix serial stamps, Forge Foil CTA, and balanced Close action.
 
-signal foil_crafted(card_id: String)
 
 var _card_slot: CenterContainer
 var _dossier_host: VBoxContainer
@@ -110,7 +109,7 @@ func _build_ui() -> void:
 	var sf_dot := ColorRect.new()
 	sf_dot.custom_minimum_size = Vector2(5, 5)
 	sf_dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	sf_dot.color = ThemePalette.SIGNAL_ORANGE
+	sf_dot.color = ThemePalette.SIGNAL_VOLT
 	stage_foot.add_child(sf_dot)
 	var sf_l := Label.new()
 	sf_l.text = "MOVE CURSOR TO TILT  //  3D PARALLAX STAGE"
@@ -128,7 +127,7 @@ func _build_ui() -> void:
 	_dossier_host.add_theme_constant_override("separation", 11)
 	rvb.add_child(_dossier_host)
 
-	rvb.add_child(GraphicChrome.make_hatch_divider(ThemePalette.SIGNAL_ORANGE, 5.0))
+	rvb.add_child(GraphicChrome.make_hatch_divider(ThemePalette.SIGNAL_VOLT, 5.0))
 
 	var act_hb := HBoxContainer.new()
 	act_hb.add_theme_constant_override("separation", 8)
@@ -146,7 +145,7 @@ func _build_ui() -> void:
 	_foil_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_foil_btn.custom_minimum_size = Vector2(0, 42)
 	_foil_btn.text = "★ FORGE HOLO FOIL"
-	ThemePalette.apply_solid_cta_button(_foil_btn, ThemePalette.SIGNAL_ORANGE)
+	ThemePalette.apply_solid_cta_button(_foil_btn, ThemePalette.SIGNAL_VOLT)
 	_foil_btn.add_theme_font_size_override("font_size", 15)
 	_foil_btn.pressed.connect(_on_craft_foil)
 	act_hb.add_child(_foil_btn)
@@ -154,7 +153,7 @@ func _build_ui() -> void:
 	var close_b := Button.new()
 	close_b.text = "CLOSE [ESC]"
 	close_b.custom_minimum_size = Vector2(124, 42)
-	ThemePalette.apply_button_theme(close_b, ThemePalette.INDUSTRIAL_WHITE)
+	ThemePalette.apply_button_theme(close_b, ThemePalette.BONE_WHITE)
 	close_b.add_theme_font_size_override("font_size", 13)
 	close_b.pressed.connect(close)
 	act_hb.add_child(close_b)
@@ -274,7 +273,7 @@ func _refresh_showcase() -> void:
 	fac_pill.add_theme_stylebox_override("panel", fp_sb)
 	top_strip.add_child(fac_pill)
 	var fac_l := Label.new()
-	fac_l.text = "%s // T%d" % [fid.substr(0, 3).to_upper(), int(_card_data.get("tier", 1))]
+	fac_l.text = "%s // T%d" % [CardText.faction_tag(_card_data), int(_card_data.get("tier", 1))]
 	ThemePalette.style_expanded_label(fac_l, 9, ThemePalette.BG_CARBON, true)
 	fac_pill.add_child(fac_l)
 
@@ -289,8 +288,8 @@ func _refresh_showcase() -> void:
 	ThemePalette.style_mono_label(rar_l, 9, ThemePalette.SIGNAL_VOLT if _is_foil else ThemePalette.rarity_color(rarity), true)
 	top_strip.add_child(rar_l)
 
-	top_strip.add_child(GraphicChrome.make_signal_barcode(cid, ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.72), 62.0, 22.0))
-	top_strip.add_child(GraphicChrome.make_data_matrix(cid, ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.88), 24.0))
+	top_strip.add_child(GraphicChrome.make_signal_barcode(cid, ThemePalette.BONE_WHITE * Color(1, 1, 1, 0.72), 62.0, 22.0))
+	top_strip.add_child(GraphicChrome.make_data_matrix(cid, ThemePalette.BONE_WHITE * Color(1, 1, 1, 0.88), 24.0))
 
 	# 2. MONUMENTAL UPPERCASE CARD TITLE + CALIBRATED MICRO-RULER DIVIDER
 	var title_box := VBoxContainer.new()
@@ -300,7 +299,10 @@ func _refresh_showcase() -> void:
 	var title_l := Label.new()
 	title_l.text = str(_card_data.get("name", "UNKNOWN")).to_upper()
 	title_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	ThemePalette.style_title_label(title_l, 44, ThemePalette.INDUSTRIAL_WHITE)
+	var title_size := 44
+	while title_size > 30 and ThemePalette.font_poster.get_string_size(title_l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, title_size).x > 495.0:
+		title_size -= 1
+	ThemePalette.style_title_label(title_l, title_size, ThemePalette.BONE_WHITE)
 	title_l.remove_theme_color_override("font_shadow_color")
 	title_box.add_child(title_l)
 
@@ -316,9 +318,9 @@ func _refresh_showcase() -> void:
 	spec_frame.add_child(spec_grid)
 	spec_grid.add_child(_make_spec_cell("01", "WARDECK", "HQ" if ctype == "hq" else "%02d PTS" % pts, accent, 0.95, accent))
 	spec_grid.add_child(_make_vrule())
-	spec_grid.add_child(_make_spec_cell("02", "DEPLOY COST", CardDB.format_cost(_card_data.get("cost", {})), ThemePalette.INDUSTRIAL_WHITE, 1.55, accent))
+	spec_grid.add_child(_make_spec_cell("02", "DEPLOY COST", CardDB.format_cost(_card_data.get("cost", {})), ThemePalette.BONE_WHITE, 1.55, accent))
 	spec_grid.add_child(_make_vrule())
-	spec_grid.add_child(_make_spec_cell("03", "ACTION", "%02d AP" % int(_card_data.get("ap_cost", 0)), ThemePalette.INDUSTRIAL_WHITE, 0.85, accent))
+	spec_grid.add_child(_make_spec_cell("03", "ACTION", "%02d AP" % int(_card_data.get("ap_cost", 0)), ThemePalette.BONE_WHITE, 0.85, accent))
 	spec_grid.add_child(_make_vrule())
 	spec_grid.add_child(_make_spec_cell("04", "ARCHIVE", "%d/%d · ★%d" % [owned, max_c, foils], ThemePalette.TEXT_MUTED, 1.0, accent))
 
@@ -335,7 +337,7 @@ func _refresh_showcase() -> void:
 			["A2", "DEF DICE", int(_card_data.get("defense", 0)), 5.0, ThemePalette.SIGNAL_CYAN],
 			["A3", "HP", int(_card_data.get("hp", 0)), 8.0, ThemePalette.SIGNAL_VOLT],
 			["A4", "RNG", int(_card_data.get("range", 1)), 6.0, ThemePalette.SIGNAL_AMBER],
-			["A5", "MOV", int(_card_data.get("move", 0)), 4.0, ThemePalette.INDUSTRIAL_WHITE],
+			["A5", "MOV", int(_card_data.get("move", 0)), 4.0, ThemePalette.BONE_WHITE],
 		]
 		for si in range(specs.size()):
 			var s: Array = specs[si]
@@ -359,7 +361,7 @@ func _refresh_showcase() -> void:
 		# Solid inverted top header slab inside Directive Plate (Pure SL24 Industrial White + Jet Carbon ink!)
 		var dh_p := PanelContainer.new()
 		var dhsb := StyleBoxFlat.new()
-		dhsb.bg_color = ThemePalette.INDUSTRIAL_WHITE
+		dhsb.bg_color = ThemePalette.BONE_WHITE
 		dhsb.content_margin_left = 12
 		dhsb.content_margin_right = 12
 		dhsb.content_margin_top = 4
@@ -368,7 +370,7 @@ func _refresh_showcase() -> void:
 		d_vb.add_child(dh_p)
 
 		var d_tag := Label.new()
-		d_tag.text = "DIRECTIVE // FIELD MODIFICATION" if ctype == "tech" else "DIRECTIVE // COMBAT PRIORITY PROTOCOL"
+		d_tag.text = "FIELD MODIFICATION" if ctype == "tech" else "WHEN TO PLAY"
 		ThemePalette.style_mono_label(d_tag, 9, ThemePalette.BG_CARBON, true)
 		dh_p.add_child(d_tag)
 
@@ -380,9 +382,9 @@ func _refresh_showcase() -> void:
 		d_vb.add_child(body_pad)
 
 		var d_val := Label.new()
-		d_val.text = _format_directive_text()
+		d_val.text = CardText.body(_card_data, true)
 		d_val.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		ThemePalette.style_grotesk_label(d_val, 16, ThemePalette.INDUSTRIAL_WHITE, true)
+		ThemePalette.style_grotesk_label(d_val, 16, ThemePalette.BONE_WHITE, true)
 		body_pad.add_child(d_val)
 
 		var d_foot := ColorRect.new()
@@ -390,55 +392,7 @@ func _refresh_showcase() -> void:
 		d_foot.color = accent
 		d_vb.add_child(d_foot)
 
-	# 5. CAPABILITIES / ABILITIES BADGE ROW
-	var abs_arr: Array = _card_data.get("abilities", [])
-	var t_cap_m := int(_card_data.get("transport_capacity", 0))
-	if not abs_arr.is_empty() or t_cap_m > 0:
-		var ab_flow := HFlowContainer.new()
-		ab_flow.add_theme_constant_override("h_separation", 6)
-		ab_flow.add_theme_constant_override("v_separation", 5)
-		_dossier_host.add_child(ab_flow)
-		if t_cap_m > 0:
-			var cp := PanelContainer.new()
-			var csb := ThemePalette.make_panel_style(Color(0.14, 0.09, 0.03, 0.96), ThemePalette.SIGNAL_AMBER, 1, 0, 5)
-			csb.border_width_left = 3
-			cp.add_theme_stylebox_override("panel", csb)
-			var cl := Label.new()
-			cl.text = "CARRIER CAP %d TROOP%s" % [t_cap_m, "" if t_cap_m == 1 else "S"]
-			ThemePalette.style_mono_label(cl, 9, ThemePalette.SIGNAL_AMBER, true)
-			cp.add_child(cl)
-			ab_flow.add_child(cp)
-		for ab in abs_arr:
-			var ap := PanelContainer.new()
-			var asb := ThemePalette.make_panel_style(ThemePalette.GRAPHITE_CELL, ThemePalette.LINE_BRIGHT, 1, 0, 5)
-			asb.border_width_left = 3
-			ap.add_theme_stylebox_override("panel", asb)
-			var al := Label.new()
-			al.text = str(ab).replace("_", " ").to_upper()
-			ThemePalette.style_mono_label(al, 9, ThemePalette.INDUSTRIAL_WHITE, true)
-			ap.add_child(al)
-			ab_flow.add_child(ap)
-
-	# 6. EDITORIAL PULL-QUOTE
-	var flav_txt := str(_card_data.get("flavor", ""))
-	if flav_txt != "":
-		var q_panel := PanelContainer.new()
-		var q_sb := StyleBoxFlat.new()
-		q_sb.bg_color = Color(0.036, 0.048, 0.058, 0.84)
-		q_sb.border_color = accent
-		q_sb.border_width_left = 3
-		q_sb.content_margin_left = 14
-		q_sb.content_margin_right = 12
-		q_sb.content_margin_top = 10
-		q_sb.content_margin_bottom = 10
-		q_panel.add_theme_stylebox_override("panel", q_sb)
-		_dossier_host.add_child(q_panel)
-
-		var ql := Label.new()
-		ql.text = "“%s”" % flav_txt
-		ql.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		ThemePalette.style_grotesk_label(ql, 15, Color("#E5E0D6"), false)
-		q_panel.add_child(ql)
+	_add_rules(accent)
 
 	var flex_sp := Control.new()
 	flex_sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -547,7 +501,7 @@ func _make_big_stat_cell(idx: String, tag: String, val: int, max_ref: float, acc
 	var vl := Label.new()
 	vl.text = "%02d" % val
 	vl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	ThemePalette.style_title_label(vl, 34, ThemePalette.INDUSTRIAL_WHITE)
+	ThemePalette.style_title_label(vl, 34, ThemePalette.BONE_WHITE)
 	vl.remove_theme_color_override("font_shadow_color")
 	vb.add_child(vl)
 
@@ -566,38 +520,65 @@ func _make_big_stat_cell(idx: String, tag: String, val: int, max_ref: float, acc
 	return vb_root
 
 
-func _format_directive_text() -> String:
-	var ctype := str(_card_data.get("card_type", ""))
-	if ctype == "tech":
-		var b: Dictionary = _card_data.get("bonuses", {})
-		var bp: Array[String] = []
-		if int(b.get("attack", 0)) > 0:
-			bp.append("+%d ATK" % int(b["attack"]))
-		if int(b.get("defense", 0)) > 0:
-			bp.append("+%d DEF" % int(b["defense"]))
-		if int(b.get("hp", 0)) > 0:
-			bp.append("+%d HP" % int(b["hp"]))
-		if int(b.get("stealth", 0)) > 0:
-			bp.append("+%d STEALTH" % int(b["stealth"]))
-		if int(b.get("transport_capacity", 0)) > 0:
-			bp.append("+%d CARRIER CAP" % int(b["transport_capacity"]))
-		for ab in b.get("abilities", []):
-			bp.append(str(ab).replace("_", " ").to_upper())
-		return "ATTACH TO ARMY: " + "  ·  ".join(bp)
-	var timing_str := str(_card_data.get("timing", "post_roll" if ctype == "tactic" else "any_stack"))
-	var win_prefix := "COMBAT STACK"
-	match timing_str:
-		"counter":
-			win_prefix = "STACK INTERRUPT (COUNTER)"
-		"pre_combat":
-			win_prefix = "PRE-COMBAT STACK (BEFORE DICE)"
-		"action_or_pre":
-			win_prefix = "ACTION PHASE OR PRE-COMBAT STACK"
-		"post_roll":
-			win_prefix = "COMBAT DAMAGE STACK"
-		"any_stack":
-			win_prefix = "ANY COMBAT STACK WINDOW"
-	return "%s  //  %s" % [win_prefix, CombatResolver.describe_card_effect(_card_data)]
+func _add_rules(accent: Color) -> void:
+	var rules := {}
+	var capacity := int(_card_data.get("transport_capacity", 0))
+	if capacity > 0:
+		rules["CARRIER · %d" % capacity] = "Carry up to %d troop%s. Move adjacent troops aboard or deploy them directly into a supplied carrier." % [capacity, "" if capacity == 1 else "s"]
+	if _card_data.get("card_type") == "facility":
+		var kind := str(_card_data.get("facility_kind", ""))
+		rules[CardText.label(kind)] = CardText.facility_rule(_card_data, true) + " Supply range %d." % int(_card_data.get("supply_range", 0))
+	var abilities: Array = _card_data.get("abilities", [])
+	if _card_data.get("card_type") == "tech":
+		abilities = _card_data.get("bonuses", {}).get("abilities", [])
+		rules["ATTACHMENT"] = "Attach to a friendly army. Without an active Lab or Scientist, add one AP to the printed cost."
+	for keyword in abilities:
+		if keyword == "tactic_supply" and _card_data.get("facility_kind") == "college":
+			continue
+		rules[CardText.label(keyword)] = CardText.ABILITIES[keyword]
+
+	var detail := Label.new()
+	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ThemePalette.style_grotesk_label(detail, 15, ThemePalette.BONE_WHITE)
+	if not rules.is_empty():
+		var row := HFlowContainer.new()
+		row.add_theme_constant_override("h_separation", 5)
+		row.add_theme_constant_override("v_separation", 4)
+		_dossier_host.add_child(row)
+		var group := ButtonGroup.new()
+		for key in rules:
+			var chip := Button.new()
+			chip.text = key
+			chip.toggle_mode = true
+			chip.button_group = group
+			ThemePalette.apply_button_theme(chip, accent)
+			chip.add_theme_font_size_override("font_size", 12)
+			chip.add_theme_font_override("font", ThemePalette.font_card_title)
+			chip.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			var show_rule := _show_rule.bind(chip, detail, str(rules[key]))
+			chip.mouse_entered.connect(show_rule)
+			chip.focus_entered.connect(show_rule)
+			chip.pressed.connect(show_rule)
+			row.add_child(chip)
+			if row.get_child_count() == 1:
+				show_rule.call()
+	else:
+		var flavor := str(_card_data.get("flavor", ""))
+		if flavor.is_empty():
+			detail.free()
+			return
+		detail.text = "“%s”" % flavor
+	var panel := PanelContainer.new()
+	var box := ThemePalette.make_panel_style(ThemePalette.GRAPHITE_CELL, accent, 0, 0, 10)
+	box.border_width_left = 3
+	panel.add_theme_stylebox_override("panel", box)
+	panel.add_child(detail)
+	_dossier_host.add_child(panel)
+
+
+func _show_rule(chip: Button, detail: Label, explanation: String) -> void:
+	chip.button_pressed = true
+	detail.text = explanation
 
 
 func _on_craft_foil() -> void:
@@ -607,6 +588,5 @@ func _on_craft_foil() -> void:
 		NoirAudio.play_sfx("pack")
 		_is_foil = true
 		_refresh_showcase()
-		foil_crafted.emit(cid)
 	else:
 		NoirAudio.play_sfx("error")

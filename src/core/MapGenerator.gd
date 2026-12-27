@@ -109,48 +109,42 @@ static func generate(preset_id: String, map_seed: int) -> Dictionary:
 	var mid_x := width / 2
 	var mid_y := height / 2
 
-	# 1. Symmetrically assign jungle terrain across left half and mirror to right half
+	# Reflect across the vertical line through the centre. Odd rows sit half a
+	# hex to the right, so simply reversing columns changes movement distances.
 	for y in range(height):
-		for x in range(mid_x + 1):
-			var terrain := _pick_terrain(x, y, width, height, rng)
-			var left_pos := Vector2i(x, y)
-			var right_pos := Vector2i(width - 1 - x, height - 1 - y)
-			tiles[HexMath.key(left_pos)] = _make_tile(left_pos, terrain)
-			if right_pos != left_pos:
-				tiles[HexMath.key(right_pos)] = _make_tile(right_pos, terrain)
+		for x in range(width):
+			var pos := Vector2i(x, y)
+			var other := _reflect(pos, mid_x, mid_y)
+			var terrain: String
+			if other.x < 0 or other.x >= width:
+				# A rectangular odd-r board has one unmatched edge tile on alternate rows.
+				terrain = "canopy"
+			elif x > other.x:
+				terrain = tiles[HexMath.key(other)]["terrain"]
+			elif other.x - x <= 1:
+				terrain = "river"
+			else:
+				terrain = _pick_terrain(x, width, rng)
+			tiles[HexMath.key(pos)] = _make_tile(pos, terrain)
 
-	# Carve a winding Monsoon River cutting roughly north-south through the center
-	var river_x := mid_x
-	for y in range(height):
-		var rx := clampi(river_x + rng.randi_range(-1, 1), 3, width - 4)
-		var rk := HexMath.key(Vector2i(rx, y))
-		if tiles.has(rk):
-			tiles[rk]["terrain"] = "river"
-		river_x = rx
-
-	# 2. Define HQ spawn hexes
 	var hq0 := Vector2i(1, mid_y)
-	var hq1 := Vector2i(width - 2, mid_y)
-	tiles[HexMath.key(hq0)]["terrain"] = "clearing"
-	tiles[HexMath.key(hq1)]["terrain"] = "clearing"
+	var hq1 := _reflect(hq0, mid_x, mid_y)
+	for hq in [hq0, hq1]:
+		tiles[HexMath.key(hq)]["terrain"] = "clearing"
 
-	# 3. Guarantee fair starter resource rings around both HQs (modest yield-1 backyard nodes; contested mid-map stays yield 2-3!)
-	var starter_offsets := [
-		[Vector2i(1, -1), "manpower", 1],
-		[Vector2i(1, 1), "alloy", 1],
-		[Vector2i(0, -2), "juice", 1],
-		[Vector2i(0, 2), "resin", 1],
-	]
-	for item in starter_offsets:
-		var off: Vector2i = item[0]
-		var rtype: String = item[1]
-		var ryield: int = item[2]
-		var p0 := Vector2i(clampi(hq0.x + off.x, 0, width - 1), clampi(hq0.y + off.y, 0, height - 1))
-		var p1 := Vector2i(clampi(hq1.x - off.x, 0, width - 1), clampi(hq1.y - off.y, 0, height - 1))
-		tiles[HexMath.key(p0)]["resource"] = {"type": rtype, "yield": ryield}
-		tiles[HexMath.key(p1)]["resource"] = {"type": rtype, "yield": ryield}
+	# Each HQ gets adjacent manpower and alloy, plus juice and resin two steps away.
+	var inner_x := hq0.x + (mid_y & 1)
+	var starters := {
+		Vector2i(inner_x, mid_y - 1): "manpower",
+		Vector2i(inner_x, mid_y + 1): "alloy",
+		Vector2i(hq0.x, mid_y - 2): "juice",
+		Vector2i(hq0.x, mid_y + 2): "resin",
+	}
+	for pos in starters:
+		for p in [pos, _reflect(pos, mid_x, mid_y)]:
+			tiles[HexMath.key(p)]["resource"] = {"type": starters[pos], "yield": 1}
 
-	# 4. Place 5 Contested Resin Groves in an exact 180-degree odd-r Central Quincunx:
+	# Central groves offer different approaches from the north and south.
 	#    - Center Hub (Spore Bloom: +0 DEF — exposed tug-of-war anchor)
 	#    - North Flanks (Highland Ridge: +1 DEF, +1 Recon — air-cav & firepower lane)
 	#    - South Flanks (Dense Canopy: +1 DEF, +2 Stealth — ambush & infiltration lane)
@@ -176,49 +170,39 @@ static func generate(preset_id: String, map_seed: int) -> Dictionary:
 		tiles[gk]["terrain"] = gter
 		tiles[gk]["resource"] = {"type": "resin", "yield": 2}
 
-	# 5. Sprinkle mirrored mid-map resource caches
-	var res_types := ["manpower", "alloy", "juice", "resin"]
-	var extra_nodes := 8
-	var placed := 0
-	var attempts := 0
-	while placed < extra_nodes and attempts < 80:
-		attempts += 1
-		var rx := rng.randi_range(2, mid_x)
-		var ry := rng.randi_range(0, height - 1)
-		var p0 := Vector2i(rx, ry)
-		var p1 := Vector2i(width - 1 - rx, height - 1 - ry)
-		var k0 := HexMath.key(p0)
-		var k1 := HexMath.key(p1)
-		if p0 == hq0 or p1 == hq1 or tiles[k0]["is_grove"] or not tiles[k0]["resource"].is_empty():
-			continue
-		var rt: String = res_types[rng.randi() % res_types.size()]
-		var yd := rng.randi_range(2, 3)
-		tiles[k0]["resource"] = {"type": rt, "yield": yd}
-		if k1 != k0 and tiles[k1]["resource"].is_empty():
-			tiles[k1]["resource"] = {"type": rt, "yield": yd}
-		placed += 1
+	# Sample without replacement. Reserve the enclave pairs first, so the
+	# preset count is guaranteed even when random caches cluster near an HQ.
+	var candidates: Array[Vector2i] = []
+	var enclave_sites: Array[Vector2i] = []
+	for y in range(height):
+		for x in range(2, mid_x + 1):
+			var pos := Vector2i(x, y)
+			var mirror := _reflect(pos, mid_x, mid_y)
+			if x >= mirror.x or not tiles[HexMath.key(pos)]["resource"].is_empty():
+				continue
+			var dist := HexMath.distance(pos, hq0)
+			if dist < 2:
+				continue
+			candidates.append(pos)
+			if dist > 2:
+				enclave_sites.append(pos)
 
-	# 6. Place Neutral Jungle Enclaves symmetrically on juicy mid-map resource hexes
-	var enclave_pairs: int = int(preset["enclaves"]) / 2
-	var enclaves_placed := 0
-	for k in tiles.keys():
-		if enclaves_placed >= enclave_pairs:
-			break
-		var pos := HexMath.parse_key(k)
-		if pos.x < 3 or pos.x >= mid_x:
-			continue
-		var tile: Dictionary = tiles[k]
-		if tile["is_grove"] or tile["resource"].is_empty() or not tile["enclave"].is_empty():
-			continue
-		if HexMath.distance(pos, hq0) <= 2:
-			continue
-		var mirror_pos := Vector2i(width - 1 - pos.x, height - 1 - pos.y)
-		var mk := HexMath.key(mirror_pos)
-		var tpl: Dictionary = NEUTRAL_ENCLAVES[rng.randi() % NEUTRAL_ENCLAVES.size()]
-		tiles[k]["enclave"] = tpl.duplicate(true)
-		if mk != k and tiles[mk]["enclave"].is_empty():
-			tiles[mk]["enclave"] = tpl.duplicate(true)
-		enclaves_placed += 1
+	var res_types := ["manpower", "alloy", "juice", "resin"]
+	var enclave_pairs := int(preset["enclaves"]) / 2
+	for i in range(8):
+		var with_enclave := i < enclave_pairs
+		var pool := enclave_sites if with_enclave else candidates
+		var pos: Vector2i = pool.pop_at(rng.randi_range(0, pool.size() - 1))
+		var enclave: Dictionary = {}
+		if with_enclave:
+			candidates.erase(pos)
+			enclave = NEUTRAL_ENCLAVES[rng.randi_range(0, NEUTRAL_ENCLAVES.size() - 1)]
+		var kind: String = res_types[rng.randi_range(0, res_types.size() - 1)]
+		var amount := rng.randi_range(2, 3)
+		for p in [pos, _reflect(pos, mid_x, mid_y)]:
+			var tile: Dictionary = tiles[HexMath.key(p)]
+			tile["resource"] = {"type": kind, "yield": amount}
+			tile["enclave"] = enclave.duplicate(true)
 
 	return {
 		"preset": preset_id,
@@ -284,7 +268,11 @@ static func _make_tile(pos: Vector2i, terrain: String) -> Dictionary:
 	}
 
 
-static func _pick_terrain(x: int, y: int, width: int, height: int, rng: RandomNumberGenerator) -> String:
+static func _reflect(pos: Vector2i, mid_x: int, mid_y: int) -> Vector2i:
+	return Vector2i(2 * mid_x - pos.x + (mid_y & 1) - (pos.y & 1), pos.y)
+
+
+static func _pick_terrain(x: int, width: int, rng: RandomNumberGenerator) -> String:
 	var roll := rng.randf()
 	# Center leans more Spore/Canopy; edges lean Ridge/Clearing/Canopy
 	var dist_center := absf(float(x) - float(width) * 0.5) / (float(width) * 0.5)

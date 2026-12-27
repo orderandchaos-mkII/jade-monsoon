@@ -1,17 +1,20 @@
-"""Final Champion Benchmark on L4 (10 parallel workers):
-1) 84 mirrored games vs SkirmishAI (56 Blitz + 28 Standard) with full 14-deck breakdown
-2) Head-to-Head ML vs ML Gauntlet: Champion (Chunk 3) vs Chunk 1 AND vs Stage-1 BC!
-"""
+"""Benchmark the available PPO champion against SkirmishAI and distinct prior checkpoints."""
 
+import filecmp
 import os
 import subprocess
 import sys
 
 WORK_DIR = "/content/jade_monsoon"
 GODOT_BIN = open("/content/godot_bin.txt").read().strip()
-CHAMP = "/content/ppo_best_final.pt"
-CHUNK1 = "/content/ppo_init.pt"
-BC = "/content/bc_best.pt"
+PREVIOUS = "/content/ppo_init.pt"
+CHAMP = next((p for p in (
+    "/content/ppo_best_final.pt", "/content/ppo_best.pt", "/content/checkpoints/ppo_best.pt", PREVIOUS,
+) if os.path.isfile(p)), None)
+if not CHAMP:
+    raise SystemExit("Train PPO or upload /content/ppo_best.pt before evaluation.")
+BC = "/content/bc_best.pt" if os.path.isfile("/content/bc_best.pt") else "/content/checkpoints/bc_best.pt"
+print(f"Evaluating {CHAMP}", flush=True)
 workers = str(min(10, max(4, os.cpu_count() or 4)))
 
 if os.path.exists("/content/jm_bundle.tar.gz"):
@@ -32,7 +35,7 @@ def run_streamed(cmd: list[str]) -> None:
 
 
 for preset, pairs in [("blitz", 28), ("standard", 14)]:
-    print(f"\n>>> CHAMPION (Chunk 3) vs SkirmishAI ({preset}, {pairs*2} mirrored games across all 14 decks):", flush=True)
+    print(f"\n>>> Champion vs SkirmishAI ({preset}, {pairs*2} mirrored games)", flush=True)
     run_streamed(
         [
             sys.executable, "-u", os.path.join(WORK_DIR, "ml/eval_arena.py"),
@@ -41,9 +44,12 @@ for preset, pairs in [("blitz", 28), ("standard", 14)]:
         ]
     )
 
-for name, opp in [("Chunk-1 PPO", CHUNK1), ("Stage-1 BC", BC)]:
+for name, opp in [("Prior PPO", PREVIOUS), ("Stage-1 BC", BC)]:
+    if not os.path.isfile(opp) or filecmp.cmp(CHAMP, opp, shallow=False):
+        print(f"Skipping {name} because there is no distinct checkpoint at {opp}.", flush=True)
+        continue
     for preset, pairs in [("blitz", 14), ("standard", 14)]:
-        print(f"\n>>> ML vs ML GAUNTLET: Chunk-3 Champion vs {name} ({preset}, {pairs*2} mirrored games):", flush=True)
+        print(f"\n>>> Champion vs {name} ({preset}, {pairs*2} mirrored games)", flush=True)
         run_streamed(
             [
                 sys.executable, "-u", os.path.join(WORK_DIR, "ml/eval_arena.py"),

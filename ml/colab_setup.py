@@ -2,7 +2,6 @@
 
 import json
 import os
-import shutil
 import subprocess
 import urllib.request
 import zipfile
@@ -85,24 +84,20 @@ with open("/content/godot_bin.txt", "w") as f:
 ver = subprocess.run([godot_bin, "--version"], capture_output=True, text=True, check=True)
 print(f"Godot ready: {godot_bin} -> {ver.stdout.strip()}")
 
-# 3. Quick selftest inside Colab VM
-res = subprocess.run(
-    [
-        godot_bin,
-        "--headless",
-        "--path",
-        WORK_DIR,
-        "--script",
-        "res://tools/ml_worker.gd",
-        "--",
-        "--mode=selftest",
-        "--games=4",
-        "--preset=blitz",
-    ],
-    capture_output=True,
-    text=True,
-)
-print(res.stdout)
-if res.returncode != 0:
-    print(res.stderr)
-    raise SystemExit(res.returncode)
+
+def run_godot(*args: str) -> str:
+    res = subprocess.run(
+        [godot_bin, "--headless", "--path", WORK_DIR, *args],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=300,
+    )
+    print(res.stdout, flush=True)
+    if res.returncode or "SCRIPT ERROR:" in res.stdout or "ERROR: Failed" in res.stdout:
+        raise SystemExit(res.returncode or 1)
+    return res.stdout
+
+
+# A clean upload has no Godot global class cache or imported resources.
+run_godot("--import")
+output = run_godot("--script", "res://tools/ml_worker.gd", "--", "--mode=selftest", "--games=4", "--preset=blitz")
+if "=== SELFTEST PASSED ===" not in output:
+    raise SystemExit("Godot worker did not complete the self-test.")

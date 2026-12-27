@@ -51,7 +51,7 @@ static func enumerate(engine: MatchEngine, player_idx: int, view: Dictionary = {
 		"initiative_bid":
 			_enum_initiative_bids(state, player_idx, actions)
 		"combat_order":
-			_enum_combat_order(state, player_idx, actions)
+			_enum_combat_order(v, player_idx, actions)
 		"combat_priority":
 			_enum_combat_priority(state, player_idx, actions)
 		"action":
@@ -220,7 +220,7 @@ static func _enum_combat_priority(state: Dictionary, player_idx: int, out: Array
 	var stage := str(combat.get("stage", "pre_combat"))
 	if stage == "post_roll":
 		var fkey := "def_fate" if side == "defender" else "att_fate"
-		if int(combat.get(fkey, 0)) > 0:
+		if int(combat.get(fkey, 0)) > 0 and not CombatResolver.fate_reroll_indices(combat, side).is_empty():
 			out.append({"type": "COMBAT_RESPONSE", "choice": "fate"})
 
 	var p: Dictionary = state["players"][player_idx]
@@ -246,7 +246,7 @@ static func _enum_action_phase(engine: MatchEngine, state: Dictionary, view: Dic
 	var height := int(state["map"]["height"])
 	var enemy_idx := 1 - player_idx
 	var hand: Array = p["hand"]
-	var hand_limit := engine._effective_hand_limit(player_idx)
+	var hand_limit := int(view["players"][player_idx]["hand_limit"])
 	var supplied := engine.compute_supplied_hexes(player_idx)
 	var vis_keys: Dictionary = view.get("visible_keys", {})
 	var vis_armies: Dictionary = view.get("armies", {})
@@ -260,7 +260,7 @@ static func _enum_action_phase(engine: MatchEngine, state: Dictionary, view: Dic
 
 	# 3. Develop tactic (1 AP + 1 Resin + doctrine)
 	if ap >= 1 and int(res.get("resin", 0)) >= 1 and hand.size() < hand_limit:
-		if engine._player_has_facility_kind(player_idx, "college") or engine._player_has_ability(player_idx, "tactician") or engine._player_has_ability(player_idx, "tactic_supply"):
+		if MatchEngine.has_tactic_doctrine(state, player_idx):
 			for dc in p["deck"]:
 				var dct := str(dc.get("card_type", ""))
 				if dct == "tactic" or dct == "event":
@@ -275,7 +275,7 @@ static func _enum_action_phase(engine: MatchEngine, state: Dictionary, view: Dic
 					if rf != rt:
 						out.append({"type": "CONVERT_RESOURCE", "from": rf, "to": rt})
 
-	# Precompute friendly armies, army-by-hex lookup, spawn facilities, airbases, and valid FOB hexes
+	# Precompute friendly armies, army-by-hex lookup, spawn facilities, and valid FOB hexes
 	var my_armies: Array[Dictionary] = []
 	var my_army_by_key: Dictionary = {}
 	var enemy_army_by_key: Dictionary = {}
@@ -294,26 +294,7 @@ static func _enum_action_phase(engine: MatchEngine, state: Dictionary, view: Dic
 		if int(ea["owner"]) == enemy_idx:
 			vis_enemy_by_key[HexMath.key(Vector2i(int(ea["x"]), int(ea["y"])))] = ea
 
-	var spawn_hexes_base: Dictionary = {} # hex_key -> true (own spawn facilities + supplied adjacent hexes)
-	var airbase_positions: Array[Vector2i] = []
-	var has_airbase := false
-	for k in tiles.keys():
-		var fac: Dictionary = tiles[k].get("facility", {})
-		if not fac.is_empty() and int(fac.get("owner", -1)) == player_idx:
-			if MatchEngine._is_spawn_facility(fac):
-				spawn_hexes_base[k] = true
-				for nb in HexMath.neighbors(HexMath.parse_key(k), width, height):
-					var nk := HexMath.key(nb)
-					if supplied.has(nk):
-						spawn_hexes_base[nk] = true
-			if str(fac.get("facility_kind", "")) == "airbase":
-				has_airbase = true
-				airbase_positions.append(HexMath.parse_key(k))
-
-	var is_ion: bool = str(state.get("weather", "")) == "ion_storm"
-	var has_orbital_doc: bool = engine._player_has_ability(player_idx, "orbital_drop_doctrine")
-	var has_lab: bool = engine._player_has_facility_kind(player_idx, "lab") or engine._player_has_ability(player_idx, "scientist")
-	var hq_pos := HexMath.parse_key(str(p["hq_key"]))
+	var spawn_hexes_base := MatchEngine.base_spawn_hexes(state, player_idx, supplied)
 
 	# 5. Hand cards (deduplicated by card ID — first index kept)
 	var seen_card_ids: Dictionary = {}
@@ -329,7 +310,7 @@ static func _enum_action_phase(engine: MatchEngine, state: Dictionary, view: Dic
 
 		var ct := str(card.get("card_type", ""))
 		var cost: Dictionary = card.get("cost", {})
-		if not _can_afford(res, cost):
+		if not MatchEngine.can_afford(res, cost):
 			continue
 
 		if ct == "event":
@@ -349,7 +330,7 @@ static func _enum_action_phase(engine: MatchEngine, state: Dictionary, view: Dic
 			continue
 
 		if ct == "tech":
-			var ap_need := int(card.get("ap_cost", 1)) + (0 if has_lab else 1)
+			var ap_need := MatchEngine.tech_ap_cost(engine.state, player_idx, card)
 			if ap >= ap_need:
 				for ar in my_armies:
 					if not ar["units"].is_empty() or not ar["hero"].is_empty():
@@ -385,48 +366,9 @@ static func _enum_action_phase(engine: MatchEngine, state: Dictionary, view: Dic
 			var ap_u := int(card.get("ap_cost", 1))
 			if ap < ap_u:
 				continue
-			var is_troop := MatchEngine.is_troop_card(card)
-			var is_drop: bool = (not is_ion) and (card.get("abilities", []).has("drop_pod") or (ct == "unit" and str(card.get("subtype", "")) == "infantry" and int(card.get("tier", 1)) <= 2 and has_orbital_doc))
-
-			var cand_hexes: Dictionary = {}
-			for sk in spawn_hexes_base.keys():
-				cand_hexes[sk] = true
-			if is_troop:
-				for ar in my_armies:
-					if MatchEngine.get_cargo_free_slots(ar) > 0:
-						var ak := HexMath.key(Vector2i(int(ar["x"]), int(ar["y"])))
-						if supplied.has(ak):
-							cand_hexes[ak] = true
-			if is_drop:
-				var drop_range := 7 if has_airbase else 5
-				for vk in vis_keys.keys():
-					var vp := HexMath.parse_key(vk)
-					var ok_r := HexMath.distance(hq_pos, vp) <= drop_range
-					if not ok_r:
-						for abp in airbase_positions:
-							if HexMath.distance(abp, vp) <= drop_range:
-								ok_r = true
-								break
-					if ok_r:
-						cand_hexes[vk] = true
-
-			for tk in cand_hexes.keys():
-				var t: Dictionary = tiles[tk]
-				if not t.get("enclave", {}).is_empty():
-					continue
-				if enemy_army_by_key.has(tk):
-					continue
-				if my_army_by_key.has(tk):
-					var ex_a: Dictionary = my_army_by_key[tk]
-					var legal_occ := false
-					if ct == "hero" and ex_a.get("hero", {}).is_empty():
-						legal_occ = true
-					elif ct == "unit" and ex_a.get("units", []).is_empty() and not ex_a.get("hero", {}).is_empty():
-						legal_occ = true
-					elif is_troop and MatchEngine.get_cargo_free_slots(ex_a) > 0:
-						legal_occ = true
-					if not legal_occ:
-						continue
+			var drops := MatchEngine.orbital_drop_targets(view, player_idx, card)
+			var modes := MatchEngine.troop_deployment_modes(state, player_idx, card, supplied, spawn_hexes_base, drops)
+			for tk in modes:
 				out.append({"type": "DEPLOY_CARD", "card_index": ci, "target_key": tk})
 
 	# 6. Army actions: MOVE_ARMY, STAGE_ATTACK, UNLOAD_CARGO, TOGGLE_STEALTH, COVERT_OP, DEFOLIATE_HEX
@@ -465,7 +407,7 @@ static func _enum_action_phase(engine: MatchEngine, state: Dictionary, view: Dic
 			# Attack (Fog-of-War safe: only attack hexes where player knows a hostile unit/facility/enclave exists!)
 			var atk_hexes := engine.get_valid_attack_hexes(player_idx, aid)
 			for ak in atk_hexes.keys():
-				if _is_known_hostile_fast(view, vis_enemy_by_key, ak, enemy_idx):
+				if _is_known_hostile(view, vis_enemy_by_key, ak, enemy_idx):
 					out.append({"type": "STAGE_ATTACK", "army_id": aid, "target_key": ak})
 
 		# Covert Ops
@@ -529,7 +471,8 @@ static func _enum_action_phase(engine: MatchEngine, state: Dictionary, view: Dic
 				if tk == sk or MatchEngine.is_tile_smoked(tiles[tk]):
 					continue
 				var vt: Dictionary = view["map"]["tiles"].get(tk, {})
-				var has_efac: bool = vis_keys.has(tk) and (not vt.get("facility", {}).is_empty()) and int(vt["facility"].get("owner", -1)) == enemy_idx
+				var target_fac: Dictionary = vt.get("facility", {})
+				var has_efac := int(target_fac.get("owner", -1)) == enemy_idx and FogOfWar.facility_spotted(target_fac, tk, vis_keys)
 				var has_e_gnd: bool = vis_enemy_by_key.has(tk) and not MatchEngine.is_flying_army(vis_enemy_by_key[tk])
 				if has_efac or has_e_gnd:
 					out.append({"type": "SILO_BOMBARD", "from_key": sk, "target_key": tk})
@@ -540,8 +483,8 @@ static func _enum_action_phase(engine: MatchEngine, state: Dictionary, view: Dic
 			var vt: Dictionary = view["map"]["tiles"][tk]
 			if vt.get("enclave", {}).is_empty():
 				continue
-			var bcost := engine.get_effective_bribe_cost(player_idx, vt["enclave"]["bribe_cost"])
-			if not _can_afford(res, bcost):
+			var bcost := MatchEngine.effective_bribe_cost(view, player_idx, vt["enclave"]["bribe_cost"])
+			if not MatchEngine.can_afford(res, bcost):
 				continue
 			var tpos := HexMath.parse_key(tk)
 			for ar in my_armies:
@@ -550,7 +493,7 @@ static func _enum_action_phase(engine: MatchEngine, state: Dictionary, view: Dic
 					break
 
 
-static func _is_known_hostile_fast(view: Dictionary, vis_enemy_by_key: Dictionary, tk: String, enemy_idx: int) -> bool:
+static func _is_known_hostile(view: Dictionary, vis_enemy_by_key: Dictionary, tk: String, enemy_idx: int) -> bool:
 	if vis_enemy_by_key.has(tk):
 		return true
 	var vt: Dictionary = view["map"]["tiles"].get(tk, {})
@@ -559,19 +502,6 @@ static func _is_known_hostile_fast(view: Dictionary, vis_enemy_by_key: Dictionar
 	var vfac: Dictionary = vt.get("facility", {})
 	if not vfac.is_empty() and int(vfac.get("owner", -1)) == enemy_idx:
 		return true
-	return false
-
-
-static func _is_known_hostile_in_view(view: Dictionary, vis_armies: Dictionary, tk: String, enemy_idx: int) -> bool:
-	var vt: Dictionary = view["map"]["tiles"].get(tk, {})
-	if not vt.get("enclave", {}).is_empty():
-		return true
-	var vfac: Dictionary = vt.get("facility", {})
-	if not vfac.is_empty() and int(vfac.get("owner", -1)) == enemy_idx:
-		return true
-	for ea in vis_armies.values():
-		if int(ea["owner"]) == enemy_idx and HexMath.key(Vector2i(int(ea["x"]), int(ea["y"]))) == tk:
-			return true
 	return false
 
 
@@ -585,15 +515,7 @@ static func _build_featurize_context(engine: MatchEngine, view: Dictionary, play
 	var enemy_idx := 1 - player_idx
 	var me: Dictionary = view["players"][player_idx]
 	var my_hq_pos := HexMath.parse_key(str(me.get("hq_key", "1,4")))
-	# Mirrored nominal enemy HQ location (public map-layout knowledge from MapGenerator)
-	var mid_y := height / 2
-	var enemy_hq_pos := Vector2i(width - 2, mid_y) if player_idx == 0 else Vector2i(1, mid_y)
-	# Override if actual enemy HQ facility is visible/explored
-	for tk in view["map"]["tiles"].keys():
-		var fac: Dictionary = view["map"]["tiles"][tk].get("facility", {})
-		if not fac.is_empty() and int(fac.get("owner", -1)) == enemy_idx and str(fac.get("card_type", "")) == "hq":
-			enemy_hq_pos = HexMath.parse_key(tk)
-			break
+	var enemy_hq_pos := FogOfWar.estimated_enemy_hq(view, player_idx)
 
 	var unowned_groves: Array[Vector2i] = []
 	for tk in view["map"]["tiles"].keys():
@@ -634,7 +556,6 @@ static func _build_featurize_context(engine: MatchEngine, view: Dictionary, play
 		"contested_map": contested_map,
 		"vis_army_by_key": vis_army_by_key,
 		"hq_threatened": hq_threatened,
-		"has_lab": engine._player_has_facility_kind(player_idx, "lab") or engine._player_has_ability(player_idx, "scientist"),
 	}
 
 
@@ -797,7 +718,7 @@ static func _featurize_action(
 			if armies.has(aid_t):
 				army = armies[aid_t]
 				tgt_key = HexMath.key(Vector2i(int(army["x"]), int(army["y"])))
-			var ap_t := int(card.get("ap_cost", 1)) + (0 if bool(ctx["has_lab"]) else 1)
+			var ap_t := MatchEngine.tech_ap_cost(engine.state, player_idx, card)
 			feats[off + 33] = float(ap_t) / 3.0
 
 		"MOVE_ARMY":
@@ -891,7 +812,7 @@ static func _featurize_action(
 			feats[off + 33] = 1.0 / 3.0
 			var vt_b: Dictionary = tiles.get(tgt_key, {})
 			if not vt_b.get("enclave", {}).is_empty():
-				var bc := engine.get_effective_bribe_cost(player_idx, vt_b["enclave"]["bribe_cost"])
+				var bc := MatchEngine.effective_bribe_cost(view, player_idx, vt_b["enclave"]["bribe_cost"])
 				for ri in range(4):
 					feats[off + 29 + ri] = float(int(bc.get(RES_KEYS[ri], 0))) / 5.0
 				card = vt_b["enclave"].get("unit", {})
@@ -1130,10 +1051,3 @@ static func _army_power(army: Dictionary) -> float:
 	if not h.is_empty():
 		s += float(int(h.get("attack", 2)) * 2 + int(h.get("fate", 2)) * 2 + int(h.get("hp", 3)))
 	return s
-
-
-static func _can_afford(res: Dictionary, cost: Dictionary) -> bool:
-	for k in cost.keys():
-		if int(res.get(k, 0)) < int(cost[k]):
-			return false
-	return true

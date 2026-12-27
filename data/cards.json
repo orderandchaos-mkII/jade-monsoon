@@ -24,7 +24,6 @@
       "move": 0,
       "recon": 4,
       "stealth": 0,
-      "command_rating": 4,
       "fate": 1,
       "supply_range": 4,
       "abilities": [
@@ -234,7 +233,6 @@
       "move": 3,
       "recon": 3,
       "stealth": 0,
-      "command_rating": 5,
       "fate": 3,
       "abilities": [
         "tactician",
@@ -266,7 +264,6 @@
       "move": 2,
       "recon": 4,
       "stealth": 1,
-      "command_rating": 4,
       "fate": 4,
       "abilities": [
         "scientist",
@@ -332,7 +329,8 @@
       "stealth": 0,
       "supply_range": 3,
       "abilities": [],
-      "flavor": "Pre-fab armored bastions bolted into jungle limestone overnight."
+      "flavor": "Pre-fab armored bastions bolted into jungle limestone overnight.",
+      "foil_layers": 1
     },
     {
       "id": "sol_college",
@@ -363,7 +361,8 @@
       "abilities": [
         "tactic_supply"
       ],
-      "flavor": "CRT map tables humming with three centuries of dueling doctrine."
+      "flavor": "CRT map tables humming with three centuries of dueling doctrine.",
+      "foil_layers": 1
     },
     {
       "id": "sol_tech_shield",
@@ -390,7 +389,8 @@
           "heavy_armor"
         ]
       },
-      "flavor": "Air shimmers violet whenever kinetic slugs slam into the barrier."
+      "flavor": "Air shimmers violet whenever kinetic slugs slam into the barrier.",
+      "foil_layers": 1
     },
     {
       "id": "sol_tactic_salvo",
@@ -439,14 +439,13 @@
       "move": 0,
       "recon": 3,
       "stealth": 0,
-      "command_rating": 3,
       "fate": 1,
       "supply_range": 4,
       "abilities": [
-        "airlift",
         "river_mastery"
       ],
-      "flavor": "Mud, diesel exhaust, steel Marston matting, and rotors spinning in the fog."
+      "flavor": "Mud, diesel exhaust, steel Marston matting, and rotors spinning in the fog.",
+      "foil_layers": 1
     },
     {
       "id": "riv_grunts",
@@ -564,7 +563,8 @@
       "abilities": [
         "combined_arms"
       ],
-      "flavor": "Twin autocannons chewing through mangrove roots and alien carapace alike."
+      "flavor": "Twin autocannons chewing through mangrove roots and alien carapace alike.",
+      "foil_layers": 1
     },
     {
       "id": "riv_napalm",
@@ -653,7 +653,6 @@
       "move": 3,
       "recon": 4,
       "stealth": 0,
-      "command_rating": 4,
       "fate": 3,
       "supply_range": 1,
       "abilities": [
@@ -686,7 +685,6 @@
       "move": 2,
       "recon": 4,
       "stealth": 2,
-      "command_rating": 3,
       "fate": 2,
       "abilities": [
         "tactician",
@@ -723,7 +721,8 @@
       "abilities": [
         "harvest_bonus"
       ],
-      "flavor": "Sandbags, corrugated tin, and diesel siphons roaring all night."
+      "flavor": "Sandbags, corrugated tin, and diesel siphons roaring all night.",
+      "foil_layers": 1
     },
     {
       "id": "riv_firebase",
@@ -754,7 +753,8 @@
       "abilities": [
         "artillery_barrage"
       ],
-      "flavor": "Dug into red clay with 155mm barrels aimed at every compass bearing."
+      "flavor": "Dug into red clay with 155mm barrels aimed at every compass bearing.",
+      "foil_layers": 1
     },
     {
       "id": "riv_lab",
@@ -782,10 +782,9 @@
       "recon": 2,
       "stealth": 0,
       "supply_range": 1,
-      "abilities": [
-        "tech_supply"
-      ],
-      "flavor": "Welders bolting salvaged alien optics onto standard-issue carbines."
+      "abilities": [],
+      "flavor": "Welders bolting salvaged alien optics onto standard-issue carbines.",
+      "foil_layers": 1
     },
     {
       "id": "riv_tech_phosphor",
@@ -861,13 +860,11 @@
       "move": 0,
       "recon": 3,
       "stealth": 1,
-      "command_rating": 3,
       "fate": 1,
       "supply_range": 4,
       "abilities": [
         "spore_harvest",
-        "regen",
-        "spore_reclaim"
+        "regen"
       ],
       "flavor": "A hundred-meter bioluminescent lotus breathing calm telepathic static."
     },
@@ -1074,7 +1071,6 @@
       "move": 2,
       "recon": 4,
       "stealth": 2,
-      "command_rating": 4,
       "fate": 3,
       "abilities": [
         "scientist",
@@ -1107,7 +1103,6 @@
       "move": 3,
       "recon": 3,
       "stealth": 3,
-      "command_rating": 4,
       "fate": 3,
       "abilities": [
         "breakthrough",
@@ -1174,8 +1169,7 @@
       "stealth": 1,
       "supply_range": 3,
       "abilities": [
-        "regen",
-        "spore_reclaim"
+        "regen"
       ],
       "flavor": "Warm translucent walls pulse gently in the night rain."
     },
@@ -1206,7 +1200,6 @@
       "stealth": 1,
       "supply_range": 1,
       "abilities": [
-        "tech_supply",
         "regen"
       ],
       "flavor": "Grafts luminous chitin and lung-filters onto willing hosts."
@@ -1259,7 +1252,8 @@
         "type": "cancel_hits",
         "value": 2
       },
-      "flavor": "Gunners fire wildly at giant glowing jellyfish that aren't there."
+      "flavor": "Gunners fire wildly at giant glowing jellyfish that aren't there.",
+      "foil_layers": 1
     },
     {
       "id": "kur_hq",
@@ -1285,7 +1279,6 @@
       "move": 0,
       "recon": 4,
       "stealth": 2,
-      "command_rating": 3,
       "fate": 2,
       "supply_range": 4,
       "abilities": [
@@ -1441,7 +1434,8 @@
         "radar_array",
         "anti_air"
       ],
-      "flavor": "Floods hostile displays with ghost blips and late-night blues."
+      "flavor": "Floods hostile displays with ghost blips and late-night blues.",
+      "foil_layers": 1
     },
     {
       "id": "kur_specter",
@@ -1497,7 +1491,6 @@
       "move": 3,
       "recon": 5,
       "stealth": 4,
-      "command_rating": 3,
       "fate": 4,
       "abilities": [
         "spy",
@@ -1531,7 +1524,6 @@
       "move": 2,
       "recon": 5,
       "stealth": 4,
-      "command_rating": 4,
       "fate": 5,
       "abilities": [
         "bribe_master",
@@ -1569,7 +1561,8 @@
       "abilities": [
         "harvest_bonus"
       ],
-      "flavor": "Unmarked crates slip past customs under lantern-lit mangrove arches."
+      "flavor": "Unmarked crates slip past customs under lantern-lit mangrove arches.",
+      "foil_layers": 1
     },
     {
       "id": "kur_intel",
@@ -1600,7 +1593,8 @@
       "abilities": [
         "radar_array"
       ],
-      "flavor": "Spools magnetic tape around the clock, snagging every whisper in the canopy."
+      "flavor": "Spools magnetic tape around the clock, snagging every whisper in the canopy.",
+      "foil_layers": 1
     },
     {
       "id": "kur_firebase",
@@ -1709,14 +1703,14 @@
       "move": 0,
       "recon": 3,
       "stealth": 0,
-      "command_rating": 3,
       "fate": 1,
       "supply_range": 4,
       "abilities": [
         "auto_foundry",
         "hand_plus_1"
       ],
-      "flavor": "Vines crawl across cracked amber CRTs still broadcasting 200-year-old telemetry."
+      "flavor": "Vines crawl across cracked amber CRTs still broadcasting 200-year-old telemetry.",
+      "foil_layers": 1
     },
     {
       "id": "rus_chassis",
@@ -1775,7 +1769,8 @@
         "radar_array",
         "airlift"
       ],
-      "flavor": "Clicking amber lenses drifting silently between ancient tree trunks."
+      "flavor": "Clicking amber lenses drifting silently between ancient tree trunks.",
+      "foil_layers": 1
     },
     {
       "id": "rus_crusher",
@@ -1922,7 +1917,6 @@
       "move": 3,
       "recon": 5,
       "stealth": 0,
-      "command_rating": 4,
       "fate": 3,
       "abilities": [
         "radar_array",
@@ -1954,7 +1948,6 @@
       "move": 2,
       "recon": 5,
       "stealth": 1,
-      "command_rating": 4,
       "fate": 4,
       "abilities": [
         "scientist",
@@ -2022,7 +2015,8 @@
       "abilities": [
         "radar_array"
       ],
-      "flavor": "Sweeps the emerald canopy with slow, rhythmic phosphor beams."
+      "flavor": "Sweeps the emerald canopy with slow, rhythmic phosphor beams.",
+      "foil_layers": 1
     },
     {
       "id": "rus_lab",
@@ -2050,10 +2044,9 @@
       "recon": 2,
       "stealth": 0,
       "supply_range": 1,
-      "abilities": [
-        "tech_supply"
-      ],
-      "flavor": "Stamps out ceramic armor plates beneath ten meters of humming silt."
+      "abilities": [],
+      "flavor": "Stamps out ceramic armor plates beneath ten meters of humming silt.",
+      "foil_layers": 1
     },
     {
       "id": "rus_tech_plating",
@@ -2104,7 +2097,8 @@
         "dice": 1,
         "cancel": 1
       },
-      "flavor": "Vent the coolant lines and lock every turret at maximum voltage."
+      "flavor": "Vent the coolant lines and lock every turret at maximum voltage.",
+      "foil_layers": 1
     },
     {
       "id": "sol_event_drop_pod",
@@ -2146,7 +2140,8 @@
           ]
         }
       },
-      "flavor": "Retro-thrusters ignite at thirty meters. Clear the drop zone."
+      "flavor": "Retro-thrusters ignite at thirty meters. Clear the drop zone.",
+      "foil_layers": 1
     },
     {
       "id": "sol_event_supply",
@@ -2175,7 +2170,8 @@
         },
         "heal": 1
       },
-      "flavor": "Anti-grav crates break the storm ceiling right when magazines run dry."
+      "flavor": "Anti-grav crates break the storm ceiling right when magazines run dry.",
+      "foil_layers": 1
     },
     {
       "id": "sol_event_counter",
@@ -2198,7 +2194,8 @@
       "effect": {
         "type": "counter_top"
       },
-      "flavor": "The orbital relay clips their frequency mid-transmission."
+      "flavor": "The orbital relay clips their frequency mid-transmission.",
+      "foil_layers": 1
     },
     {
       "id": "sol_event_lance",
@@ -2247,7 +2244,8 @@
         "cancel": 2,
         "fate": 1
       },
-      "flavor": "Holtzman hex-plates hum under a deluge of shrapnel."
+      "flavor": "Holtzman hex-plates hum under a deluge of shrapnel.",
+      "foil_layers": 1
     },
     {
       "id": "riv_event_dustoff",
@@ -2481,7 +2479,8 @@
       "effect": {
         "type": "counter_top"
       },
-      "flavor": "A harmonic spore-hum drowns every comms channel in white mist."
+      "flavor": "A harmonic spore-hum drowns every comms channel in white mist.",
+      "foil_layers": 1
     },
     {
       "id": "myc_event_mire",
@@ -2506,7 +2505,8 @@
         "dice": 2,
         "cancel": 1
       },
-      "flavor": "Even tracked armor sinks when the jungle decides to swallow it."
+      "flavor": "Even tracked armor sinks when the jungle decides to swallow it.",
+      "foil_layers": 1
     },
     {
       "id": "myc_event_rebirth",
@@ -2692,7 +2692,8 @@
         "impact": 1,
         "dice": 2
       },
-      "flavor": "Double payout on officers. Confirm visual before pull."
+      "flavor": "Double payout on officers. Confirm visual before pull.",
+      "foil_layers": 1
     },
     {
       "id": "rus_event_salvage",
@@ -2784,7 +2785,8 @@
       "effect": {
         "type": "counter_top"
       },
-      "flavor": "Fill the cloud ceiling with enough iron and nothing gets through."
+      "flavor": "Fill the cloud ceiling with enough iron and nothing gets through.",
+      "foil_layers": 1
     },
     {
       "id": "rus_event_overdrive",
@@ -2833,7 +2835,8 @@
         "cancel": 2,
         "heal": 1
       },
-      "flavor": "Patch the breach plate mid-salvo with a plasma arc."
+      "flavor": "Patch the breach plate mid-salvo with a plasma arc.",
+      "foil_layers": 1
     },
     {
       "id": "sol_hq_helios",
@@ -2859,7 +2862,6 @@
       "move": 0,
       "recon": 4,
       "stealth": 0,
-      "command_rating": 4,
       "fate": 1,
       "supply_range": 4,
       "abilities": [
@@ -2892,14 +2894,13 @@
       "move": 0,
       "recon": 3,
       "stealth": 0,
-      "command_rating": 3,
       "fate": 1,
       "supply_range": 4,
       "abilities": [
-        "river_mastery",
-        "airlift"
+        "river_mastery"
       ],
-      "flavor": "Welded steel pontoons and twin turbines turning flooded deltas into highways."
+      "flavor": "Welded steel pontoons and twin turbines turning flooded deltas into highways.",
+      "foil_layers": 1
     },
     {
       "id": "myc_hq_heart",
@@ -2925,7 +2926,6 @@
       "move": 0,
       "recon": 3,
       "stealth": 1,
-      "command_rating": 3,
       "fate": 1,
       "supply_range": 4,
       "abilities": [
@@ -2933,7 +2933,8 @@
         "spore_nexus",
         "regen"
       ],
-      "flavor": "Every canopy root within twenty leagues pulses with its slow emerald heartbeat."
+      "flavor": "Every canopy root within twenty leagues pulses with its slow emerald heartbeat.",
+      "foil_layers": 1
     },
     {
       "id": "kur_hq_penthouse",
@@ -2959,14 +2960,14 @@
       "move": 0,
       "recon": 4,
       "stealth": 2,
-      "command_rating": 3,
       "fate": 2,
       "supply_range": 4,
       "abilities": [
         "shadow_ledger",
         "bribe_master"
       ],
-      "flavor": "Rain streaks the neon-lit skylight while encrypted wetwork contracts clear at zero fee."
+      "flavor": "Rain streaks the neon-lit skylight while encrypted wetwork contracts clear at zero fee.",
+      "foil_layers": 1
     },
     {
       "id": "rus_hq_kiln",
@@ -2992,7 +2993,6 @@
       "move": 0,
       "recon": 4,
       "stealth": 0,
-      "command_rating": 3,
       "fate": 1,
       "supply_range": 4,
       "abilities": [
@@ -3058,7 +3058,8 @@
       "stealth": 0,
       "supply_range": 2,
       "abilities": [],
-      "flavor": "Chainsawed jungle clearing, pierced steel planking, and a windsock soaked in rain."
+      "flavor": "Chainsawed jungle clearing, pierced steel planking, and a windsock soaked in rain.",
+      "foil_layers": 1
     },
     {
       "id": "myc_outpost",
@@ -3357,7 +3358,8 @@
         "siege",
         "flanker"
       ],
-      "flavor": "Satchel charges, flashlights, and zero hesitation at the blast door."
+      "flavor": "Satchel charges, flashlights, and zero hesitation at the blast door.",
+      "foil_layers": 1
     },
     {
       "id": "riv_puff_mortar",
@@ -3387,7 +3389,8 @@
         "suppress",
         "artillery_barrage"
       ],
-      "flavor": "Walks a curtain of screaming phosphor right over the enemy support line."
+      "flavor": "Walks a curtain of screaming phosphor right over the enemy support line.",
+      "foil_layers": 1
     },
     {
       "id": "myc_spore_belcher",
@@ -3478,7 +3481,8 @@
         "anti_air",
         "regen"
       ],
-      "flavor": "Hurls calcified bone-quills straight through low-flying turbine intakes."
+      "flavor": "Hurls calcified bone-quills straight through low-flying turbine intakes.",
+      "foil_layers": 1
     },
     {
       "id": "myc_root_breaker",
@@ -3628,7 +3632,8 @@
         "siege",
         "sabotage"
       ],
-      "flavor": "Silent shaped-charges that turn armored command centers into skylights."
+      "flavor": "Silent shaped-charges that turn armored command centers into skylights.",
+      "foil_layers": 1
     },
     {
       "id": "rus_flak_walker",
@@ -3774,7 +3779,6 @@
       "move": 2,
       "recon": 3,
       "stealth": 0,
-      "command_rating": 4,
       "fate": 3,
       "abilities": [
         "siege",
@@ -3806,7 +3810,6 @@
       "move": 3,
       "recon": 3,
       "stealth": 0,
-      "command_rating": 4,
       "fate": 3,
       "abilities": [
         "anti_air",
@@ -3838,7 +3841,6 @@
       "move": 2,
       "recon": 3,
       "stealth": 2,
-      "command_rating": 4,
       "fate": 3,
       "abilities": [
         "mobile_spawn",
@@ -3871,7 +3873,6 @@
       "move": 3,
       "recon": 4,
       "stealth": 3,
-      "command_rating": 3,
       "fate": 4,
       "abilities": [
         "pillage",
@@ -3904,7 +3905,6 @@
       "move": 2,
       "recon": 4,
       "stealth": 0,
-      "command_rating": 4,
       "fate": 3,
       "abilities": [
         "siege",
@@ -3966,7 +3966,8 @@
         ],
         "transport_capacity": 1
       },
-      "flavor": "Locks orbital pods straight onto the bearer's helmet frequency."
+      "flavor": "Locks orbital pods straight onto the bearer's helmet frequency.",
+      "foil_layers": 1
     },
     {
       "id": "riv_tech_flakpod",
@@ -4078,7 +4079,8 @@
         ],
         "transport_capacity": 1
       },
-      "flavor": "Turns a veteran vanguard into a walking spawn-hive."
+      "flavor": "Turns a veteran vanguard into a walking spawn-hive.",
+      "foil_layers": 1
     },
     {
       "id": "kur_tech_signet",
@@ -4107,7 +4109,8 @@
           "pillage"
         ]
       },
-      "flavor": "Stamps a crimson ledger wax-seal onto every target's dossier."
+      "flavor": "Stamps a crimson ledger wax-seal onto every target's dossier.",
+      "foil_layers": 1
     },
     {
       "id": "kur_tech_scrambler",
@@ -4214,7 +4217,8 @@
         "type": "add_attack_dice",
         "value": 3
       },
-      "flavor": "Laser-hardened orbital channels ignore every ground jammer on the moon."
+      "flavor": "Laser-hardened orbital channels ignore every ground jammer on the moon.",
+      "foil_layers": 1
     },
     {
       "id": "sol_event_ion_storm",
@@ -4237,7 +4241,8 @@
       "effect": {
         "type": "weather_ion"
       },
-      "flavor": "Upper-atmosphere aurora blinds every long-range radar array for a full cycle."
+      "flavor": "Upper-atmosphere aurora blinds every long-range radar array for a full cycle.",
+      "foil_layers": 1
     },
     {
       "id": "sol_event_evac",
@@ -4260,7 +4265,8 @@
       "effect": {
         "type": "withdraw_army"
       },
-      "flavor": "Live to enforce the tithe tomorrow; pull the legion clear before impact."
+      "flavor": "Live to enforce the tithe tomorrow; pull the legion clear before impact.",
+      "foil_layers": 1
     },
     {
       "id": "riv_event_medevac_hero",
@@ -4306,7 +4312,8 @@
       "effect": {
         "type": "weather_squall"
       },
-      "flavor": "Sixty-knot crosswinds slam every gunship onto the deck."
+      "flavor": "Sixty-knot crosswinds slam every gunship onto the deck.",
+      "foil_layers": 1
     },
     {
       "id": "riv_event_smoke_out",
@@ -4329,7 +4336,8 @@
       "effect": {
         "type": "withdraw_army"
       },
-      "flavor": "Break contact under thick ochre smoke and live to fight another ridge."
+      "flavor": "Break contact under thick ochre smoke and live to fight another ridge.",
+      "foil_layers": 1
     },
     {
       "id": "myc_event_overgrowth",
@@ -4518,7 +4526,8 @@
       "effect": {
         "type": "salvage_unit"
       },
-      "flavor": "Drag the wreck back into the mud-foundry; weld it tight by dawn."
+      "flavor": "Drag the wreck back into the mud-foundry; weld it tight by dawn.",
+      "foil_layers": 1
     },
     {
       "id": "rus_event_killswitch",
@@ -4542,7 +4551,8 @@
         "type": "silence_fate",
         "dice": 2
       },
-      "flavor": "Floods the ridge with amber static\u2014organic reflexes stall, relays keep firing."
+      "flavor": "Floods the ridge with amber static\u2014organic reflexes stall, relays keep firing.",
+      "foil_layers": 1
     },
     {
       "id": "sol_airbase",
@@ -4571,7 +4581,8 @@
       "stealth": 0,
       "supply_range": 2,
       "abilities": [],
-      "flavor": "Extends orbital Drop-Pod telemetry across seven hexes of stormy canopy."
+      "flavor": "Extends orbital Drop-Pod telemetry across seven hexes of stormy canopy.",
+      "foil_layers": 1
     },
     {
       "id": "riv_silo",
@@ -4602,7 +4613,8 @@
       "abilities": [
         "artillery_barrage"
       ],
-      "flavor": "Sandbagged red-clay firing pit lobbing shells three hexes on call."
+      "flavor": "Sandbagged red-clay firing pit lobbing shells three hexes on call.",
+      "foil_layers": 1
     },
     {
       "id": "myc_rootgate",
@@ -4633,7 +4645,8 @@
       "abilities": [
         "regen"
       ],
-      "flavor": "Deep tap-roots siphon +1 pure Resin every upkeep from any hex."
+      "flavor": "Deep tap-roots siphon +1 pure Resin every upkeep from any hex.",
+      "foil_layers": 1
     },
     {
       "id": "kur_market",
@@ -4693,7 +4706,8 @@
       "abilities": [
         "heavy_armor"
       ],
-      "flavor": "Capacitor coils glow amber beneath mossy ferrocrete before launching tungsten darts."
+      "flavor": "Capacitor coils glow amber beneath mossy ferrocrete before launching tungsten darts.",
+      "foil_layers": 1
     },
     {
       "id": "gold_sol_riv",
@@ -5044,7 +5058,8 @@
         "suppress",
         "sabotage"
       ],
-      "flavor": "Hacked colonial relay truck hijacking enemy drones mid-flight."
+      "flavor": "Hacked colonial relay truck hijacking enemy drones mid-flight.",
+      "foil_layers": 1
     },
     {
       "id": "merc_fob",
@@ -5102,7 +5117,8 @@
       "stealth": 0,
       "supply_range": 1,
       "abilities": [],
-      "flavor": "Converts any surplus resource 2-for-1 at 0 AP\u2014neutral steel knows no flag."
+      "flavor": "Converts any surplus resource 2-for-1 at 0 AP\u2014neutral steel knows no flag.",
+      "foil_layers": 1
     },
     {
       "id": "merc_raiders",
@@ -5275,7 +5291,6 @@
       "move": 3,
       "recon": 3,
       "stealth": 0,
-      "command_rating": 4,
       "fate": 3,
       "abilities": [
         "flanker",
@@ -5308,7 +5323,8 @@
           "pillage"
         ]
       },
-      "flavor": "Bolt-on mag-clamps and looting slings compatible with any chassis."
+      "flavor": "Bolt-on mag-clamps and looting slings compatible with any chassis.",
+      "foil_layers": 1
     },
     {
       "id": "merc_event_convoy",
@@ -5362,7 +5378,6 @@
       "move": 0,
       "recon": 4,
       "stealth": 0,
-      "command_rating": 4,
       "fate": 1,
       "supply_range": 4,
       "abilities": [
@@ -5396,7 +5411,6 @@
       "move": 2,
       "recon": 3,
       "stealth": 0,
-      "command_rating": 4,
       "fate": 3,
       "abilities": [
         "tactician",
@@ -5428,7 +5442,6 @@
       "move": 3,
       "recon": 3,
       "stealth": 0,
-      "command_rating": 5,
       "fate": 3,
       "abilities": [
         "airlift",
@@ -5493,7 +5506,8 @@
       "abilities": [
         "radar_array"
       ],
-      "flavor": "Hovers silently above the monsoon canopy relaying heat signatures to orbital gunners."
+      "flavor": "Hovers silently above the monsoon canopy relaying heat signatures to orbital gunners.",
+      "foil_layers": 1
     },
     {
       "id": "sol_shield_guard",
@@ -5551,7 +5565,8 @@
       "abilities": [
         "artillery_barrage"
       ],
-      "flavor": "Drops precision phosphor shells straight through dense canopy holes."
+      "flavor": "Drops precision phosphor shells straight through dense canopy holes.",
+      "foil_layers": 1
     },
     {
       "id": "sol_valkyrie_drop",
@@ -5582,7 +5597,8 @@
         "drop_pod"
       ],
       "flavor": "Screams down from low orbit with brass bay doors already cycling open.",
-      "transport_capacity": 1
+      "transport_capacity": 1,
+      "foil_layers": 1
     },
     {
       "id": "sol_vanguard_tank",
@@ -5672,7 +5688,8 @@
         "flanker",
         "anti_air"
       ],
-      "flavor": "Flies sideways over flooded roads while tracking low-altitude rotorcraft."
+      "flavor": "Flies sideways over flooded roads while tracking low-altitude rotorcraft.",
+      "foil_layers": 1
     },
     {
       "id": "sol_paladin_mech",
@@ -5825,7 +5842,8 @@
       "stealth": 0,
       "supply_range": 2,
       "abilities": [],
-      "flavor": "Guides precision kinetic strikes onto any hostile force within three sectors."
+      "flavor": "Guides precision kinetic strikes onto any hostile force within three sectors.",
+      "foil_layers": 1
     },
     {
       "id": "sol_intel",
@@ -5980,7 +5998,8 @@
         "impact": 1,
         "dice": 2
       },
-      "flavor": "One clean golden beam through the storm clouds takes out their officer first."
+      "flavor": "One clean golden beam through the storm clouds takes out their officer first.",
+      "foil_layers": 1
     },
     {
       "id": "sol_tactic_aegis_vow",
@@ -6028,7 +6047,8 @@
         "type": "counter_top",
         "fate": 1
       },
-      "flavor": "Fries enemy combat uplinks with a clean directional burst from orbit."
+      "flavor": "Fries enemy combat uplinks with a clean directional burst from orbit.",
+      "foil_layers": 1
     },
     {
       "id": "sol_event_guard_drop",
@@ -6096,7 +6116,8 @@
         },
         "bonus_def_dice": 1
       },
-      "flavor": "Fresh alloy plates and reserve troopers win wars of attrition."
+      "flavor": "Fresh alloy plates and reserve troopers win wars of attrition.",
+      "foil_layers": 1
     },
     {
       "id": "sol_event_orbital_ward",
@@ -6121,7 +6142,8 @@
         "cancel": 2,
         "heal": 2
       },
-      "flavor": "Hard-light deflection fields buy time for field trauma teams to patch the breach."
+      "flavor": "Hard-light deflection fields buy time for field trauma teams to patch the breach.",
+      "foil_layers": 1
     },
     {
       "id": "sol_event_reclaim_frame",
@@ -6144,7 +6166,8 @@
       "effect": {
         "type": "salvage_unit"
       },
-      "flavor": "Heavy lifter shuttles haul downed Imperial frames straight back to the carrier deck."
+      "flavor": "Heavy lifter shuttles haul downed Imperial frames straight back to the carrier deck.",
+      "foil_layers": 1
     },
     {
       "id": "riv_hq_delta",
@@ -6170,15 +6193,14 @@
       "move": 0,
       "recon": 4,
       "stealth": 1,
-      "command_rating": 3,
       "fate": 1,
       "supply_range": 4,
       "abilities": [
-        "airlift",
         "river_mastery",
         "radar_array"
       ],
-      "flavor": "Sandbagged pontoon command post running continuous gunship sorties through the rain."
+      "flavor": "Sandbagged pontoon command post running continuous gunship sorties through the rain.",
+      "foil_layers": 1
     },
     {
       "id": "riv_hero_nguyen",
@@ -6204,7 +6226,6 @@
       "move": 3,
       "recon": 4,
       "stealth": 3,
-      "command_rating": 3,
       "fate": 2,
       "abilities": [
         "stealth_strike",
@@ -6237,7 +6258,6 @@
       "move": 4,
       "recon": 3,
       "stealth": 0,
-      "command_rating": 4,
       "fate": 3,
       "abilities": [
         "airlift",
@@ -6273,7 +6293,8 @@
       "abilities": [
         "flanker"
       ],
-      "flavor": "Mark landing zones in waist-deep mangrove mud with waterproof flares."
+      "flavor": "Mark landing zones in waist-deep mangrove mud with waterproof flares.",
+      "foil_layers": 1
     },
     {
       "id": "riv_pbr_skiff",
@@ -6331,7 +6352,8 @@
       "abilities": [
         "defoliate"
       ],
-      "flavor": "Burns ambush cover down to smoking black clay before the infantry moves in."
+      "flavor": "Burns ambush cover down to smoking black clay before the infantry moves in.",
+      "foil_layers": 1
     },
     {
       "id": "riv_flak_jeep",
@@ -6360,7 +6382,8 @@
       "abilities": [
         "anti_air"
       ],
-      "flavor": "Twin 40mm autocannons swiveling fast enough to swat gunships out of the fog."
+      "flavor": "Twin 40mm autocannons swiveling fast enough to swat gunships out of the fog.",
+      "foil_layers": 1
     },
     {
       "id": "riv_chinook_lift",
@@ -6453,7 +6476,8 @@
         "defoliate",
         "heavy_armor"
       ],
-      "flavor": "Armored river monitor packing a turret-mounted napalm projector."
+      "flavor": "Armored river monitor packing a turret-mounted napalm projector.",
+      "foil_layers": 1
     },
     {
       "id": "riv_sapper_platoon",
@@ -6543,7 +6567,8 @@
         "artillery_barrage",
         "suppress"
       ],
-      "flavor": "Anchors in mid-channel and walks thunderous barrages across three ridges."
+      "flavor": "Anchors in mid-channel and walks thunderous barrages across three ridges.",
+      "foil_layers": 1
     },
     {
       "id": "riv_leviathan_barge",
@@ -6633,10 +6658,9 @@
       "recon": 3,
       "stealth": 0,
       "supply_range": 2,
-      "abilities": [
-        "airlift"
-      ],
-      "flavor": "Steel-plank flight pads extending drop-pod and rotor reach across the whole theater."
+      "abilities": [],
+      "flavor": "Steel-plank flight pads extending drop-pod and rotor reach across the whole theater.",
+      "foil_layers": 1
     },
     {
       "id": "riv_college",
@@ -6667,7 +6691,8 @@
       "abilities": [
         "tactic_supply"
       ],
-      "flavor": "Drills fresh platoons in river ambush doctrine and emergency combat tactics."
+      "flavor": "Drills fresh platoons in river ambush doctrine and emergency combat tactics.",
+      "foil_layers": 1
     },
     {
       "id": "riv_tech_napalm_pods",
@@ -6766,7 +6791,8 @@
         "type": "add_attack_dice",
         "value": 2
       },
-      "flavor": "Every rifle, door-gun, and mortar opens up on full automatic at once."
+      "flavor": "Every rifle, door-gun, and mortar opens up on full automatic at once.",
+      "foil_layers": 1
     },
     {
       "id": "riv_tactic_evasive",
@@ -6836,7 +6862,8 @@
       "effect": {
         "type": "counter_top"
       },
-      "flavor": "Shreds enemy signal flares and incoming ordinance mid-air before it lands."
+      "flavor": "Shreds enemy signal flares and incoming ordinance mid-air before it lands.",
+      "foil_layers": 1
     },
     {
       "id": "riv_event_slick_drop",
@@ -6977,12 +7004,10 @@
       "move": 0,
       "recon": 4,
       "stealth": 2,
-      "command_rating": 3,
       "fate": 1,
       "supply_range": 4,
       "abilities": [
         "spore_harvest",
-        "spore_reclaim",
         "regen",
         "radar_array"
       ],
@@ -7012,14 +7037,14 @@
       "move": 2,
       "recon": 3,
       "stealth": 1,
-      "command_rating": 3,
       "fate": 2,
       "abilities": [
         "scientist",
         "regen",
         "spore_reclaim"
       ],
-      "flavor": "Came to catalogue Vespera-IV's flora and stayed to become its chief conductor."
+      "flavor": "Came to catalogue Vespera-IV's flora and stayed to become its chief conductor.",
+      "foil_layers": 1
     },
     {
       "id": "myc_hero_nyx",
@@ -7045,7 +7070,6 @@
       "move": 3,
       "recon": 3,
       "stealth": 2,
-      "command_rating": 4,
       "fate": 3,
       "abilities": [
         "regen",
@@ -7140,7 +7164,8 @@
       "abilities": [
         "volatile"
       ],
-      "flavor": "Pressurized emerald bladders that hiss on impact and burst if struck."
+      "flavor": "Pressurized emerald bladders that hiss on impact and burst if struck.",
+      "foil_layers": 1
     },
     {
       "id": "myc_burrow_grub",
@@ -7504,7 +7529,8 @@
           "regen"
         ]
       },
-      "flavor": "Fuses seamlessly to steel or bone, sealing wounds in wet monsoon air."
+      "flavor": "Fuses seamlessly to steel or bone, sealing wounds in wet monsoon air.",
+      "foil_layers": 1
     },
     {
       "id": "myc_tech_nectar_gland",
@@ -7529,7 +7555,8 @@
           "breakthrough"
         ]
       },
-      "flavor": "Floods host musculature with luminous nectar for one unstoppable charge."
+      "flavor": "Floods host musculature with luminous nectar for one unstoppable charge.",
+      "foil_layers": 1
     },
     {
       "id": "myc_tech_vine_snare",
@@ -7555,7 +7582,8 @@
           "anti_air"
         ]
       },
-      "flavor": "Launches barbed fungal tendrils that tangle both rifles and low rotors."
+      "flavor": "Launches barbed fungal tendrils that tangle both rifles and low rotors.",
+      "foil_layers": 1
     },
     {
       "id": "myc_tactic_mycelial_mend",
@@ -7602,7 +7630,8 @@
         "type": "add_attack_dice",
         "value": 2
       },
-      "flavor": "A single sub-audible chord drives every tendril into synchronized fury."
+      "flavor": "A single sub-audible chord drives every tendril into synchronized fury.",
+      "foil_layers": 1
     },
     {
       "id": "myc_tactic_predator_scent",
@@ -7687,7 +7716,8 @@
           ]
         }
       },
-      "flavor": "The mud splits open beneath the battle line as fresh moss-armored forms rise."
+      "flavor": "The mud splits open beneath the battle line as fresh moss-armored forms rise.",
+      "foil_layers": 1
     },
     {
       "id": "myc_event_sap_harvest",
@@ -7741,7 +7771,8 @@
         "type": "damage_both_front",
         "value": 2
       },
-      "flavor": "We regenerate from the acid rain. Their steel just dissolves."
+      "flavor": "We regenerate from the acid rain. Their steel just dissolves.",
+      "foil_layers": 1
     },
     {
       "id": "myc_event_hero_rebirth",
@@ -7790,14 +7821,14 @@
       "move": 0,
       "recon": 4,
       "stealth": 3,
-      "command_rating": 3,
       "fate": 2,
       "supply_range": 4,
       "abilities": [
         "bribe_master",
         "radar_array"
       ],
-      "flavor": "Neon-lit riverfront vault where intelligence, amber, and wetwork trade at midnight."
+      "flavor": "Neon-lit riverfront vault where intelligence, amber, and wetwork trade at midnight.",
+      "foil_layers": 1
     },
     {
       "id": "kur_hero_jin",
@@ -7823,7 +7854,6 @@
       "move": 3,
       "recon": 4,
       "stealth": 2,
-      "command_rating": 3,
       "fate": 3,
       "abilities": [
         "tactician",
@@ -7856,7 +7886,6 @@
       "move": 3,
       "recon": 4,
       "stealth": 4,
-      "command_rating": 4,
       "fate": 3,
       "abilities": [
         "assassinate",
@@ -8225,7 +8254,8 @@
       ],
       "flavor": "Armored stealth command gunship running black-market drops from above the clouds.",
       "supply_range": 2,
-      "transport_capacity": 3
+      "transport_capacity": 3,
+      "foil_layers": 1
     },
     {
       "id": "kur_lab",
@@ -8253,10 +8283,9 @@
       "recon": 3,
       "stealth": 0,
       "supply_range": 2,
-      "abilities": [
-        "tech_supply"
-      ],
-      "flavor": "Back-alley workshop printing illegal stealth rigs and custom counter-ECM chips."
+      "abilities": [],
+      "flavor": "Back-alley workshop printing illegal stealth rigs and custom counter-ECM chips.",
+      "foil_layers": 1
     },
     {
       "id": "kur_silo",
@@ -8285,7 +8314,8 @@
       "stealth": 0,
       "supply_range": 2,
       "abilities": [],
-      "flavor": "Concealed behind neon billboards until the hydraulic roof panels slide apart."
+      "flavor": "Concealed behind neon billboards until the hydraulic roof panels slide apart.",
+      "foil_layers": 1
     },
     {
       "id": "kur_tech_silencer",
@@ -8337,7 +8367,8 @@
           "stealth_strike"
         ]
       },
-      "flavor": "Projects three rain-slick decoys twenty paces ahead of the real squad."
+      "flavor": "Projects three rain-slick decoys twenty paces ahead of the real squad.",
+      "foil_layers": 1
     },
     {
       "id": "kur_tech_bribe_chip",
@@ -8386,7 +8417,8 @@
         "type": "cancel_hits",
         "value": 2
       },
-      "flavor": "Turns out their lead gunner took our escrow transfer ten minutes ago."
+      "flavor": "Turns out their lead gunner took our escrow transfer ten minutes ago.",
+      "foil_layers": 1
     },
     {
       "id": "kur_tactic_alley_ambush",
@@ -8410,7 +8442,8 @@
         "impact": 1,
         "dice": 2
       },
-      "flavor": "Two shooters on the high catwalks wait for the floodlight to flicker."
+      "flavor": "Two shooters on the high catwalks wait for the floodlight to flicker.",
+      "foil_layers": 1
     },
     {
       "id": "kur_tactic_smoke_vanish",
@@ -8597,7 +8630,6 @@
       "move": 0,
       "recon": 3,
       "stealth": 0,
-      "command_rating": 3,
       "fate": 1,
       "supply_range": 4,
       "abilities": [
@@ -8631,7 +8663,6 @@
       "move": 2,
       "recon": 4,
       "stealth": 0,
-      "command_rating": 4,
       "fate": 2,
       "abilities": [
         "tactician",
@@ -8663,7 +8694,6 @@
       "move": 2,
       "recon": 2,
       "stealth": 0,
-      "command_rating": 4,
       "fate": 3,
       "abilities": [
         "heavy_armor",
@@ -8728,7 +8758,8 @@
       "abilities": [
         "radar_array"
       ],
-      "flavor": "Projects warm amber rangefinding telemetry through the thickest storm front."
+      "flavor": "Projects warm amber rangefinding telemetry through the thickest storm front.",
+      "foil_layers": 1
     },
     {
       "id": "rus_rivet_guard",
@@ -8937,7 +8968,8 @@
         "anti_air",
         "radar_array"
       ],
-      "flavor": "Tracks every gunship engine signature across the valley with clicking amber lenses."
+      "flavor": "Tracks every gunship engine signature across the valley with clicking amber lenses.",
+      "foil_layers": 1
     },
     {
       "id": "rus_furnace_apc",
@@ -9170,7 +9202,8 @@
           "breakthrough"
         ]
       },
-      "flavor": "Tears reinforced doors clean off their hinges in one hydraulic lunge."
+      "flavor": "Tears reinforced doors clean off their hinges in one hydraulic lunge.",
+      "foil_layers": 1
     },
     {
       "id": "rus_tactic_iron_wall",
@@ -9216,7 +9249,8 @@
         "type": "add_attack_dice",
         "value": 2
       },
-      "flavor": "Vent coolant, spike voltage, and pour molten tracers downrange."
+      "flavor": "Vent coolant, spike voltage, and pour molten tracers downrange.",
+      "foil_layers": 1
     },
     {
       "id": "rus_tactic_emergency_patch",
@@ -9263,7 +9297,8 @@
       "effect": {
         "type": "counter_top"
       },
-      "flavor": "Releases a cracking arc of amber static that grounds enemy combat plays."
+      "flavor": "Releases a cracking arc of amber static that grounds enemy combat plays.",
+      "foil_layers": 1
     },
     {
       "id": "rus_event_scrap_pod",
@@ -9356,7 +9391,8 @@
         "type": "air_strike",
         "value": 2
       },
-      "flavor": "Superheated slag shells arc over the ridge and rain white-hot iron."
+      "flavor": "Superheated slag shells arc over the ridge and rain white-hot iron.",
+      "foil_layers": 1
     },
     {
       "id": "rus_event_ion_cloud",
@@ -9379,7 +9415,8 @@
       "effect": {
         "type": "weather_ion"
       },
-      "flavor": "Broadcasts raw colonial static into the clouds, blinding radar and drop-pods."
+      "flavor": "Broadcasts raw colonial static into the clouds, blinding radar and drop-pods.",
+      "foil_layers": 1
     },
     {
       "id": "gold_hero_sol_riv",
@@ -9405,7 +9442,6 @@
       "move": 3,
       "recon": 3,
       "stealth": 0,
-      "command_rating": 4,
       "fate": 3,
       "abilities": [
         "airlift",
@@ -9442,7 +9478,6 @@
       "move": 3,
       "recon": 4,
       "stealth": 3,
-      "command_rating": 4,
       "fate": 2,
       "abilities": [
         "sniper",
@@ -9479,7 +9514,6 @@
       "move": 3,
       "recon": 3,
       "stealth": 2,
-      "command_rating": 4,
       "fate": 2,
       "abilities": [
         "regen",
@@ -9516,7 +9550,6 @@
       "move": 2,
       "recon": 3,
       "stealth": 0,
-      "command_rating": 4,
       "fate": 2,
       "abilities": [
         "regen",
@@ -9553,7 +9586,6 @@
       "move": 3,
       "recon": 4,
       "stealth": 2,
-      "command_rating": 4,
       "fate": 3,
       "abilities": [
         "tactician",
@@ -9636,7 +9668,8 @@
       "coalition_factions": [
         "solari",
         "rusted"
-      ]
+      ],
+      "foil_layers": 1
     },
     {
       "id": "gold_ev_riv_kur",
@@ -9665,7 +9698,8 @@
       "coalition_factions": [
         "riverine",
         "kuronoir"
-      ]
+      ],
+      "foil_layers": 1
     },
     {
       "id": "gold_ev_riv_rus",
@@ -9693,7 +9727,8 @@
       "coalition_factions": [
         "riverine",
         "rusted"
-      ]
+      ],
+      "foil_layers": 1
     },
     {
       "id": "gold_ev_myc_kur",
@@ -9720,7 +9755,8 @@
       "coalition_factions": [
         "mycelial",
         "kuronoir"
-      ]
+      ],
+      "foil_layers": 1
     },
     {
       "id": "merc_hero_sable_fox",
@@ -9746,7 +9782,6 @@
       "move": 3,
       "recon": 4,
       "stealth": 3,
-      "command_rating": 3,
       "fate": 2,
       "abilities": [
         "spy",
@@ -9779,7 +9814,6 @@
       "move": 2,
       "recon": 3,
       "stealth": 0,
-      "command_rating": 4,
       "fate": 2,
       "abilities": [
         "tactician",
@@ -9929,7 +9963,8 @@
       "abilities": [
         "anti_air"
       ],
-      "flavor": "Shoulder-fired seekers keeping hostile gunships honest in any deck."
+      "flavor": "Shoulder-fired seekers keeping hostile gunships honest in any deck.",
+      "foil_layers": 1
     },
     {
       "id": "merc_heavy_tank",
@@ -9958,7 +9993,8 @@
       "abilities": [
         "heavy_armor"
       ],
-      "flavor": "Repainted six times over twenty years; the main gun still hits like a hammer."
+      "flavor": "Repainted six times over twenty years; the main gun still hits like a hammer.",
+      "foil_layers": 1
     },
     {
       "id": "merc_drop_commando",
@@ -10050,7 +10086,8 @@
       ],
       "flavor": "Hauls fresh contract troops directly to any supplied front-line LZ.",
       "supply_range": 2,
-      "transport_capacity": 1
+      "transport_capacity": 1,
+      "foil_layers": 1
     },
     {
       "id": "merc_siege_crawler",
@@ -10139,10 +10176,9 @@
       "recon": 3,
       "stealth": 0,
       "supply_range": 2,
-      "abilities": [
-        "airlift"
-      ],
-      "flavor": "Graded mud runway extending drop-pod landing range for any banner."
+      "abilities": [],
+      "flavor": "Graded mud runway extending drop-pod landing range for any banner.",
+      "foil_layers": 1
     },
     {
       "id": "merc_tech_plate",
@@ -10214,7 +10250,8 @@
       "effect": {
         "type": "counter_top"
       },
-      "flavor": "Cheap black-market ECM box that cancels any opposing stack play."
+      "flavor": "Cheap black-market ECM box that cancels any opposing stack play.",
+      "foil_layers": 1
     },
     {
       "id": "merc_event_smoke",
@@ -10275,7 +10312,8 @@
           ]
         }
       },
-      "flavor": "Drops straight into any firefight the moment the escrow wire clears."
+      "flavor": "Drops straight into any firefight the moment the escrow wire clears.",
+      "foil_layers": 1
     },
     {
       "id": "merc_tactic_paid_steel",
@@ -10298,7 +10336,8 @@
         "type": "add_attack_dice",
         "value": 2
       },
-      "flavor": "Double the hazard bonus and watch contract troops storm anything."
+      "flavor": "Double the hazard bonus and watch contract troops storm anything.",
+      "foil_layers": 1
     }
   ]
 }

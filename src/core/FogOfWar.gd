@@ -5,7 +5,7 @@ extends RefCounted
 
 
 static func compute_visibility(state: Dictionary, player_idx: int) -> Dictionary:
-	# Returns { "visible": Dictionary[key -> max_recon], "detected_enemies": Dictionary[army_id -> true] }
+	# Returns { "visible": Dictionary[key -> max_recon], "detected_armies": Dictionary[army_id -> true] }
 	var width: int = int(state["map"]["width"])
 	var height: int = int(state["map"]["height"])
 	var tiles: Dictionary = state["map"]["tiles"]
@@ -32,7 +32,7 @@ static func compute_visibility(state: Dictionary, player_idx: int) -> Dictionary
 			best_recon = maxi(1, best_recon - 1)
 		var sight_radius := clampi(best_recon, 1, 5)
 		var is_fly := MatchEngine.is_flying_army(army)
-		var has_rad := (not is_ion) and _army_has_radar(army)
+		var has_rad := (not is_ion) and MatchEngine._army_has_ability_static(army, "radar_array")
 		_project_sight(pos, sight_radius, best_recon, width, height, tiles, visible_recon, is_fly, has_rad)
 
 	for k in tiles.keys():
@@ -41,7 +41,7 @@ static func compute_visibility(state: Dictionary, player_idx: int) -> Dictionary
 		if not fac.is_empty() and int(fac.get("owner", -1)) == player_idx:
 			var pos := HexMath.parse_key(k)
 			var recon := int(fac.get("recon", 2))
-			var has_rad_f := (not is_ion) and _has_ability(fac, "radar_array")
+			var has_rad_f := facility_radar_active(fac, weather)
 			if has_rad_f:
 				recon += 2
 			if str(tile.get("terrain", "")) == "ridge":
@@ -127,14 +127,6 @@ static func _project_sight(
 				out_visible[tk] = maxi(1, effective_recon)
 
 
-static func _army_has_radar(army: Dictionary) -> bool:
-	for u in army.get("units", []):
-		if _has_ability(u, "radar_array"):
-			return true
-	var h: Dictionary = army.get("hero", {})
-	return not h.is_empty() and _has_ability(h, "radar_array")
-
-
 static func _army_recon(army: Dictionary, tile: Dictionary, radar_active: bool = true) -> int:
 	var best := 1
 	for u in army.get("units", []):
@@ -191,6 +183,56 @@ static func _has_ability(entity: Dictionary, ability: String) -> bool:
 	return ab.has(ability)
 
 
+static func facility_radar_active(fac: Dictionary, weather: String) -> bool:
+	return weather != "ion_storm" and int(fac.get("disabled_rounds", 0)) <= 0 and _has_ability(fac, "radar_array")
+
+
+static func facility_spotted(fac: Dictionary, key: String, visible: Dictionary) -> bool:
+	return not fac.is_empty() and visible.has(key) and int(visible[key]) >= int(fac.get("stealth", 0))
+
+
+static func estimated_enemy_hq(view: Dictionary, player_idx: int) -> Vector2i:
+	# Only use a discovered HQ or the nominal starting hex on a public map.
+	var board: Dictionary = view["map"]
+	for key in board["tiles"]:
+		var fac: Dictionary = board["tiles"][key].get("facility", {})
+		if fac.get("card_type") == "hq" and int(fac["owner"]) == 1 - player_idx:
+			return HexMath.parse_key(key)
+	return Vector2i(int(board["width"]) - 2 if player_idx == 0 else 1, int(board["height"]) / 2)
+
+
+# An uninvolved player must not have to choose the order of the opponent's
+# private enclave battles. The engine and the projected list use this order.
+static func involved_battles(state: Dictionary, player_idx: int) -> Array:
+	var battles := []
+	for bat in state.get("contested_battles", []):
+		if state.get("reveal_all", false) or player_idx in [bat["attacker_idx"], bat["defender_idx"]]:
+			battles.append(bat)
+	return battles
+
+
+static func _project_combat(state: Dictionary, player_idx: int, armies: Dictionary) -> Dictionary:
+	var battle: Dictionary = state["combat"]
+	if battle.is_empty() or (battle["is_neutral"] and battle["attacker_idx"] != player_idx and not state["reveal_all"]):
+		return {}
+	var combat := battle.duplicate(true)
+	if combat.has("private_reports"):
+		combat["phase_log"].append_array(combat["private_reports"][player_idx])
+		combat.erase("private_reports")
+	if combat["attacker_idx"] != player_idx and not state["reveal_all"]:
+		# The defender sees the engaged force, but does not acquire a hidden
+		# origin, a map contact, or a link to an undetected army.
+		var lead: Dictionary = armies.get(combat["attacker_army_id"], {})
+		if lead.is_empty() or HexMath.key(Vector2i(lead["x"], lead["y"])) != combat["from_key"]:
+			combat["from_key"] = ""
+			combat["attacker_army_id"] = ""
+		combat["attacker_army_ids"] = combat["attacker_army_ids"].filter(func(aid): return armies.has(aid))
+		for unit in combat["att_front"] + combat["att_back"] + [combat["att_hero"]] + combat["att_lost_entities"]:
+			unit.erase("_src_army_id")
+			unit.erase("_attack_dist")
+	return combat
+
+
 static func project_for_player(state: Dictionary, player_idx: int) -> Dictionary:
 	# Builds a strictly sanitized PlayerViewState for network transmission (no hidden info leakage!)
 	var width: int = int(state["map"]["width"])
@@ -208,8 +250,29 @@ static func project_for_player(state: Dictionary, player_idx: int) -> Dictionary
 	var inc1 := MatchEngine.compute_player_income_breakdown(state, 1, sup0, sup1)
 	var incomes := [inc0, inc1]
 
+	# Project armies before objectives to keep contacts hidden by stealth
+	# out of the Grove overlays as well as the units layer.
+	var view_armies := {}
+	for aid in detected:
+		var army: Dictionary = state["armies"][aid].duplicate(true)
+		if army["owner"] != player_idx and not visible.has(army.get("committed_to", "")):
+			army["committed_to"] = ""
+		view_armies[aid] = army
+
+	var view_contested := []
+	for bat in involved_battles(state, player_idx):
+		var copy: Dictionary = bat.duplicate(true)
+		copy["attacker_army_ids"] = []
+		copy["from_keys"] = {}
+		for aid in bat["attacker_army_ids"]:
+			if detected.has(aid):
+				copy["attacker_army_ids"].append(aid)
+				copy["from_keys"][aid] = bat["from_keys"][aid]
+		view_contested.append(copy)
+
 	# Sanitize tiles
 	var view_tiles: Dictionary = {}
+	var known := {"armies": view_armies, "contested_battles": view_contested, "map": {"tiles": view_tiles}}
 	for k in state["map"]["tiles"].keys():
 		var t: Dictionary = state["map"]["tiles"][k]
 		var is_vis := visible.has(k)
@@ -234,35 +297,31 @@ static func project_for_player(state: Dictionary, player_idx: int) -> Dictionary
 			var raw_fac: Dictionary = t.get("facility", {})
 			if not raw_fac.is_empty():
 				var fac_owner := int(raw_fac.get("owner", -1))
-				var fac_stealth := int(raw_fac.get("stealth", 0))
-				var see_fac := (fac_owner == player_idx) or (is_vis and (fac_stealth <= 0 or int(visible.get(k, 0)) >= fac_stealth))
+				var see_fac := fac_owner == player_idx or facility_spotted(raw_fac, k, visible)
 				if see_fac or (fac_owner != player_idx and str(raw_fac.get("card_type", "")) == "hq" and is_exp):
 					fac_copy = raw_fac.duplicate(true)
 			var enclave_copy: Dictionary = {}
 			if is_vis and not t.get("enclave", {}).is_empty():
 				enclave_copy = t["enclave"].duplicate(true)
-			var g_score_own: int = MatchEngine.compute_grove_scoring_owner(state, k, sup0, sup1) if bool(t["is_grove"]) else -1
-			var g_contested: bool = MatchEngine.is_grove_contested(state, k) if bool(t["is_grove"]) else false
 			view_tiles[k] = {
 				"x": t["x"],
 				"y": t["y"],
 				"fog": "visible" if is_vis else "explored",
-				"terrain": t["terrain"],
+				"terrain": t["terrain"] if is_vis else explored[k],
 				"resource": t["resource"].duplicate(true),
 				"is_grove": t["is_grove"],
-				"owner": g_score_own if bool(t["is_grove"]) else (t["owner"] if is_vis else -1),
-				"grove_scoring_owner": g_score_own,
-				"grove_contested": g_contested,
+				"owner": t["owner"] if is_vis else -1,
+				"grove_scoring_owner": -1,
+				"grove_contested": false,
 				"facility": fac_copy,
 				"enclave": enclave_copy,
-				"smoke": t.get("smoke", {}).duplicate(true),
+				"smoke": t.get("smoke", {}).duplicate(true) if is_vis else {},
 			}
-
-	# Sanitize armies
-	var view_armies: Dictionary = {}
-	for aid in state["armies"].keys():
-		if detected.has(aid):
-			view_armies[aid] = state["armies"][aid].duplicate(true)
+			if is_vis and t["is_grove"]:
+				var owner := MatchEngine.compute_grove_scoring_owner(known, k, sup0, sup1)
+				view_tiles[k]["owner"] = owner
+				view_tiles[k]["grove_scoring_owner"] = owner
+				view_tiles[k]["grove_contested"] = MatchEngine.is_grove_contested(known, k)
 
 	# Sanitize players
 	var view_players: Array = []
@@ -270,6 +329,7 @@ static func project_for_player(state: Dictionary, player_idx: int) -> Dictionary
 		var p: Dictionary = state["players"][i]
 		if i == player_idx:
 			var self_copy := p.duplicate(true)
+			self_copy["hand_limit"] = MatchEngine.effective_hand_limit(state, player_idx)
 			self_copy["deck_count"] = p["deck"].size()
 			self_copy["income"] = incomes[i]
 			self_copy["vp_per_round"] = int(incomes[i]["vp_per_round"])
@@ -301,46 +361,9 @@ static func project_for_player(state: Dictionary, player_idx: int) -> Dictionary
 
 	# Sanitize initiative info
 	var init_copy: Dictionary = state["initiative"].duplicate(true)
-	if state["phase"] == "initiative_bid":
-		var safe_bids: Dictionary = {}
-		if init_copy.get("bids", {}).has(player_idx):
-			safe_bids[player_idx] = init_copy["bids"][player_idx]
-		init_copy["bids"] = safe_bids
-
-	# Project Contested Battles visible to player_idx (always visible if player is involved OR hex is visible!)
-	var view_contested: Array = []
-	for bat in state.get("contested_battles", []):
-		var tk: String = str(bat.get("target_key", ""))
-		var involved: bool = int(bat.get("attacker_idx", -1)) == player_idx or int(bat.get("defender_idx", -1)) == player_idx
-		if involved or visible.has(tk):
-			view_contested.append(bat.duplicate(true))
-			# Reveal committed attackers participating in a battle defending player owns so they can counter-plan!
-			if involved:
-				for raw_aid in bat.get("attacker_army_ids", []):
-					var aid := str(raw_aid)
-					if state["armies"].has(aid) and not view_armies.has(aid):
-						view_armies[aid] = state["armies"][aid].duplicate(true)
-
-	# Project Fog-filtered recent board events for smooth visible AI & P2P playback animations!
-	var view_events: Array = []
-	for ev in state.get("recent_events", []):
-		var actor: int = int(ev.get("actor", -1))
-		var fk: String = str(ev.get("from_key", ""))
-		var tk2: String = str(ev.get("to_key", ""))
-		var ev_vis: bool = (actor == player_idx) or visible.has(tk2) or (fk != "" and visible.has(fk)) or str(ev.get("type", "")) == "stage_assault"
-		if ev_vis:
-			view_events.append(ev.duplicate(true))
-		elif actor != player_idx and str(ev.get("type", "")) in ["move", "deploy", "construct"]:
-			# Subtle dark-fog radar blip indicator without leaking hidden coordinates!
-			view_events.append({
-				"seq": int(ev.get("seq", 0)),
-				"type": "fog_activity",
-				"actor": actor,
-				"from_key": "",
-				"to_key": "",
-				"card_id": "",
-				"label": "SENSOR PING: Unseen enemy movement in Fog of War",
-			})
+	# Publish dice rolls, never the opponent's private resource breakdown,
+	# including when a forfeit or timeout ends the match mid-bid.
+	init_copy["bids"].erase(enemy_idx)
 
 	return {
 		"viewer": player_idx,
@@ -366,9 +389,9 @@ static func project_for_player(state: Dictionary, player_idx: int) -> Dictionary
 		"players": view_players,
 		"initiative": init_copy,
 		"contested_battles": view_contested,
-		"combat": state["combat"].duplicate(true),
-		"recent_events": view_events,
-		"log": state["log"].slice(maxi(0, state["log"].size() - 60)),
+		"combat": _project_combat(state, player_idx, view_armies),
+		"recent_events": state["events_by_player"][player_idx].duplicate(true),
+		"log": state["logs_by_player"][player_idx].duplicate(),
 		"weather": str(state.get("weather", "")),
 		"weather_rounds": int(state.get("weather_rounds", 0)),
 		"visible_keys": visible,

@@ -22,9 +22,9 @@ import torch
 import torch.nn.functional as F
 from torch.distributions import Categorical
 
-from eval_arena import eval_vs_skirmish, load_teacher_checkpoint
-from model import JadeMonsoonTeacher, count_parameters
-from protocol import ACTION_DIM, COORD_DIM, CRITIC_DIM, GLOBAL_DIM, GRID_C, GRID_H, GRID_W, ParallelGodotEnv, StepObs
+from eval_arena import eval_vs_skirmish, load_teacher_checkpoint, require_complete_eval
+from model import JadeMonsoonTeacher, count_parameters, select_device
+from protocol import ACTION_DIM, COORD_DIM, ParallelGodotEnv, StepObs
 
 
 @dataclass
@@ -37,25 +37,40 @@ class Transition:
     action: int
     logp: float
     v_critic: float
-    v_obs: float
     reward: float = 0.0
     adv: float = 0.0
     ret: float = 0.0
 
 
-def _potential(obs: StepObs, seat: int, vp_target: float) -> float:
+def _rollout_layout(preset: str, seed: int) -> Tuple[str, int]:
+    """Alternate seats within each map, including when the maps alternate."""
+    if preset == "mixed":
+        return ("standard" if seed % 2 == 0 else "blitz"), (seed // 2) % 2
+    return preset, seed % 2
+
+
+def _minibatches(lengths: np.ndarray, batch_size: int) -> List[np.ndarray]:
+    """Group similar action counts while retaining every transition once per epoch."""
+    noisy = lengths + np.random.uniform(-3.0, 3.0, size=len(lengths))
+    order = np.argsort(noisy, kind="mergesort")
+    batches = [order[s : s + batch_size] for s in range(0, len(order), batch_size)]
+    random.shuffle(batches)
+    return batches
+
+
+def _potential(obs: StepObs, seat: int) -> float:
     """Zero-sum bounded strategic potential for smooth credit assignment on Blitz & Standard maps."""
-    vp_diff = (obs.vp0 - obs.vp1) if seat == 0 else (obs.vp1 - obs.vp0)
     hq_diff = (obs.hq0_hp - obs.hq1_hp) if seat == 0 else (obs.hq1_hp - obs.hq0_hp)
     # Global + privileged critic features are strictly canonicalized from `obs.player_idx`'s perspective!
     g = obs.global_vec
     c = obs.critic_vec
     sign = 1.0 if obs.player_idx == seat else -1.0
+    vp_diff = float(g[7]) * sign                        # VP difference / actual map target
     grove_diff = float(g[35] - g[36]) * sign           # (my_groves - opp_groves) / 5
     pow_diff = float(g[33] - c[9]) * sign              # (my_true_power - opp_true_power) / 60
     col_diff = float(g[39] - c[13]) * sign             # (my_collectors - opp_collectors) / 5
     return (
-        0.10 * (float(vp_diff) / vp_target)
+        0.10 * vp_diff
         + 0.16 * float(hq_diff)
         + 0.05 * grove_diff
         + 0.04 * pow_diff
@@ -81,7 +96,7 @@ def _batch_policy_step(
     obs_list: List[StepObs],
     device: torch.device,
     temperature: float = 1.0,
-) -> Tuple[List[int], List[float], List[float], List[float]]:
+) -> Tuple[List[int], List[float], List[float]]:
     bsz = len(obs_list)
     max_a = max(o.n_actions for o in obs_list)
     grids = torch.from_numpy(np.stack([o.grid for o in obs_list])).to(device)
@@ -115,7 +130,6 @@ def _batch_policy_step(
         [int(a) for a in actions.cpu().tolist()],
         [float(lp) for lp in logps.cpu().tolist()],
         [float(v) for v in out["v_critic"].float().cpu().tolist()],
-        [float(v) for v in out["v_obs"].float().cpu().tolist()],
     )
 
 
@@ -176,14 +190,17 @@ def main() -> None:
     p.add_argument("--selfplay-frac", type=float, default=0.45, help="Fraction of pure self-play matches")
     p.add_argument("--league-frac", type=float, default=0.25, help="Fraction of historical neural league matches")
     p.add_argument("--seed", type=int, default=2026)
+    p.add_argument("--device", default="auto", help="auto, cpu, mps, or a CUDA device")
     args = p.parse_args()
+    if min(args.updates, args.steps_per_update, args.ppo_epochs, args.minibatch, args.eval_every, args.eval_pairs) < 1:
+        p.error("Update, step, epoch, minibatch and evaluation counts must be positive")
 
     random.seed(args.seed)
     np.random.seed(args.seed)
     torch.manual_seed(args.seed)
     os.makedirs(args.out_dir, exist_ok=True)
 
-    device = torch.device("cuda" if torch.cuda.is_available() else ("mps" if torch.backends.mps.is_available() else "cpu"))
+    device = select_device(args.device)
     use_amp = device.type == "cuda"
     amp_dtype = torch.bfloat16 if (use_amp and torch.cuda.is_bf16_supported()) else torch.float16
 
@@ -220,8 +237,11 @@ def main() -> None:
 
     def run_eval_suite(seed_base: int) -> Tuple[float, Dict[str, dict], str]:
         if args.eval_mode == "both":
-            ev_b = eval_vs_skirmish(model, env, device, num_pairs=max(6, args.eval_pairs // 2), preset="blitz", temperature=0.0, base_seed=seed_base)
-            ev_s = eval_vs_skirmish(model, env, device, num_pairs=max(6, args.eval_pairs // 2), preset="standard", temperature=0.0, base_seed=seed_base + 500)
+            pairs = max(6, args.eval_pairs // 2)
+            ev_b = eval_vs_skirmish(model, env, device, num_pairs=pairs, preset="blitz", temperature=0.0, base_seed=seed_base)
+            require_complete_eval(ev_b, pairs)
+            ev_s = eval_vs_skirmish(model, env, device, num_pairs=pairs, preset="standard", temperature=0.0, base_seed=seed_base + 500)
+            require_complete_eval(ev_s, pairs)
             comb_w = ev_b["wins"] + ev_s["wins"]
             comb_g = ev_b["games"] + ev_s["games"]
             comb_wr = 100.0 * comb_w / max(1, comb_g)
@@ -233,6 +253,7 @@ def main() -> None:
             return comb_wr, {"blitz": ev_b, "standard": ev_s, "combined_wr": comb_wr}, msg
         pr = "standard" if args.eval_mode == "standard" else "blitz"
         ev = eval_vs_skirmish(model, env, device, num_pairs=args.eval_pairs, preset=pr, temperature=0.0, base_seed=seed_base)
+        require_complete_eval(ev, args.eval_pairs)
         msg = (
             f"{pr} {ev['wins']}/{ev['games']} ({ev['win_rate']:.1f}%) | "
             f"P0={ev['p0_win_rate']:.1f}% P1={ev['p1_win_rate']:.1f}% | "
@@ -253,17 +274,13 @@ def main() -> None:
         seed_counter = args.seed * 100
         worker_obs: List[Optional[StepObs]] = [None] * args.workers
         worker_mode: List[str] = ["self"] * args.workers  # "self", "league_p0", "league_p1", "skirmish_p0", "skirmish_p1"
-        worker_vp_target: List[float] = [14.0] * args.workers
         worker_bufs: List[Dict[int, List[Transition]]] = [{0: [], 1: []} for _ in range(args.workers)]
         worker_prev_pot: List[Dict[int, Optional[float]]] = [{0: None, 1: None} for _ in range(args.workers)]
 
         def assign_match(w: int) -> Tuple[int, str, int, int, int]:
             nonlocal seed_counter
             seed_counter += 1
-            pr = args.preset
-            if pr == "mixed":
-                pr = "standard" if (seed_counter % 2 == 0) else "blitz"
-            worker_vp_target[w] = 14.0 if pr == "blitz" else 28.0
+            pr, seat = _rollout_layout(args.preset, seed_counter)
             d0 = random.randrange(n_decks)
             d1 = random.randrange(n_decks)
             r = random.random()
@@ -271,11 +288,11 @@ def main() -> None:
                 worker_mode[w] = "self"
                 opp = 0
             elif r < args.selfplay_frac + args.league_frac:
-                worker_mode[w] = "league_p0" if (seed_counter % 2 == 0) else "league_p1"
+                worker_mode[w] = f"league_p{seat}"
                 opp = 0
             else:
-                worker_mode[w] = "skirmish_p0" if (seed_counter % 2 == 0) else "skirmish_p1"
-                opp = 1 if worker_mode[w] == "skirmish_p0" else 2
+                worker_mode[w] = f"skirmish_p{seat}"
+                opp = seat + 1
             worker_bufs[w] = {0: [], 1: []}
             worker_prev_pot[w] = {0: None, 1: None}
             return (seed_counter, pr, d0, d1, opp)
@@ -325,10 +342,10 @@ def main() -> None:
                 step_actions: List[int] = []
 
                 if learner_w:
-                    acts, logps, vcs, vos = _batch_policy_step(model, learner_o, device, temperature=args.rollout_temp)
-                    for w, o, a, lp, vc, vo in zip(learner_w, learner_o, acts, logps, vcs, vos):
+                    acts, logps, vcs = _batch_policy_step(model, learner_o, device, temperature=args.rollout_temp)
+                    for w, o, a, lp, vc in zip(learner_w, learner_o, acts, logps, vcs):
                         seat = o.player_idx
-                        pot = _potential(o, seat, worker_vp_target[w])
+                        pot = _potential(o, seat)
                         prev_p = worker_prev_pot[w][seat]
                         if prev_p is not None and worker_bufs[w][seat]:
                             worker_bufs[w][seat][-1].reward += float(np.clip(pot - prev_p, -0.15, 0.15))
@@ -343,14 +360,13 @@ def main() -> None:
                                 action=a,
                                 logp=lp,
                                 v_critic=vc,
-                                v_obs=vo,
                             )
                         )
                         step_indices.append(w)
                         step_actions.append(a)
 
                 if opp_w:
-                    o_acts, _, _, _ = _batch_policy_step(opp_model, opp_o, device, temperature=min(0.8, args.rollout_temp))
+                    o_acts, _, _ = _batch_policy_step(opp_model, opp_o, device, temperature=min(0.8, args.rollout_temp))
                     for w, a in zip(opp_w, o_acts):
                         step_indices.append(w)
                         step_actions.append(a)
@@ -421,11 +437,7 @@ def main() -> None:
 
             lens = np.array([t.action_feats.shape[0] for t in completed_trajs], dtype=np.float32)
             for _ep in range(args.ppo_epochs):
-                noisy = lens + np.random.uniform(-3.0, 3.0, size=len(lens))
-                order = np.argsort(noisy, kind="mergesort")
-                mb_slices = [order[s : s + args.minibatch] for s in range(0, len(order) - args.minibatch + 1, args.minibatch)]
-                random.shuffle(mb_slices)
-                for mb_idx in mb_slices:
+                for mb_idx in _minibatches(lens, args.minibatch):
                     batch = _collate_transitions([completed_trajs[int(i)] for i in mb_idx], device)
 
                     opt.zero_grad(set_to_none=True)

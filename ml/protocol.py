@@ -8,8 +8,11 @@ import socket
 import struct
 import subprocess
 import time
+import zlib
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, suppress
 from dataclasses import dataclass
+from threading import Event, Thread
 from typing import Iterator, List, Optional, Tuple
 
 import numpy as np
@@ -32,6 +35,16 @@ CMD_INFO = 3
 CMD_QUIT = 4
 
 PRESET_TO_ID = {"blitz": 0, "standard": 1, "campaign": 2}
+
+_SCHEMA = (PROTOCOL_VERSION, GRID_C, GRID_H, GRID_W, GLOBAL_DIM, CRITIC_DIM, ACTION_DIM)
+_RECORD = struct.Struct("<4if")
+_STEP = struct.Struct("<B5i2fiB")
+# Live observations are normally tens of KiB. Never allocate an unchecked u32 frame.
+MAX_FRAME_BYTES = 16 * 1024 * 1024
+
+
+class WorkerStepError(RuntimeError):
+    """The engine rejected an action or reset. Its fallback cannot label a rollout."""
 
 
 @dataclass
@@ -67,71 +80,89 @@ class BCRecord:
     action_coords: np.ndarray  # (N, 4) int32
 
 
+def observation_bytes(n_actions: int, *, critic: bool = True) -> int:
+    return 4 * (GRID_SIZE + GLOBAL_DIM + (CRITIC_DIM if critic else 0) + n_actions * (ACTION_DIM + COORD_DIM))
+
+
+def unpack_observation(data: memoryview, n_actions: int, *, critic: bool = True) -> tuple:
+    """Decode the tensor layout shared by BC, worker responses and live inference."""
+    if n_actions <= 0 or len(data) != observation_bytes(n_actions, critic=critic):
+        raise ValueError(f"Invalid observation size {len(data)} for {n_actions} actions")
+
+    offset = 0
+
+    def read(count, dtype="<f4"):
+        nonlocal offset
+        values = np.frombuffer(data, dtype=dtype, count=count, offset=offset).copy()
+        offset += values.nbytes
+        return values
+
+    grid = read(GRID_SIZE).reshape(GRID_C, GRID_H, GRID_W)
+    global_vec = read(GLOBAL_DIM)
+    critic_vec = read(CRITIC_DIM) if critic else None
+    features = read(n_actions * ACTION_DIM).reshape(n_actions, ACTION_DIM)
+    coords = read(n_actions * COORD_DIM, "<i4").reshape(n_actions, COORD_DIM)
+    return grid, global_vec, critic_vec, features, coords
+
+
+def _bc_records(data: memoryview, source: str) -> Iterator[BCRecord]:
+    if len(data) < 4:
+        raise ValueError(f"{source}: truncated step count")
+    (n_steps,) = struct.unpack_from("<i", data)
+    if n_steps < 0:
+        raise ValueError(f"{source}: negative step count")
+    off = 4
+    for step in range(n_steps):
+        if off + _RECORD.size > len(data):
+            raise ValueError(f"{source}: truncated header for step {step}")
+        n_act, chosen, player, expert, outcome = _RECORD.unpack_from(data, off)
+        if not 0 <= chosen < n_act or player not in (0, 1) or expert not in (0, 1):
+            raise ValueError(f"{source}: invalid metadata for step {step}")
+        off += _RECORD.size
+        end = off + observation_bytes(n_act)
+        if end > len(data):
+            raise ValueError(f"{source}: truncated observation for step {step}")
+        yield BCRecord(n_act, chosen, player, expert, outcome, *unpack_observation(data[off:end], n_act))
+        off = end
+    if off != len(data):
+        raise ValueError(f"{source}: unexpected data after {n_steps} steps")
+
+
 def iter_bc_file(path: str) -> Iterator[BCRecord]:
-    """Streams all step records from a gzip-chunked .jmbin dataset file."""
+    """Stream a complete gzip-chunked .jmbin shard, requiring the writer's zero terminator."""
     with open(path, "rb") as f:
-        magic = f.read(4)
-        if magic != MAGIC_BC:
-            raise ValueError(f"Invalid BC file magic in {path}: {magic!r}")
-        hdr = struct.unpack("<7i", f.read(28))
-        ver, gc, gh, gw, gdim, cdim, adim = hdr
-        if (ver, gc, gh, gw, gdim, cdim, adim) != (
-            PROTOCOL_VERSION,
-            GRID_C,
-            GRID_H,
-            GRID_W,
-            GLOBAL_DIM,
-            CRITIC_DIM,
-            ACTION_DIM,
-        ):
-            raise ValueError(f"Schema mismatch in {path}: {hdr}")
+        header = f.read(32)
+        if len(header) != 32:
+            raise ValueError(f"{path}: truncated BC header")
+        if header[:4] != MAGIC_BC:
+            raise ValueError(f"Invalid BC file magic in {path}: {header[:4]!r}")
+        schema = struct.unpack_from("<7i", header, 4)
+        if schema != _SCHEMA:
+            raise ValueError(f"Schema mismatch in {path}: {schema}")
 
-        grid_bytes = GRID_SIZE * 4
-        global_bytes = GLOBAL_DIM * 4
-        critic_bytes = CRITIC_DIM * 4
-
+        size = os.fstat(f.fileno()).st_size
+        index = 0
         while True:
             raw_len = f.read(4)
-            if len(raw_len) < 4:
-                break
+            if len(raw_len) != 4:
+                raise ValueError(f"{path}: truncated length or missing end marker after {index} chunks")
             (comp_len,) = struct.unpack("<I", raw_len)
             if comp_len == 0:
-                break
-            comp = f.read(comp_len)
-            if len(comp) < comp_len:
-                break
-            chunk = gzip.decompress(comp)
-            mv = memoryview(chunk)
-            off = 0
-            (n_steps,) = struct.unpack_from("<i", mv, off)
-            off += 4
-            for _ in range(n_steps):
-                n_act, chosen_idx, pidx, is_exp, outcome = struct.unpack_from("<4if", mv, off)
-                off += 20
-                grid = np.frombuffer(mv[off : off + grid_bytes], dtype="<f4").reshape(GRID_C, GRID_H, GRID_W).copy()
-                off += grid_bytes
-                gvec = np.frombuffer(mv[off : off + global_bytes], dtype="<f4").copy()
-                off += global_bytes
-                cvec = np.frombuffer(mv[off : off + critic_bytes], dtype="<f4").copy()
-                off += critic_bytes
-                af_bytes = n_act * ACTION_DIM * 4
-                afeats = np.frombuffer(mv[off : off + af_bytes], dtype="<f4").reshape(n_act, ACTION_DIM).copy()
-                off += af_bytes
-                ac_bytes = n_act * COORD_DIM * 4
-                acoords = np.frombuffer(mv[off : off + ac_bytes], dtype="<i4").reshape(n_act, COORD_DIM).copy()
-                off += ac_bytes
-                yield BCRecord(
-                    n_actions=n_act,
-                    chosen_idx=chosen_idx,
-                    player_idx=pidx,
-                    is_expert=is_exp,
-                    outcome=outcome,
-                    grid=grid,
-                    global_vec=gvec,
-                    critic_vec=cvec,
-                    action_feats=afeats,
-                    action_coords=acoords,
-                )
+                if f.read(1):
+                    raise ValueError(f"{path}: data after BC end marker")
+                return
+            index += 1
+            source = f"{path} chunk {index}"
+            if comp_len > size - f.tell():
+                raise ValueError(f"{source}: truncated compressed chunk")
+            compressed = f.read(comp_len)
+            if len(compressed) != comp_len:
+                raise ValueError(f"{source}: truncated compressed chunk")
+            try:
+                chunk = gzip.decompress(compressed)
+            except (OSError, EOFError, zlib.error) as exc:
+                raise ValueError(f"{source}: invalid gzip data") from exc
+            yield from _bc_records(memoryview(chunk), source)
 
 
 def _find_free_port() -> int:
@@ -140,31 +171,61 @@ def _find_free_port() -> int:
         return int(s.getsockname()[1])
 
 
-def _recv_exact(sock: socket.socket, n: int) -> bytes:
+def _remaining(deadline: float) -> float:
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("Socket operation exceeded its deadline")
+    return remaining
+
+
+def recv_exact(sock: socket.socket, n: int, deadline: Optional[float] = None) -> bytes:
     buf = bytearray(n)
     mv = memoryview(buf)
     got = 0
     while got < n:
+        if deadline is not None:
+            sock.settimeout(_remaining(deadline))
         chunk = sock.recv_into(mv[got:], n - got)
         if chunk == 0:
-            raise ConnectionError("Godot worker socket closed unexpectedly")
+            raise ConnectionError("Peer closed connection")
         got += chunk
     return bytes(buf)
+
+
+def _drain_output(pipe, marker: bytes, startup_log: bytearray, finished: Event) -> None:
+    """Keep draining even after READY. Bound startup diagnostics, including unterminated lines."""
+    try:
+        with pipe:
+            while data := pipe.read(8192):
+                if not finished.is_set():
+                    startup_log.extend(data)
+                    del startup_log[:-16384]
+                    if marker in startup_log:
+                        finished.set()
+    finally:
+        finished.set()  # EOF before READY also wakes the constructor.
 
 
 class GodotEnvWorker:
     """Single headless Godot process serving a Jade Monsoon match over localhost binary TCP."""
 
-    def __init__(self, godot_bin: str, project_dir: str, port: Optional[int] = None, startup_timeout: float = 30.0):
+    def __init__(self, godot_bin: str, project_dir: str, port: Optional[int] = None,
+                 startup_timeout: float = 30.0, rpc_timeout: float = 30.0):
         self.godot_bin = godot_bin
         self.project_dir = os.path.abspath(project_dir)
         self.port = port or _find_free_port()
         self.proc: Optional[subprocess.Popen] = None
         self.sock: Optional[socket.socket] = None
-        self.num_decks: int = 14
-        self._start(startup_timeout)
+        self.rpc_timeout = rpc_timeout
+        self._reader: Optional[Thread] = None
+        try:
+            self._start(startup_timeout)
+        except BaseException:
+            self._shutdown(graceful=False)
+            raise
 
     def _start(self, timeout: float) -> None:
+        deadline = time.monotonic() + timeout
         cmd = [
             self.godot_bin,
             "--headless",
@@ -176,58 +237,53 @@ class GodotEnvWorker:
             "--mode=server",
             f"--port={self.port}",
         ]
-        self.proc = subprocess.Popen(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            bufsize=1,
-        )
-        t0 = time.time()
-        ready = False
-        lines = []
-        while time.time() - t0 < timeout:
-            if self.proc.poll() is not None:
-                rem = self.proc.stdout.read() if self.proc.stdout else ""
-                raise RuntimeError(f"Godot worker exited early (code={self.proc.returncode}): {''.join(lines)}{rem}")
-            line = self.proc.stdout.readline() if self.proc.stdout else ""
-            if line:
-                lines.append(line)
-                if "READY 127.0.0.1:" in line:
-                    ready = True
-                    break
-            else:
-                time.sleep(0.01)
-        if not ready:
-            self.close()
-            raise TimeoutError(f"Godot worker did not become ready within {timeout}s: {''.join(lines)}")
+        self.proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=0)
+        finished = Event()
+        log = bytearray()
+        marker = f"READY 127.0.0.1:{self.port}".encode()
+        reader = Thread(target=_drain_output, args=(self.proc.stdout, marker, log, finished),
+                        name=f"godot-output-{self.port}", daemon=True)
+        reader.start()
+        self._reader = reader
+        if not finished.wait(deadline - time.monotonic()):
+            raise TimeoutError(f"Godot worker not ready after {timeout}s: {log.decode(errors='replace')}")
+        if marker not in log:
+            raise RuntimeError(f"Godot worker stopped before READY: {log.decode(errors='replace')}")
 
-        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-        sock.connect(("127.0.0.1", self.port))
-        self.sock = sock
-        info = self.info()
-        self.num_decks = info["num_decks"]
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        self.sock.settimeout(_remaining(deadline))
+        self.sock.connect(("127.0.0.1", self.port))
+        self.num_decks = self.info(deadline=deadline)["num_decks"]
 
-    def _rpc(self, payload: bytes) -> bytes:
-        assert self.sock is not None
-        self.sock.sendall(struct.pack("<I", len(payload)) + payload)
-        (resp_len,) = struct.unpack("<I", _recv_exact(self.sock, 4))
-        return _recv_exact(self.sock, resp_len)
+    def _rpc(self, payload: bytes, *, deadline: Optional[float] = None) -> bytes:
+        if self.sock is None:
+            raise ConnectionError("Godot worker is closed")
+        # A stream of partial reads must not restart the timeout for each packet.
+        end = time.monotonic() + self.rpc_timeout
+        if deadline is not None:
+            end = min(deadline, end)
+        try:
+            self.sock.settimeout(_remaining(end))
+            self.sock.sendall(struct.pack("<I", len(payload)) + payload)
+            (length,) = struct.unpack("<I", recv_exact(self.sock, 4, end))
+            if not 0 < length <= MAX_FRAME_BYTES:
+                raise ValueError(f"Invalid Godot worker frame length: {length}")
+            return recv_exact(self.sock, length, end)
+        except (OSError, ValueError):
+            # A partial response cannot be used as the next command's header.
+            self._shutdown(graceful=False)
+            raise
 
-    def info(self) -> dict:
-        raw = self._rpc(struct.pack("<B", CMD_INFO))
-        ver, gc, gh, gw, gdim, cdim, adim, ndecks = struct.unpack("<8i", raw)
-        return {
-            "version": ver,
-            "grid_c": gc,
-            "grid_h": gh,
-            "grid_w": gw,
-            "global_dim": gdim,
-            "critic_dim": cdim,
-            "action_dim": adim,
-            "num_decks": ndecks,
-        }
+    def info(self, *, deadline: Optional[float] = None) -> dict:
+        raw = self._rpc(struct.pack("<B", CMD_INFO), deadline=deadline)
+        if len(raw) != 32:
+            raise ValueError(f"Invalid Godot worker info length: {len(raw)}")
+        *schema, ndecks = struct.unpack("<8i", raw)
+        if tuple(schema) != _SCHEMA or ndecks <= 0:
+            raise ValueError(f"Incompatible Godot worker info: {schema}, decks={ndecks}")
+        keys = ("version", "grid_c", "grid_h", "grid_w", "global_dim", "critic_dim", "action_dim")
+        return dict(zip(keys, schema), num_decks=ndecks)
 
     def reset(
         self,
@@ -249,83 +305,54 @@ class GodotEnvWorker:
             int(opp_mode),
             1 if include_critic else 0,
         )
-        return self._unpack_step(self._rpc(payload))
+        return self._unpack_step(self._rpc(payload), f"reset seed={seed}, decks={deck0}/{deck1}")
 
     def step(self, action_idx: int, include_critic: bool = True) -> StepObs:
         payload = struct.pack("<BiB", CMD_STEP, int(action_idx), 1 if include_critic else 0)
-        return self._unpack_step(self._rpc(payload))
+        return self._unpack_step(self._rpc(payload), f"step action={action_idx}")
 
     @staticmethod
-    def _unpack_step(raw: bytes) -> StepObs:
-        mv = memoryview(raw)
-        # [u8 done][i32 pidx][i32 winner][i32 round][i32 vp0][i32 vp1][f32 hq0][f32 hq1][i32 n_act][u8 step_ok]
-        done_b, pidx, winner, rnd, vp0, vp1, hq0, hq1, n_act, ok_b = struct.unpack_from("<B5i2fiB", mv, 0)
-        off = 34
-        done = done_b != 0
+    def _unpack_step(raw: bytes, operation: str = "step") -> StepObs:
+        if len(raw) < _STEP.size:
+            raise ValueError("Truncated worker step header")
+        done, player, winner, rnd, vp0, vp1, hq0, hq1, n_act, ok = _STEP.unpack_from(raw)
+        if not ok:
+            raise WorkerStepError(f"Godot worker rejected {operation} (round {rnd}, step_ok=false)")
+        obs = StepObs(bool(done), player, winner, rnd, vp0, vp1, hq0, hq1, n_act, True)
         if done:
-            return StepObs(
-                done=True,
-                player_idx=pidx,
-                winner=winner,
-                round_num=rnd,
-                vp0=vp0,
-                vp1=vp1,
-                hq0_hp=hq0,
-                hq1_hp=hq1,
-                n_actions=0,
-                step_ok=ok_b != 0,
-            )
-
-        grid_bytes = GRID_SIZE * 4
-        global_bytes = GLOBAL_DIM * 4
-        critic_bytes = CRITIC_DIM * 4
-        af_bytes = n_act * ACTION_DIM * 4
-        ac_bytes = n_act * COORD_DIM * 4
-
-        grid = np.frombuffer(mv[off : off + grid_bytes], dtype="<f4").reshape(GRID_C, GRID_H, GRID_W).copy()
-        off += grid_bytes
-        gvec = np.frombuffer(mv[off : off + global_bytes], dtype="<f4").copy()
-        off += global_bytes
-        cvec = np.frombuffer(mv[off : off + critic_bytes], dtype="<f4").copy()
-        off += critic_bytes
-        afeats = np.frombuffer(mv[off : off + af_bytes], dtype="<f4").reshape(n_act, ACTION_DIM).copy()
-        off += af_bytes
-        acoords = np.frombuffer(mv[off : off + ac_bytes], dtype="<i4").reshape(n_act, COORD_DIM).copy()
-        return StepObs(
-            done=False,
-            player_idx=pidx,
-            winner=winner,
-            round_num=rnd,
-            vp0=vp0,
-            vp1=vp1,
-            hq0_hp=hq0,
-            hq1_hp=hq1,
-            n_actions=n_act,
-            step_ok=ok_b != 0,
-            grid=grid,
-            global_vec=gvec,
-            critic_vec=cvec,
-            action_feats=afeats,
-            action_coords=acoords,
-        )
+            if n_act != 0 or len(raw) != _STEP.size:
+                raise ValueError("Invalid terminal worker step")
+        else:
+            data = memoryview(raw)[_STEP.size:]
+            obs.grid, obs.global_vec, obs.critic_vec, obs.action_feats, obs.action_coords = unpack_observation(data, n_act)
+        return obs
 
     def close(self) -> None:
+        try:
+            if self.sock is not None:
+                with suppress(OSError, ValueError):
+                    self._rpc(bytes([CMD_QUIT]), deadline=time.monotonic() + 0.5)
+        finally:
+            self._shutdown(graceful=True)
+
+    def _shutdown(self, *, graceful: bool) -> None:
         if self.sock is not None:
-            try:
-                self._rpc(struct.pack("<B", CMD_QUIT))
-            except Exception:
-                pass
-            try:
+            with suppress(OSError):
                 self.sock.close()
-            except Exception:
-                pass
             self.sock = None
-        if self.proc is not None:
-            try:
-                self.proc.wait(timeout=3)
-            except Exception:
-                self.proc.kill()
-            self.proc = None
+        proc, self.proc = self.proc, None
+        if proc is None:
+            return
+        try:
+            proc.wait(timeout=3.0 if graceful else 0.0)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()  # Reap the child even on failed startup or a hung RPC.
+        if self._reader is not None:
+            self._reader.join(timeout=1.0)
+            self._reader = None
+        if proc.stdout is not None:
+            proc.stdout.close()
 
 
 class ParallelGodotEnv:
@@ -334,9 +361,20 @@ class ParallelGodotEnv:
     def __init__(self, n_workers: int, godot_bin: str, project_dir: str):
         self.n_workers = n_workers
         self.pool = ThreadPoolExecutor(max_workers=n_workers)
-        futs = [self.pool.submit(GodotEnvWorker, godot_bin, project_dir) for _ in range(n_workers)]
-        self.workers: List[GodotEnvWorker] = [f.result() for f in futs]
-        self.num_decks = self.workers[0].num_decks
+        futures = []
+        try:
+            for _ in range(n_workers):
+                futures.append(self.pool.submit(GodotEnvWorker, godot_bin, project_dir))
+            self.workers: List[GodotEnvWorker] = [f.result() for f in futures]
+            self.num_decks = self.workers[0].num_decks
+        except BaseException:
+            # Other constructors may still complete after the first failure.
+            self.pool.shutdown(wait=True, cancel_futures=True)
+            with ExitStack() as cleanup:
+                for future in futures:
+                    if not future.cancelled() and future.exception() is None:
+                        cleanup.callback(future.result().close)
+            raise
 
     def reset_many(self, specs: List[Tuple[int, str, int, int, int, bool]]) -> List[StepObs]:
         futs = [
@@ -356,6 +394,9 @@ class ParallelGodotEnv:
         return [f.result() for f in futs]
 
     def close(self) -> None:
-        for w in self.workers:
-            w.close()
-        self.pool.shutdown(wait=False)
+        # Let in-flight RPCs finish before sending QUIT on the same sockets.
+        self.pool.shutdown(wait=True, cancel_futures=True)
+        with ExitStack() as cleanup:
+            for worker in self.workers:
+                cleanup.callback(worker.close)
+            self.workers.clear()

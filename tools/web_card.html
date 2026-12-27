@@ -1,0 +1,24 @@
+<div class="holo-card-wrap" data-signature="{faction}" data-hqs="{hqs}" data-resources="{resources}" data-name="{name}">
+  <div class="holo-card" style="--accent:{accent}">
+    <div class="holo-art-win" aria-hidden="true">
+      <img class="holo-layer holo-bg" src="assets/cards/{id}_bg.webp" alt="" loading="lazy">
+      <div class="holo-sunpillar-bg"></div>
+      <img class="holo-layer holo-shadow" src="assets/cards/{id}_fg.webp" alt="" loading="lazy">
+      <img class="holo-layer holo-fg" src="assets/cards/{id}_fg.webp" alt="" loading="lazy">
+      <div class="holo-sunpillar-fg"></div>
+    </div>
+    <div class="holo-fade"></div><div class="holo-glare"></div><div class="holo-frame-border"></div>
+    <div class="holo-pts">{deck_points:02d}</div><div class="holo-badge">★ SUNPILLAR</div>
+    <div class="holo-plate">
+      <div class="holo-seam"></div>
+      <div class="holo-name">{symbol} {name}</div>
+      <div class="holo-sub">{tag}.T{tier} // {subtype} // HOLO</div>
+      <div class="holo-ability">{abilities}</div>
+      <div class="holo-stats">
+        <div class="stat-pill"><span>ATK</span><strong>{attack}</strong></div>
+        <div class="stat-pill def"><span>DEF</span><strong>{defense}</strong></div>
+        <div class="stat-pill hp"><span>HP</span><strong>{hp}</strong></div>
+      </div>
+    </div>
+  </div>
+</div>

@@ -1,54 +1,115 @@
 # Jade Monsoon
 
-A hex-based collectible wardeck strategy game built in **Godot 4.8**, set on the rain-drenched jungle mega-world **Vespera-IV**. Blend feudal orbital command, air-cav riverine operations, symbiote ecology, and dark noir espionage in tight **45–90 minute** tactical matches.
+Build a coalition, bid for initiative and fight over the Amber-Resin Groves of Vespera-IV. Jade Monsoon is a two-player hex strategy game with 350 cards, five factions and 15 headquarters. [Play the browser version](https://orderandchaos-mkII.github.io/jade-monsoon/) for solo matches or run the desktop game for LAN and direct-IP play.
 
-- **Marketing Site & Playable WebAssembly Demo:** `https://orderandchaos-mkII.github.io/jade-monsoon/` (served from [`docs/`](docs/))
+## Start playing
 
-## Key Features
-- **1–3 Faction Coalition Wardecks:** Construct custom 30–45 card Wardecks (200-point standard budget + Command Firebase HQ, max 3 copies / 1 per Unique) across **5 asymmetric factions**, **Dual-Faction Gold Coalition cards**, and **Neutral Mercenaries** (**180 cards** in Core Set Wave 2):
-  - **House Solari** *(Feudal Expeditionary Corps)* — High Command Rating, orbital drop-pods, noble Tacticians.
-  - **7th Riverine** *(Air-Cav & Jungle Ops)* — VTOL airlift supply lines, defoliant/napalm strikes, Combined Arms infantry.
-  - **The Mycelial Choir** *(Symbiote Ecologists)* — Living chimeras, regeneration, terrain Spore-Reclaim.
-  - **Kuro-Noir Syndicate** *(Shadow Brokers)* — Stealth spies, sabotage, hero assassination, Fate manipulation, enclave bribery.
-  - **The Rusted Chorus** *(Overgrown Colonial Relics)* — Heavy armored walkers, radar recon grids, automated collectors, +1 Hand Limit.
-- **Coalition Tier Rules:**
-  - **Mono-Faction (1):** Tiers I–III unlocked + **+1 Base Initiative Die** (4 dice).
-  - **Dual-Faction (2):** Primary faction gets Tiers I–III; Secondary gets Tiers I–II (3 base dice).
-  - **Tri-Faction (3):** Tiers I–II across all three factions for maximum tactical toolbox (3 base dice).
-- **45–90 Minute Tactical Pacing:**
-  - Mirrored-fairness procedural hex maps (`Blitz 11×7`, `Standard 13×9`, `Campaign 15×11`).
-  - Dual Victory Conditions: **Destroy the enemy HQ** or secure contested **Amber-Resin Groves** to reach the Extraction VP goal before Round 22 Monsoon Blackout.
-  - Built-in per-player **Tactical Chess Clock**.
-- **Full Rules Enforcement & Fog of War:**
-  - Secret simultaneous **Initiative Bidding** (winner gets 10 AP, runner-up gets 7 AP).
-  - **Forward Outposts, Mobile Spawners & Supply Logistics:** Deploy 1-AP Forward Operating Bases, Mobile-Spawn APCs, Rail-Artillery Silos, Black-Market 2→1 Converters, and VTOL airlift corridors.
-  - **2-Window LIFO Combat Stack:** Armies stage assaults during Action Phases, then resolve contested hexes in a dedicated Combat Phase with Pre-Combat Instants (reinforcements, supply drops, counters, stack hijack) and Window 2 Damage-on-the-Stack (Hero Fate re-rolls, wards, and combat tactics).
-  - **Stealth, Recon & Covert Ops:** Tap enemy HQs to reveal their hand, sabotage collectors, assassinate heroes, defoliate jungle cover, and bribe neutral enclaves.
-- **Collectible Progression & 3D Sunpillar Holographic Foils:** Start with 2 playable starter decks, 4 starter Foil Rare HQs/Heroes, 3 free Welcome Supply Drops, and Scrip/Scrap. Earn Scrip and complete Contracts to open Faction Dossiers and Mercenary Contract Crates, auto-salvage duplicates into Scrap, and craft standard or **Sunpillar 3D Holographic Foil** cards with semantic FG/BG image-only parallax. Share Wardecks with `JM1:...` deck codes.
-- **Simple P2P Multiplayer (Authoritative Host):** Built on Godot 4's `ENetMultiplayerPeer` (UDP `4550`) with automatic LAN discovery (UDP `4551`). Works over LAN, Direct IP, or Tailscale/ZeroTier. The Host validates Wardecks, enforces all rules, and projects per-player Fog-of-War views so hidden hands and stealthed operatives never leak over the wire.
+Use **Godot 4.8** with the standard GDScript editor. From the repository root, import the assets once and launch the game.
 
-## Running the Game
-Requires **Godot 4.8+** (or Godot 4.x).
-
-```bash
-# Open in Godot Editor
-godot --editor --path .
-
-# Or launch directly
+```sh
+godot --headless --path . --import
 godot --path .
 ```
 
-### Playing P2P Multiplayer
-1. Open **Deploy to Theater (Solo AI / P2P Lobby)**.
-2. **Host:** Choose map preset, budget, and chess clock → click **HOST TABLE** (UDP port `4550`). Share your LAN or Tailscale IP with your opponent (players on the same LAN will also see the table automatically).
-3. **Guest:** Enter the Host IP (or click the discovered LAN table) → click **JOIN TABLE**.
-4. Both players pick a legal 1–3 faction Wardeck and click **LOCK WARDECK & READY**.
+Use `godot --editor --path .` to open the project. No Python setup is needed to play. **Field Bootcamp** teaches initiative, supply, grove scoring and counters. **Advanced Ops** ends with a guided HQ assault. Each mission awards 150 Scrip and one Supply Drop on its first victory.
 
-## Running Automated Headless Tests
-```bash
-# Core rules engine, coalition validator, Fog of War, combat, profile & AI simulation
-godot --headless --path . --script res://tests/run_tests.gd
+- **Deploy to Theater** starts a match. The default Neural AI runs offline on desktop and web. Heuristic AI uses tactical rules. The optional desktop Local PyTorch opponent uses a server on `127.0.0.1:5577` and falls back to the embedded model if unavailable. See the [AI guide](ml/README.md).
+- **Wardeck Architect** manages decks, crafting and `JM1:` share codes. You can save unfinished decks. Launch checks the selected budget, coalition, copies and ownership.
+- **Supply Requisition** opens packs. New players receive two starter decks, every HQ, four foils, three free drops, 250 Scrip and 120 Scrap. Cards beyond the copy limit yield Scrap. Forfeiting grants no rewards or contract progress to the player who concedes.
 
-# Full UI scene smoke test (loads Main.tscn + all screens & MatchView)
-godot --headless --path . res://tests/TestUISmoke.tscn
+### Controls
+
+Select a card or unit, then click a highlighted hex. Right-click a card for its dossier. On touchscreens, tap a card to select it or hold and release to inspect it. Hover, focus or select an ability to read its rule. Scroll to zoom, right-drag to pan, and choose **Fit View** to recenter. Escape cancels targeting or backs out of a dialog. On desktop use F11 or Alt+Enter for fullscreen. Landscape and fullscreen give the board more room on phones.
+
+**AI 2×** speeds up solo move playback. **Quick Results** in solo battles advances the result after four seconds. You still choose combat responses and can review the battle log. A successful wiretap exposes **Spy Intel** while the effect lasts.
+
+## Match rules
+
+Choose one HQ from your primary faction and 30–45 other cards. The standard budget is 200 points. Solo also supports 250, and multiplayer supports 150, 200 and 250. Include up to three copies per card, or one copy for Unique cards. Neutral mercenaries fit any coalition. Gold cards require both named factions.
+
+| Coalition | Available tiers | Base initiative dice |
+| --- | --- | ---: |
+| One faction | I–III | 4 |
+| Two factions | I–III for the primary, I–II for the secondary | 3 |
+| Three factions | I–II for each | 3 |
+
+Each round starts with a sealed bid. Spend Manpower, Alloy, Juice or Resin for extra dice, up to eight total. Each bidder's clock runs until they submit. The winner acts first with 10 action points (AP), followed by the other player with 7 AP.
+
+Assaults resolve after both action phases. Play reinforcements, events and counters before dice roll, then use tactics or Hero Fate before casualties are applied. The last response on the stack resolves first. Hold more groves than your opponent at upkeep to score the difference in victory points (VP). Reach the VP goal or destroy the enemy HQ to win. At the round limit, VP breaks the tie first, then grove ownership, fielded forces and finally a random draw.
+
+| Map | Size | VP goal | Round limit |
+| --- | ---: | ---: | ---: |
+| Blitz Delta | 11 × 7 | 10 | 16 |
+| Monsoon Sector | 13 × 9 | 14 | 22 |
+| Deep Canopy | 15 × 11 | 16 | 26 |
+
+### Desktop multiplayer
+
+1. Both players open **Deploy to Theater → Multiplayer P2P** on the same game version.
+2. The host chooses a map, clock, budget and UDP game port (default 4550), then selects **Host Table**. LAN discovery uses UDP 4551 and advertises the chosen game port.
+3. The guest selects the discovered table or enters the host address and port and selects **Join Table**.
+4. Both players choose a deck and select **Lock Wardeck & Ready**.
+
+The host validates actions and sends each player their own view of the match. Standard tables rely on locally reported collections. **All-Access** allows unowned cards and retains deck construction limits. Play with trusted peers. There is no central account or collection authority.
+
+### Saves
+
+Desktop saves live in Godot's `user://jade_monsoon_profile.json`. Browser saves belong to that site's storage in the current browser profile. Keep a copy of deck codes before clearing site data. The game writes a temporary file before replacing a save. It preserves a damaged original with a `.corrupt` suffix before recovery. A warning appears in the command hub if recovery was necessary or saving is blocked.
+
+## Project layout
+
+| Area | Source |
+| --- | --- |
+| Game, AI, networking and UI | Godot GDScript in [src/](src/), [scenes/](scenes/) and Godot resources |
+| Cards, factions, decks and tutorials | JSON in [data/](data/) |
+| Art, sound effects and rendering | [assets/](assets/) and Godot Shading Language in [shaders/](shaders/) |
+| Model training and evaluation | Python with PyTorch in [ml/](ml/), GDScript [worker](tools/ml_worker.gd) and bundled [student weights](data/neural_student.jmnet) |
+| Website | HTML, CSS and JavaScript in [docs/](docs/), Godot WebAssembly export and [web shell](tools/web_shell.html) |
+| Tests and CI | GDScript, Python and Playwright in [tests/](tests/), GitHub Actions [workflow](.github/workflows/ci.yml) |
+
+Each card has a base image and depth map. A card with a useful foreground cutout also uses background and foreground layers. Set `foil_layers` to `1` in the card record for single-layer art. Keep the corresponding Godot `.import` and `.uid` files with their sources.
+
+## Verification
+
+Run these checks after importing the project. The Python card linter uses only the standard library. It fails on invalid content and reports balance estimates separately.
+
+```sh
+python3 tools/lint_cards.py
+godot --headless --path . --script tests/run_tests.gd
+godot --headless --path . --script tests/test_visibility.gd
+godot --headless --path . --script tests/test_maps.gd -- 1000
+godot --headless --path . --script tests/test_student_parity.gd
+godot --headless --path . --script tools/ml_worker.gd -- --mode=selftest --games=14 --preset=blitz
+for scene in TestUISmoke TestLobbyDeck TestMatchUI TutorialClicks; do
+  godot --headless --path . "res://tests/${scene}.tscn" || exit 1
+done
 ```
+
+For a two-peer loopback test, run `godot --headless --path . res://tests/TestP2PPeer.tscn -- host standard` and the same command with `client standard` in another terminal. Use `all_access` on both sides to test that setting.
+
+For visual checks, launch `tests/CaptureScreens.tscn` or `tests/PlaytestUI.tscn` at 1280 × 720 with a rendering display. Before taking screenshots, `CaptureScreens` checks all four foil styles at three angles. It fails if the foil changes pixels beyond the card face or disappears from the face.
+
+Set `SNAP_OUT_DIR` to choose the output directory. The default is a scene-specific folder under the OS cache. The optional `tests/PromoRecorder.tscn` uses `--fixed-fps 30` and writes 1920 × 1080 JPEG frames.
+
+### Simulations
+
+```sh
+godot --headless --path . --script tests/playtest_live_match.gd
+godot --headless --path . --script tests/balance_sim.gd -- --seeds=5
+godot --headless --path . --script tests/elo_tournament.gd -- --seeds=1
+```
+
+The live audit follows two matches in detail. The balance report plays 100 games across the five starter decks at five seeds. Use `--seeds=50` for 1,000 matches. The tournament plays 182 games at one seed using those starters and the [nine shared simulation decks](tools/simulation_roster.json). Each pairing swaps seats on the same map seed. Both reports use Bradley–Terry ratings centered on 1,000 within their own fields. Small samples and win rates conditional on drawing a card can be misleading.
+
+## Build the website
+
+Install the Godot 4.8 Web export templates and import the project first. Set `GODOT_BIN` if the executable is outside your PATH.
+
+```sh
+python3 tools/build_web.py
+python3 -m http.server 8090 --bind 127.0.0.1 --directory build/site
+```
+
+Open [the local site](http://127.0.0.1:8090/). The builder stages the website, renders the gallery from the game data, copies shared fonts and exports a single-threaded Web build. It verifies the files before replacing `build/site/`. The generated directory stays out of Git.
+
+With Playwright and Chromium installed, run `node tests/check_web.cjs` against the local server. CI tests both launch modes and error handling. The Pages deployment uses the verified build from `main`.

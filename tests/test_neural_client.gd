@@ -11,7 +11,7 @@ func _init() -> void:
 
 
 func _run() -> void:
-	var cdb: Node = load("res://src/core/CardDB.gd").new()
+	var cdb: Node = root.get_node("CardDB")
 	cdb.ensure_loaded()
 	if not NeuralClient.is_available("127.0.0.1", 5577):
 		printerr("[FAIL] NeuralAIClient could not connect to 127.0.0.1:5577")
@@ -78,6 +78,10 @@ func _run() -> void:
 			return
 
 	NeuralClient.disconnect_client()
+	if eng.state["phase"] != "game_over" or neural_turns == 0 or eng.state["winner"] not in [0, 1]:
+		printerr("[FAIL] Neural match did not finish after ", steps, " steps")
+		quit(1)
+		return
 	var avg_ms := float(neural_ms_total) / maxf(1.0, float(neural_turns))
 	var w := int(eng.state["winner"])
 	print("[PASS] Full Blitz match completed in %d steps (Round %d)!" % [steps, int(eng.state["round"])])

@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""Build a standalone Pages site from docs, shared fonts and a fresh Godot export."""
+
+from html import escape
+import json
+import mmap
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+from urllib.parse import urlsplit
+
+
+ROOT = Path(__file__).resolve().parents[1]
+OUTPUT = ROOT / "build" / "site"
+FONT_URL = re.compile(r"""url\(['"](?:\.\./)?fonts/([\w.-]+)['"]\)""")
+LOCAL_URL = re.compile(r"""(?:\b(?:src|href|poster|property=['"]og:image['"]\s+content)=|url\()['"]?([^'")\s]+)""")
+
+
+# These five cards have lightweight WebP layers for the landing page.
+SIGNATURE_CARDS = {
+    "sol_dreadnought": "#f2b84b", "riv_spooky": "#c8ff2e", "myc_goliath": "#00e5c3",
+    "kur_hero_rei": "#ff3b6b", "rus_colossus": "#ff7a2e",
+}
+
+
+def render_showcase(index: Path) -> None:
+    """Use live card stats for both the foil gallery and faction selector."""
+    data = ROOT / "data"
+    cards = {c["id"]: c for c in json.loads((data / "cards.json").read_text(encoding="utf-8"))["cards"]}
+    factions = {f["id"]: f for f in json.loads((data / "factions.json").read_text(encoding="utf-8"))["factions"]}
+    template = (ROOT / "tools/web_card.html").read_text(encoding="utf-8")
+    gallery = []
+    for cid, accent in SIGNATURE_CARDS.items():
+        card = cards[cid]
+        faction = card["faction"]
+        hqs = [c["name"] for c in cards.values() if c["card_type"] == "hq" and c["faction"] == faction]
+        gallery.append(template.format(
+            id=cid, accent=accent, faction=escape(faction), name=escape(card["name"]),
+            hqs=escape(" / ".join(hqs)), resources=escape(" + ".join(factions[faction]["favored_resources"]).title()),
+            symbol="✦" if card["rarity"] == "epic" else "★", tag=faction[:3].upper(),
+            subtype=escape(card["subtype"].upper()), tier=card["tier"], deck_points=card["deck_points"],
+            abilities=escape(" · ".join(card["abilities"]).replace("_", " ").upper()),
+            attack=card["attack"], defense=card["defense"], hp=card["hp"],
+        ))
+    html = index.read_text(encoding="utf-8").replace("{{SIGNATURE_CARDS}}", "".join(gallery))
+    index.write_text(html.replace("{{CARD_COUNT}}", str(len(cards))), encoding="utf-8")
+
+
+def verify(site: Path) -> int:
+    """Catch partial exports, wrong templates, stale sizes and broken local links."""
+    site = site.resolve()
+    play = site / "play"
+    html = (play / "index.html").read_text(encoding="utf-8")
+    config = re.search(r"const GODOT_CONFIG = (\{.*?\});", html)
+    if not config or "$GODOT_" in html:
+        raise ValueError("Missing Godot web shell substitutions")
+    sizes = json.loads(config[1])["fileSizes"]
+    for filename, magic in (("index.pck", b"GDPC"), ("index.wasm", b"\0asm")):
+        with (play / filename).open("rb") as stream:
+            if stream.read(4) != magic or filename not in sizes:
+                raise ValueError(f"Invalid {filename}")
+    for filename, expected in sizes.items():
+        actual = (play / filename).stat().st_size
+        if actual != expected or not 0 < actual < 100 * 1024**2:
+            raise ValueError(f"Unexpected size for {filename}: {actual} (manifest {expected})")
+    # The engine loads audio worklets dynamically, outside the fileSizes manifest.
+    for filename in ("index.audio.worklet.js", "index.audio.position.worklet.js"):
+        script = play / filename
+        if not script.is_file() or not script.stat().st_size:
+            raise ValueError(f"Missing or empty {filename}")
+    # This unencrypted export stores the student verbatim. A missing model would
+    # silently select the heuristic AI and still pass a browser startup check.
+    model = (ROOT / "data/neural_student.jmnet").read_bytes()
+    with (play / "index.pck").open("rb") as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as pack:
+        if not model.startswith(b"JMNT") or pack.find(model) < 0:
+            raise ValueError("Missing or stale neural_student.jmnet in index.pck")
+    for source in (site / "index.html", site / "styles.css", play / "index.html"):
+        for url in LOCAL_URL.findall(source.read_text(encoding="utf-8")):
+            parts = urlsplit(url)
+            if parts.scheme or parts.netloc or not parts.path:
+                continue
+            target = (source.parent / parts.path).resolve()
+            if site not in target.parents or not target.is_file() or not target.stat().st_size:
+                raise ValueError(f"Broken link in {source.name}: {url}")
+    return sum(sizes.values())
+
+
+def build() -> None:
+    OUTPUT.parent.mkdir(exist_ok=True)
+    (OUTPUT.parent / ".gdignore").touch()
+    with tempfile.TemporaryDirectory(dir=OUTPUT.parent) as tmp:
+        site = Path(tmp) / "site"
+        shutil.copytree(
+            ROOT / "docs", site,
+            ignore=shutil.ignore_patterns(".gdignore", ".DS_Store", "fonts", "play"),
+        )
+        index = site / "index.html"
+        render_showcase(index)
+        fonts = site / "fonts"
+        fonts.mkdir()
+        for source in (site / "styles.css", ROOT / "tools/web_shell.html"):
+            for filename in FONT_URL.findall(source.read_text(encoding="utf-8")):
+                shutil.copyfile(ROOT / "assets/fonts" / filename, fonts / filename)
+        (site / "play").mkdir()
+        export = subprocess.run(
+            [os.environ.get("GODOT_BIN", "godot"), "--headless", "--path", str(ROOT),
+             "--export-release", "Web", str(site / "play/index.html")],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+        )
+        # Godot can return zero even when a script or autoload failed to compile.
+        if export.returncode or re.search(r"SCRIPT ERROR:|ERROR: (?:Failed|Cannot|Could not)", export.stdout):
+            print(export.stdout)
+            raise RuntimeError("Godot export failed")
+        size = verify(site)
+        index.write_text(index.read_text(encoding="utf-8").replace(
+            "{{DOWNLOAD_SIZE}}", f"{size / 1024**2:.1f} MiB"
+        ), encoding="utf-8")
+        # Keep the last working site available until the new export passes.
+        previous = Path(tmp) / "previous"
+        if OUTPUT.exists():
+            OUTPUT.rename(previous)
+        try:
+            site.rename(OUTPUT)
+        except OSError:
+            if previous.exists():
+                previous.rename(OUTPUT)
+            raise
+        print(f"Verified {OUTPUT} ({size:,} bytes of game data)")
+
+
+if __name__ == "__main__":
+    build()

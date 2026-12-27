@@ -1,11 +1,14 @@
 class_name DeckBuilderView
 extends Control
 
-## Brutalist Swiss-Industrial 1–3 Faction Wardeck Architect (engineered for 1280x720 with zero clipping).
-## Features solid coalition toggles, uniform aligned catalog rows, structured manifest roster strips,
-## segmented points bar & live unit/facility/tech/tactic composition telemetry.
+## Build and share Wardecks. Unfinished decks and decks with unowned cards
+## can be saved as drafts. Match setup checks them against the table rules.
 
 signal back_requested()
+
+const FOOTER_HEIGHT := 24
+const CELL_SIZE := Vector2(142, 190 + 2 + FOOTER_HEIGHT)
+const ROW_GAP := 8
 
 var _current_deck: Dictionary = {}
 var _show_unowned: bool = true
@@ -17,12 +20,17 @@ var _faction_btns: Dictionary = {}
 var _filter_btns: Dictionary = {}
 var _primary_opt: OptionButton
 var _hq_opt: OptionButton
+var _budget_opt: OptionButton
+var _save_btn: Button
 var _status_lbl: Label
 var _legal_pill: PanelContainer
 var _legal_lbl: Label
 var _pts_bar: Control
 var _errors_lbl: Label
 var _catalog_grid: GridContainer
+var _catalog_scroll: ScrollContainer
+var _catalog_ids: Array[String] = []
+var _rendered_cells: Dictionary = {}
 var _deck_cards_box: VBoxContainer
 var _roster_count_lbl: Label
 var _comp_lbls: Dictionary = {}
@@ -35,7 +43,7 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_build_ui()
 	ProfileStore.profile_changed.connect(refresh)
-	_load_active_deck()
+	refresh()
 
 
 func _build_ui() -> void:
@@ -69,17 +77,16 @@ func _build_ui() -> void:
 	var back_btn := Button.new()
 	back_btn.text = "← HUB"
 	back_btn.custom_minimum_size = Vector2(70, 34)
-	ThemePalette.apply_button_theme(back_btn, ThemePalette.INDUSTRIAL_WHITE)
+	ThemePalette.apply_button_theme(back_btn, ThemePalette.BONE_WHITE)
 	back_btn.pressed.connect(func():
 		NoirAudio.play_sfx("click")
 		back_requested.emit()
 	)
 	top_hb.add_child(back_btn)
 
-	# Index Block 02 (Pure Signal Orange + Jet Carbon ink!)
 	var idx_b := PanelContainer.new()
 	var idx_sb := StyleBoxFlat.new()
-	idx_sb.bg_color = ThemePalette.SIGNAL_ORANGE
+	idx_sb.bg_color = ThemePalette.SIGNAL_VOLT
 	idx_sb.content_margin_left = 8
 	idx_sb.content_margin_right = 8
 	idx_sb.content_margin_top = 2
@@ -126,21 +133,20 @@ func _build_ui() -> void:
 	top_hb.add_child(scrap_hb)
 	var sc_tag := Label.new()
 	sc_tag.text = "SCRAP"
-	ThemePalette.style_mono_label(sc_tag, 8, ThemePalette.INDUSTRIAL_WHITE, true)
+	ThemePalette.style_mono_label(sc_tag, 8, ThemePalette.BONE_WHITE, true)
 	scrap_hb.add_child(sc_tag)
-	_scrap_odo = GraphicChrome.make_odometer_counter(0, 4, false, 16.0, 26.0, ThemePalette.INDUSTRIAL_WHITE, ThemePalette.INDUSTRIAL_WHITE)
+	_scrap_odo = GraphicChrome.make_odometer_counter(0, 4, false, 16.0, 26.0, ThemePalette.BONE_WHITE, ThemePalette.BONE_WHITE)
 	scrap_hb.add_child(_scrap_odo)
 
-	var save_btn := Button.new()
-	save_btn.text = "SAVE DECK"
-	save_btn.custom_minimum_size = Vector2(106, 34)
-	ThemePalette.apply_solid_cta_button(save_btn, ThemePalette.SIGNAL_ORANGE)
-	save_btn.pressed.connect(func():
+	_save_btn = Button.new()
+	_save_btn.text = "SAVE DECK"
+	_save_btn.custom_minimum_size = Vector2(106, 34)
+	ThemePalette.apply_solid_cta_button(_save_btn, ThemePalette.SIGNAL_VOLT)
+	_save_btn.pressed.connect(func():
 		NoirAudio.play_sfx("deploy")
 		ProfileStore.save_deck(_current_deck)
-		_refresh_deck_list()
 	)
-	top_hb.add_child(save_btn)
+	top_hb.add_child(_save_btn)
 
 	# ==========================================================================
 	# ROW 2: PRIMARY / HQ / SEGMENTED POINTS GAUGE / LEGAL STAMP / DIAGNOSTICS
@@ -183,15 +189,25 @@ func _build_ui() -> void:
 	_hq_opt.item_selected.connect(_on_hq_selected)
 	row2.add_child(_hq_opt)
 
+	_budget_opt = OptionButton.new()
+	for budget in WardeckValidator.BUDGETS:
+		_budget_opt.add_item("%d pts" % budget)
+	_budget_opt.tooltip_text = "Point budget for this Wardeck. 150 points is for P2P tables only."
+	_budget_opt.item_selected.connect(func(i):
+		_current_deck["budget"] = WardeckValidator.BUDGETS[i]
+		_refresh_validation()
+	)
+	row2.add_child(_budget_opt)
+
 	# Restrained Swiss segmented points bar (proper vertical centering, industrial white slats!)
-	_pts_bar = GraphicChrome.make_segmented_slat_bar(0, 20, 0, ThemePalette.INDUSTRIAL_WHITE, ThemePalette.SIGNAL_VOLT, 11.0)
+	_pts_bar = GraphicChrome.make_segmented_slat_bar(0, 20, 0, ThemePalette.BONE_WHITE, ThemePalette.SIGNAL_VOLT, 11.0)
 	_pts_bar.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_pts_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_pts_bar.custom_minimum_size = Vector2(108, 11)
+	_pts_bar.custom_minimum_size = Vector2(72, 11)
 	row2.add_child(_pts_bar)
 
 	_status_lbl = Label.new()
-	ThemePalette.style_mono_label(_status_lbl, 11, ThemePalette.INDUSTRIAL_WHITE, true)
+	ThemePalette.style_mono_label(_status_lbl, 11, ThemePalette.BONE_WHITE, true)
 	row2.add_child(_status_lbl)
 
 	_legal_pill = PanelContainer.new()
@@ -262,7 +278,7 @@ func _build_ui() -> void:
 	dl_scroll.add_child(_deck_list_box)
 
 	# Bottom JM1 Deck Code Transfer Module
-	left_vb.add_child(GraphicChrome.make_hatch_divider(ThemePalette.INDUSTRIAL_WHITE, 4.0))
+	left_vb.add_child(GraphicChrome.make_hatch_divider(ThemePalette.BONE_WHITE, 4.0))
 
 	var jm_hdr := HBoxContainer.new()
 	jm_hdr.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -272,10 +288,11 @@ func _build_ui() -> void:
 	jm_l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ThemePalette.style_mono_label(jm_l, 8, ThemePalette.TEXT_MUTED, true)
 	jm_hdr.add_child(jm_l)
-	jm_hdr.add_child(GraphicChrome.make_signal_barcode("JM1_TRANSFER", ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.28), 46.0, 9.0))
+	jm_hdr.add_child(GraphicChrome.make_signal_barcode("JM1_TRANSFER", ThemePalette.BONE_WHITE * Color(1, 1, 1, 0.28), 46.0, 9.0))
 
 	_code_edit = LineEdit.new()
 	_code_edit.placeholder_text = "JM1:... deck code"
+	_code_edit.text_submitted.connect(func(_text): _import_deck_code())
 	left_vb.add_child(_code_edit)
 
 	var code_hb := HBoxContainer.new()
@@ -285,13 +302,18 @@ func _build_ui() -> void:
 	var copy_btn := Button.new()
 	copy_btn.text = "COPY"
 	copy_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ThemePalette.apply_button_theme(copy_btn, ThemePalette.INDUSTRIAL_WHITE)
+	ThemePalette.apply_button_theme(copy_btn, ThemePalette.BONE_WHITE)
 	copy_btn.add_theme_font_size_override("font_size", 11)
 	copy_btn.pressed.connect(func():
+		var legal := WardeckValidator.validate(_current_deck, CardDB, WardeckValidator.budget_for(_current_deck))
+		if not legal["valid"]:
+			_show_error("Cannot share · " + str(legal["errors"][0]))
+			return
 		var code := WardeckValidator.encode_deck_code(_current_deck)
 		_code_edit.text = code
 		DisplayServer.clipboard_set(code)
 		_errors_lbl.text = "JM1 CODE COPIED TO CLIPBOARD"
+		_errors_lbl.tooltip_text = _errors_lbl.text
 		_errors_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_VOLT)
 	)
 	code_hb.add_child(copy_btn)
@@ -301,17 +323,7 @@ func _build_ui() -> void:
 	imp_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ThemePalette.apply_button_theme(imp_btn, ThemePalette.LINE_BRIGHT)
 	imp_btn.add_theme_font_size_override("font_size", 11)
-	imp_btn.pressed.connect(func():
-		var dec := WardeckValidator.decode_deck_code(_code_edit.text)
-		if dec.is_empty():
-			NoirAudio.play_sfx("error")
-			_errors_lbl.text = "INVALID JM1 CODE"
-			_errors_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_RED)
-			return
-		_current_deck = dec
-		ProfileStore.save_deck(_current_deck)
-		refresh()
-	)
+	imp_btn.pressed.connect(_import_deck_code)
 	code_hb.add_child(imp_btn)
 
 	# --- CENTER COLUMN: FILTER TAB RAIL + 5-COL UNIFORM CARD CATALOG ---
@@ -326,7 +338,7 @@ func _build_ui() -> void:
 	mid_vb.add_child(filt_hb)
 
 	_filter_btns.clear()
-	for ft in ["all", "unit", "hero", "facility", "tech", "tactic", "event", "gold", "merc"]:
+	for ft in ["all", "unit", "hero", "facility", "tech", "tactic", "event", "gold", "merc", "hq"]:
 		var fb := Button.new()
 		fb.text = "FAC" if ft == "facility" else ft.to_upper()
 		fb.custom_minimum_size = Vector2(0, 26)
@@ -351,23 +363,28 @@ func _build_ui() -> void:
 	)
 	filt_hb.add_child(unowned_chk)
 
-	var filt_sp := Control.new()
-	filt_sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	filt_hb.add_child(filt_sp)
+	var hint := Label.new()
+	hint.text = "TAP TO ADD · HOLD TO INSPECT" if DisplayServer.is_touchscreen_available() else "ADD · RIGHT-CLICK TO INSPECT"
+	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	hint.clip_text = true
+	ThemePalette.style_mono_label(hint, 8, ThemePalette.TEXT_MUTED)
+	filt_hb.add_child(hint)
 
-	var cat_scroll := ScrollContainer.new()
-	cat_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	cat_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	var cat_vb := cat_scroll.get_v_scroll_bar()
-	if cat_vb != null:
-		cat_vb.custom_minimum_size = Vector2(5, 0)
-	mid_vb.add_child(cat_scroll)
+	_catalog_scroll = ScrollContainer.new()
+	_catalog_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_catalog_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var cat_vb := _catalog_scroll.get_v_scroll_bar()
+	cat_vb.custom_minimum_size = Vector2(5, 0)
+	cat_vb.value_changed.connect(func(_value): _refresh_visible_cards())
+	_catalog_scroll.resized.connect(_refresh_visible_cards)
+	mid_vb.add_child(_catalog_scroll)
 
 	_catalog_grid = GridContainer.new()
 	_catalog_grid.columns = 5
 	_catalog_grid.add_theme_constant_override("h_separation", 7)
-	_catalog_grid.add_theme_constant_override("v_separation", 8)
-	cat_scroll.add_child(_catalog_grid)
+	_catalog_grid.add_theme_constant_override("v_separation", ROW_GAP)
+	_catalog_scroll.add_child(_catalog_grid)
 
 	# --- RIGHT COLUMN (262px): D/02 WARDECK ROSTER + COMPOSITION MATRIX ---
 	var right_panel := PanelContainer.new()
@@ -409,14 +426,14 @@ func _build_ui() -> void:
 	dc_scroll.add_child(_deck_cards_box)
 
 	# Bottom 4-Cell Coalition Composition Matrix (UNT | FAC | TCH | TAC)
-	r_vb.add_child(GraphicChrome.make_hatch_divider(ThemePalette.INDUSTRIAL_WHITE, 4.0))
+	r_vb.add_child(GraphicChrome.make_hatch_divider(ThemePalette.BONE_WHITE, 4.0))
 	var comp_hb := HBoxContainer.new()
 	comp_hb.add_theme_constant_override("separation", 4)
 	r_vb.add_child(comp_hb)
 	_comp_lbls.clear()
 	for spec in [
 		["unit", "UNT", ThemePalette.SIGNAL_VOLT],
-		["facility", "FAC", ThemePalette.INDUSTRIAL_WHITE],
+		["facility", "FAC", ThemePalette.BONE_WHITE],
 		["tech", "TCH", ThemePalette.SIGNAL_CYAN],
 		["combat", "TAC", ThemePalette.SIGNAL_AMBER],
 	]:
@@ -445,30 +462,49 @@ func _build_ui() -> void:
 		var cv := Label.new()
 		cv.text = "00"
 		cv.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		ThemePalette.style_title_label(cv, 17, ThemePalette.INDUSTRIAL_WHITE)
+		ThemePalette.style_title_label(cv, 17, ThemePalette.BONE_WHITE)
 		cv.remove_theme_color_override("font_shadow_color")
 		cvb.add_child(cv)
 		_comp_lbls[str(spec[0])] = cv
 
 	var chrome := GraphicChrome.new()
 	chrome.accent_color = ThemePalette.SIGNAL_VOLT
-	chrome.secondary_accent = ThemePalette.SIGNAL_ORANGE
+	chrome.secondary_accent = ThemePalette.SIGNAL_VOLT
 	chrome.show_bottom_ruler = true
 	chrome.sector_code = "ARCHITECT // 1-3 FACTION COALITION"
 	add_child(chrome)
 
 	_inspect_modal = CardInspectModal.new()
-	_inspect_modal.foil_crafted.connect(func(_cid): refresh())
 	add_child(_inspect_modal)
 
-	_sync_filter_tabs()
+
+func _show_error(message: String) -> void:
+	NoirAudio.play_sfx("error")
+	_errors_lbl.text = message
+	_errors_lbl.tooltip_text = message
+	_errors_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_RED)
+
+
+func _import_deck_code() -> void:
+	var deck := WardeckValidator.decode_deck_code(_code_edit.text)
+	if deck.is_empty():
+		_show_error("Invalid JM1 code.")
+		return
+	# Ownership is deliberately separate. Shared lists can be crafted later or
+	# taken to an All-Access table, but their cards and coalition must be valid.
+	var check := WardeckValidator.validate(deck, CardDB, WardeckValidator.budget_for(deck))
+	if not check["valid"]:
+		_show_error("Cannot load · " + str(check["errors"][0]))
+		return
+	_current_deck = deck
+	ProfileStore.save_deck(deck)
 
 
 func _sync_filter_tabs() -> void:
 	for ft in _filter_btns.keys():
 		var fb: Button = _filter_btns[ft]
 		var active := (str(ft) == _filter_type)
-		var fc := ThemePalette.SIGNAL_ORANGE if ft == "all" else ThemePalette.INDUSTRIAL_WHITE
+		var fc := ThemePalette.SIGNAL_VOLT if ft == "all" else ThemePalette.BONE_WHITE
 		if active:
 			ThemePalette.apply_solid_cta_button(fb, fc)
 			fb.add_theme_font_size_override("font_size", 10)
@@ -477,15 +513,17 @@ func _sync_filter_tabs() -> void:
 			fb.add_theme_font_size_override("font_size", 10)
 
 
-func _load_active_deck() -> void:
-	_current_deck = ProfileStore.get_active_deck()
-	refresh()
-
-
 func refresh() -> void:
 	ProfileStore.ensure_loaded()
 	if _current_deck.is_empty():
 		_current_deck = ProfileStore.get_active_deck()
+	# Earlier builds accepted malformed JM1 codes. Leave their saved copies
+	# untouched and offer a clean, editable draft instead of indexing bad data.
+	if WardeckValidator.format_error(_current_deck) != "":
+		_on_new_deck()
+		_show_error("Damaged Wardeck · Opened a new draft. The original is still saved.")
+		return
+	_budget_opt.select(WardeckValidator.BUDGETS.find(WardeckValidator.budget_for(_current_deck)))
 	_scrap_odo.set_meta("odo_val", int(ProfileStore.data.get("scrap", 0)))
 	_scrap_odo.queue_redraw()
 	_name_edit.text = str(_current_deck.get("name", "Custom Wardeck"))
@@ -496,7 +534,7 @@ func refresh() -> void:
 		var on := facs.has(fid)
 		b.set_pressed_no_signal(on)
 		if on:
-			ThemePalette.apply_solid_cta_button(b, ThemePalette.INDUSTRIAL_WHITE)
+			ThemePalette.apply_solid_cta_button(b, ThemePalette.BONE_WHITE)
 			b.add_theme_font_size_override("font_size", 11)
 		else:
 			ThemePalette.apply_button_theme(b, ThemePalette.LINE_CRISP)
@@ -546,9 +584,8 @@ func _on_faction_toggled(pressed: bool, fid: String) -> void:
 	if pressed:
 		if not facs.has(fid):
 			if facs.size() >= 3:
-				NoirAudio.play_sfx("error")
 				_faction_btns[fid].set_pressed_no_signal(false)
-				_errors_lbl.text = "MAX 3 FACTIONS PER COALITION"
+				_show_error("MAX 3 FACTIONS PER COALITION")
 				return
 			facs.append(fid)
 	else:
@@ -569,12 +606,14 @@ func _on_primary_selected(idx: int) -> void:
 
 func _on_hq_selected(idx: int) -> void:
 	_current_deck["hq_id"] = str(_hq_opt.get_item_metadata(idx))
+	_refresh_visible_cards()
 	_refresh_validation()
 
 
 func _on_new_deck() -> void:
 	_current_deck = {
-		"id": "deck_%d" % Time.get_unix_time_from_system(),
+		"id": "deck_%d" % int(Time.get_unix_time_from_system() * 1000000),
+		"budget": WardeckValidator.DEFAULT_BUDGET,
 		"name": "New Coalition",
 		"primary_faction": "riverine",
 		"factions": ["riverine"],
@@ -585,15 +624,15 @@ func _on_new_deck() -> void:
 
 
 func _refresh_deck_list() -> void:
-	for ch in _deck_list_box.get_children():
-		ch.queue_free()
+	_clear_children(_deck_list_box)
 	var decks: Array = ProfileStore.data.get("decks", [])
 	for i in range(decks.size()):
 		var d: Dictionary = decks[i]
 		var is_cur := str(d["id"]) == str(_current_deck.get("id", ""))
-		var val := WardeckValidator.validate(d, CardDB, 200)
+		var budget := WardeckValidator.budget_for(d)
+		var val := ProfileStore.validate_player_deck(d, budget)
 		var pts := int(val["stats"]["points"])
-		var facs: Array = d.get("factions", [])
+		var facs: Array = d["factions"] if d.get("factions") is Array else []
 
 		var hb := HBoxContainer.new()
 		hb.add_theme_constant_override("separation", 3)
@@ -601,6 +640,7 @@ func _refresh_deck_list() -> void:
 
 		var btn := Button.new()
 		btn.text = ""
+		btn.tooltip_text = "\n".join(val["errors"])
 		btn.custom_minimum_size = Vector2(0, 42)
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var accent := ThemePalette.SIGNAL_VOLT if is_cur else ThemePalette.LINE_BRIGHT
@@ -626,7 +666,7 @@ func _refresh_deck_list() -> void:
 		nl.clip_text = true
 		nl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		nl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		ThemePalette.style_header_label(nl, 12, ThemePalette.SIGNAL_VOLT if is_cur else ThemePalette.INDUSTRIAL_WHITE)
+		ThemePalette.style_header_label(nl, 12, ThemePalette.SIGNAL_VOLT if is_cur else ThemePalette.BONE_WHITE)
 		dvb.add_child(nl)
 
 		var sub_hb := HBoxContainer.new()
@@ -642,7 +682,7 @@ func _refresh_deck_list() -> void:
 			pip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			sub_hb.add_child(pip)
 		var pl := Label.new()
-		pl.text = "%03dP" % pts
+		pl.text = "%s%d/%dP" % ["" if val["valid"] else "DRAFT · ", pts, budget]
 		pl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		pl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		pl.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -652,7 +692,6 @@ func _refresh_deck_list() -> void:
 		btn.pressed.connect(func():
 			_current_deck = d.duplicate(true)
 			ProfileStore.set_active_deck(str(d["id"]))
-			refresh()
 		)
 		hb.add_child(btn)
 
@@ -662,23 +701,22 @@ func _refresh_deck_list() -> void:
 			del.custom_minimum_size = Vector2(26, 42)
 			ThemePalette.apply_button_theme(del, ThemePalette.SIGNAL_RED)
 			del.pressed.connect(func():
+				if str(d["id"]) == str(_current_deck.get("id", "")):
+					_current_deck = {}
 				ProfileStore.delete_deck(str(d["id"]))
-				_load_active_deck()
 			)
 			hb.add_child(del)
 
 
 func _rebuild_catalog() -> void:
-	for ch in _catalog_grid.get_children():
-		ch.queue_free()
+	var ids: Array[String] = []
+	var hq_ids: Array[String] = []
 	var facs: Array = _current_deck.get("factions", [])
-	var primary := str(_current_deck.get("primary_faction", ""))
-
 	for card in CardDB.card_list:
 		var ct := str(card.get("card_type", ""))
-		if ct == "hq":
-			continue
 		var cf := str(card.get("faction", ""))
+		if ct == "hq" and cf != _current_deck["primary_faction"]:
+			continue
 		var gold_facs: Array = card.get("coalition_factions", [])
 		var is_gold := gold_facs.size() >= 2
 		var is_merc := (cf == "neutral")
@@ -701,87 +739,121 @@ func _rebuild_catalog() -> void:
 			continue
 
 		var cid := str(card["id"])
-		var owned := ProfileStore.get_owned_count(cid)
-		var foils := ProfileStore.get_foil_count(cid)
-		if not _show_unowned and owned <= 0:
-			continue
+		if _show_unowned or ProfileStore.get_owned_count(cid) > 0:
+			if ct == "hq":
+				hq_ids.append(cid)
+			else:
+				ids.append(cid)
+	# HQs use a separate slot and never count towards the main roster.
+	ids.append_array(hq_ids)
 
-		var tier_ok := WardeckValidator.is_card_legal_for_coalition(card, facs, primary)
-		var in_deck := _count_in_deck(cid)
-		var max_c := 1 if bool(card.get("unique", false)) else 3
+	# Empty cells keep the scrollbar and grid stable without instantiating a
+	# CardWidget (and its art and foil shaders) for the entire collection.
+	if ids != _catalog_ids:
+		_catalog_ids.clear()
+		_rendered_cells.clear()
+		_clear_children(_catalog_grid)
+		_catalog_scroll.scroll_vertical = 0
+		for cid in ids:
+			var cell := VBoxContainer.new()
+			cell.custom_minimum_size = CELL_SIZE
+			cell.add_theme_constant_override("separation", 2)
+			_catalog_grid.add_child(cell)
+		_catalog_ids = ids
+	_refresh_visible_cards()
 
-		var cell := VBoxContainer.new()
-		cell.add_theme_constant_override("separation", 2)
-		_catalog_grid.add_child(cell)
 
-		var badge := "LOCKED" if not tier_ok else ""
-		var cw := CardWidget.new()
-		cw.tooltip_text = "Left-click to add to deck · Right-click to inspect in 3D"
-		cw.setup(card, -1, in_deck > 0, badge, true, foils > 0, false)
-		cw.card_clicked.connect(func(_c, _i):
-			if tier_ok:
-				_add_card_to_deck(cid)
+func _clear_children(parent: Node) -> void:
+	for child in parent.get_children():
+		parent.remove_child(child)
+		child.queue_free()
+
+
+func _refresh_visible_cards() -> void:
+	if _catalog_ids.is_empty():
+		return
+	# One extra row on either side makes scrolling into the next row seamless.
+	var step := CELL_SIZE.y + ROW_GAP
+	var offset := _catalog_scroll.scroll_vertical
+	var first := maxi(0, floori(offset / step) - 1) * _catalog_grid.columns
+	var end := (ceili((offset + _catalog_scroll.size.y) / step) + 1) * _catalog_grid.columns
+	for index in _rendered_cells.keys():
+		if index < first or index >= end:
+			_clear_children(_catalog_grid.get_child(index))
+			_rendered_cells.erase(index)
+	for index in range(first, mini(end, _catalog_ids.size())):
+		_refresh_cell(index)
+
+
+func _refresh_cell(index: int) -> void:
+	var cid := _catalog_ids[index]
+	var card := CardDB.get_card(cid)
+	var owned := ProfileStore.get_owned_count(cid)
+	var foils := ProfileStore.get_foil_count(cid)
+	var is_hq: bool = card.get("card_type") == "hq"
+	var in_deck := int(_current_deck["hq_id"] == cid) if is_hq else _count_in_deck(cid)
+	var tier_ok := WardeckValidator.is_card_legal_for_coalition(card, _current_deck["factions"], _current_deck["primary_faction"])
+	var max_c := 1 if bool(card.get("unique", false)) else 3
+	var cost := int(ProfileStore.CRAFT_COST.get(str(card.get("rarity", "common")), 60))
+	var can_afford := int(ProfileStore.data["scrap"]) >= cost
+	var state := [owned, foils, in_deck, tier_ok, can_afford]
+	if _rendered_cells.get(index, []) == state:
+		return
+	_rendered_cells[index] = state
+	var cell := _catalog_grid.get_child(index)
+	_clear_children(cell)
+
+	var badge := "LOCKED" if not tier_ok else ""
+	var cw := CardWidget.new()
+	cw.tooltip_text = "Left-click to add to deck · Right-click to inspect in 3D" if tier_ok else "Unavailable at this coalition tier · Right-click to inspect"
+	if is_hq:
+		cw.tooltip_text = "Left-click to set HQ · Right-click to inspect in 3D"
+	cw.setup(card, -1, in_deck > 0, badge, foils > 0)
+	cw.mouse_filter = Control.MOUSE_FILTER_PASS
+	cw.card_clicked.connect(func(_c, _i):
+		if tier_ok:
+			_add_card_to_deck(cid)
+	)
+	cw.card_inspect_requested.connect(func(cd, fl): _inspect_modal.show_card(cd, fl, true))
+	cell.add_child(cw)
+
+	if owned < max_c:
+		var craft := Button.new()
+		craft.text = "IN %d · OWN %d · CRAFT %d" % [in_deck, owned, cost]
+		craft.tooltip_text = "%d in deck · %d/%d owned. Craft another copy for %d Scrap." % [in_deck, owned, max_c, cost]
+		craft.custom_minimum_size = Vector2(0, FOOTER_HEIGHT)
+		ThemePalette.apply_button_theme(craft, ThemePalette.BONE_WHITE)
+		craft.add_theme_font_size_override("font_size", 8)
+		craft.disabled = not can_afford
+		craft.pressed.connect(func():
+			var result := ProfileStore.craft_card(cid)
+			if result["ok"]:
+				NoirAudio.play_sfx("pack")
+			else:
+				_show_error(result["error"])
 		)
-		cw.card_inspect_requested.connect(func(cd, fl): _inspect_modal.show_card(cd, fl, true))
-		cell.add_child(cw)
-
-		# Uniform 22px Swiss Footer Strip under EVERY card so all 5 grid rows stay razor-aligned!
-		if owned == 0:
-			var ccost := int(ProfileStore.CRAFT_COST.get(str(card.get("rarity", "common")), 60))
-			var cr_b := Button.new()
-			cr_b.text = "+ CRAFT // %d" % ccost
-			cr_b.custom_minimum_size = Vector2(0, 22)
-			ThemePalette.apply_button_theme(cr_b, ThemePalette.INDUSTRIAL_WHITE)
-			cr_b.add_theme_font_size_override("font_size", 9)
-			cr_b.pressed.connect(func():
-				var r := ProfileStore.craft_card(cid)
-				if r["ok"]:
-					NoirAudio.play_sfx("pack")
-					refresh()
-				else:
-					NoirAudio.play_sfx("error")
-					_errors_lbl.text = str(r.get("error", "")).to_upper()
-					_errors_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_RED)
-			)
-			cell.add_child(cr_b)
-		else:
-			var foot := PanelContainer.new()
-			foot.custom_minimum_size = Vector2(0, 22)
-			var fsb := StyleBoxFlat.new()
-			fsb.bg_color = Color(0.04, 0.056, 0.044, 0.92) if in_deck > 0 else Color(0.025, 0.034, 0.042, 0.86)
-			fsb.border_color = ThemePalette.SIGNAL_VOLT * Color(1, 1, 1, 0.55) if in_deck > 0 else ThemePalette.LINE_FAINT
-			fsb.set_border_width_all(1)
-			fsb.content_margin_left = 6
-			fsb.content_margin_right = 6
-			fsb.content_margin_top = 2
-			fsb.content_margin_bottom = 2
-			foot.add_theme_stylebox_override("panel", fsb)
-			cell.add_child(foot)
-
-			var fhb := HBoxContainer.new()
-			fhb.alignment = BoxContainer.ALIGNMENT_CENTER
-			foot.add_child(fhb)
-
-			var fl1 := Label.new()
-			fl1.text = "IN DECK %d/%d" % [in_deck, max_c] if in_deck > 0 else "OWNED %d" % owned
-			fl1.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			ThemePalette.style_mono_label(fl1, 8, ThemePalette.SIGNAL_VOLT if in_deck > 0 else ThemePalette.TEXT_MUTED, true)
-			fhb.add_child(fl1)
-
-			if foils > 0:
-				var fl2 := Label.new()
-				fl2.text = "★ HOLO"
-				ThemePalette.style_mono_label(fl2, 8, ThemePalette.SIGNAL_AMBER, true)
-				fhb.add_child(fl2)
+		cell.add_child(craft)
+	else:
+		var foot := Label.new()
+		foot.text = "IN %d/%d · OWN %d%s" % [in_deck, max_c, owned, " · ★ HOLO" if foils > 0 else ""]
+		foot.custom_minimum_size = Vector2(0, FOOTER_HEIGHT)
+		foot.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		foot.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		ThemePalette.style_mono_label(foot, 8, ThemePalette.SIGNAL_VOLT if in_deck > 0 else ThemePalette.TEXT_MUTED, true)
+		cell.add_child(foot)
 
 
-func _rebuild_deck_roster() -> void:
+func _rebuild_deck_roster(changed_id: String = "") -> void:
 	for ch in _deck_cards_box.get_children():
+		if changed_id != "" and ch.get_meta("card_id") != changed_id:
+			continue
+		_deck_cards_box.remove_child(ch)
 		ch.queue_free()
 
 	var counts := {"unit": 0, "facility": 0, "tech": 0, "combat": 0}
 	var total_cards := 0
 
+	var row := 0
 	for entry in _current_deck.get("cards", []):
 		var cid := str(entry["id"])
 		var cnt := int(entry["count"])
@@ -789,7 +861,7 @@ func _rebuild_deck_roster() -> void:
 			continue
 		var card := CardDB.get_card(cid)
 		if card.is_empty():
-			continue
+			card = {"name": "Unknown · " + cid, "deck_points": 0, "faction": "neutral"}
 		total_cards += cnt
 		var ct := str(card.get("card_type", "unit"))
 		if ct in ["unit", "hero"]:
@@ -801,6 +873,9 @@ func _rebuild_deck_roster() -> void:
 		else:
 			counts["combat"] = int(counts["combat"]) + cnt
 
+		row += 1
+		if changed_id != "" and cid != changed_id:
+			continue
 		var fcol := ThemePalette.faction_color(str(card["faction"]))
 		var has_foil := ProfileStore.get_foil_count(cid) > 0
 		var pts_sum := int(card["deck_points"]) * cnt
@@ -810,16 +885,18 @@ func _rebuild_deck_roster() -> void:
 		btn.text = ""
 		btn.custom_minimum_size = Vector2(0, 28)
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var r_norm := ThemePalette.make_button_style(ThemePalette.INDUSTRIAL_WHITE, false, false)
+		var r_norm := ThemePalette.make_button_style(ThemePalette.BONE_WHITE, false, false)
 		r_norm.border_color = ThemePalette.LINE_FAINT
 		r_norm.set_border_width_all(1)
 		r_norm.border_width_left = 1
-		var r_hov := ThemePalette.make_button_style(ThemePalette.SIGNAL_ORANGE, true, false)
+		var r_hov := ThemePalette.make_button_style(ThemePalette.SIGNAL_VOLT, true, false)
 		btn.add_theme_stylebox_override("normal", r_norm)
 		btn.add_theme_stylebox_override("hover", r_hov)
 		btn.add_theme_stylebox_override("pressed", r_hov)
 		btn.pressed.connect(func(): _remove_card_from_deck(cid))
+		btn.set_meta("card_id", cid)
 		_deck_cards_box.add_child(btn)
+		_deck_cards_box.move_child(btn, row - 1)
 
 		var pad := MarginContainer.new()
 		pad.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -858,7 +935,7 @@ func _rebuild_deck_roster() -> void:
 		ql.text = "%dx" % cnt
 		ql.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		ql.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		ThemePalette.style_mono_label(ql, 8, ThemePalette.INDUSTRIAL_WHITE, true)
+		ThemePalette.style_mono_label(ql, 8, ThemePalette.BONE_WHITE, true)
 		q_p.add_child(ql)
 
 		var nl := Label.new()
@@ -867,7 +944,7 @@ func _rebuild_deck_roster() -> void:
 		nl.clip_text = true
 		nl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		nl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		ThemePalette.style_header_label(nl, 12, ThemePalette.INDUSTRIAL_WHITE)
+		ThemePalette.style_header_label(nl, 12, ThemePalette.BONE_WHITE)
 		rhb.add_child(nl)
 
 		var pl := Label.new()
@@ -883,7 +960,7 @@ func _rebuild_deck_roster() -> void:
 			pl.add_theme_color_override("font_color", ThemePalette.BG_CARBON)
 		)
 		btn.mouse_exited.connect(func():
-			nl.add_theme_color_override("font_color", ThemePalette.INDUSTRIAL_WHITE)
+			nl.add_theme_color_override("font_color", ThemePalette.BONE_WHITE)
 			pl.add_theme_color_override("font_color", ThemePalette.TEXT_MUTED)
 		)
 
@@ -893,17 +970,21 @@ func _rebuild_deck_roster() -> void:
 
 
 func _refresh_validation() -> void:
-	var val := WardeckValidator.validate(_current_deck, CardDB, 200, ProfileStore.data.get("owned_cards", {}), true)
+	var budget := WardeckValidator.budget_for(_current_deck)
+	var val := ProfileStore.validate_player_deck(_current_deck, budget)
 	var st: Dictionary = val["stats"]
 	var pts := int(st["points"])
 	var mode_name := "MONO (+1D)" if int(st["coalition_size"]) == 1 else ("DUAL" if int(st["coalition_size"]) == 2 else "TRI (T1–T2)")
-	_status_lbl.text = "%s · %02d/30–45 · %03d/200P" % [mode_name, int(st["card_count"]), pts]
+	_status_lbl.text = "%s · %02d/30–45 · %03d/%dP" % [mode_name, int(st["card_count"]), pts, budget]
 
-	_pts_bar.set_meta("slat_filled", clampi(int(round(float(pts) / 10.0)), 0, 20))
+	_pts_bar.set_meta("slat_filled", clampi(roundi(20.0 * pts / budget), 0, 20))
 	_pts_bar.set_meta("slat_total", 20)
 	_pts_bar.queue_redraw()
 
 	var lsb: StyleBoxFlat = _legal_pill.get_theme_stylebox("panel").duplicate()
+	_save_btn.text = "SAVE DECK" if val["valid"] else "SAVE DRAFT"
+	_save_btn.tooltip_text = "Save as active Wardeck." if val["valid"] else "Save for editing. Fix the listed errors before playing Solo."
+	_errors_lbl.tooltip_text = "\n".join(val["errors"])
 	if val["valid"]:
 		lsb.bg_color = ThemePalette.SIGNAL_VOLT
 		_legal_lbl.text = "LEGAL"
@@ -927,6 +1008,14 @@ func _count_in_deck(cid: String) -> int:
 
 func _add_card_to_deck(cid: String) -> void:
 	var card := CardDB.get_card(cid)
+	if card.get("card_type") == "hq":
+		for i in range(_hq_opt.item_count):
+			if _hq_opt.get_item_metadata(i) == cid:
+				_hq_opt.select(i)
+				_on_hq_selected(i)
+				NoirAudio.play_sfx("click")
+				break
+		return
 	var max_c := 1 if bool(card.get("unique", false)) else 3
 	if _count_in_deck(cid) >= max_c:
 		NoirAudio.play_sfx("error")
@@ -940,9 +1029,7 @@ func _add_card_to_deck(cid: String) -> void:
 	if not updated:
 		_current_deck["cards"].append({"id": cid, "count": 1})
 	NoirAudio.play_sfx("click")
-	_rebuild_catalog()
-	_rebuild_deck_roster()
-	_refresh_validation()
+	_card_count_changed(cid)
 
 
 func _remove_card_from_deck(cid: String) -> void:
@@ -953,6 +1040,12 @@ func _remove_card_from_deck(cid: String) -> void:
 				_current_deck["cards"].remove_at(i)
 			break
 	NoirAudio.play_sfx("click")
-	_rebuild_catalog()
-	_rebuild_deck_roster()
+	_card_count_changed(cid)
+
+
+func _card_count_changed(cid: String) -> void:
+	var index := _catalog_ids.find(cid)
+	if _rendered_cells.has(index):
+		_refresh_cell(index)
+	_rebuild_deck_roster(cid)
 	_refresh_validation()

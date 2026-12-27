@@ -1,16 +1,9 @@
 class_name HexBoardView
 extends Control
 
-## High-craft textured tactical hex map canvas for Vespera-IV.
-## Features:
-## - Deterministic rotated UV-mapped painted terrain textures with subtle inner shading
-## - Clean outer-boundary Supply Perimeter frontier (zero noisy double-hex clutter)
-## - Zero-collision spatial zones per hex (dedicated zones for portraits, HP bars, resource chips, VP)
-## - Crisp enlarged HQ / Enclave / Army portrait medallions with vector hero stars (never "0")
-## - Auto-centering on viewport resize with zoom/pan controls
+## Renders only the player projection. All hit testing is in local canvas space.
 
 signal hex_clicked(tile_key: String, button_index: int)
-signal hex_hovered(tile_key: String)
 signal board_event_visualized(ev: Dictionary)
 
 var view: Dictionary = {}
@@ -35,12 +28,13 @@ var hex_radius: float = 44.0
 var zoom: float = 1.0
 var pan_offset: Vector2 = Vector2.ZERO
 var _dragging: bool = false
+var _drag_moved := false
 var _last_drag_pos: Vector2 = Vector2.ZERO
 var _centered_once: bool = false
 var _user_panned: bool = false
 var _pulse_time: float = 0.0
 var _last_event_seq: int = 0
-var _active_fx: Array[Dictionary] = [] # {type, actor, from_key, to_key, card_id, age, duration}
+var _active_fx: Array[Dictionary] = [] # {type, actor, from_key, to_key, age, duration}
 var _rotated_hex_uvs: Array[PackedVector2Array] = []
 var _portrait_hex_uvs: PackedVector2Array
 var _center_crop_uvs: PackedVector2Array
@@ -51,6 +45,10 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_build_uv_tables()
 	resized.connect(_on_resized)
+	mouse_exited.connect(func():
+		hovered_key = ""
+		queue_redraw()
+	)
 
 
 func _build_uv_tables() -> void:
@@ -101,7 +99,6 @@ func set_view(new_view: Dictionary) -> void:
 	if not _centered_once and not view.is_empty() and size.x > 50.0 and size.y > 50.0:
 		center_board()
 		_centered_once = true
-	# Ingest newly emitted visible board events to animate AI & player moves smoothly!
 	var evs: Array = view.get("recent_events", [])
 	for ev in evs:
 		var sq: int = int(ev.get("seq", 0))
@@ -114,7 +111,6 @@ func set_view(new_view: Dictionary) -> void:
 					"actor": int(ev.get("actor", 0)),
 					"from_key": str(ev.get("from_key", "")),
 					"to_key": str(ev.get("to_key", "")),
-					"card_id": str(ev.get("card_id", "")),
 					"age": 0.0,
 					"duration": 1.65 if et in ["move", "stage_assault", "reinforce"] else 1.25,
 				})
@@ -179,8 +175,10 @@ func _gui_input(event: InputEvent) -> void:
 			_zoom_at(event.position, 0.89)
 		elif event.button_index == MOUSE_BUTTON_MIDDLE or event.button_index == MOUSE_BUTTON_RIGHT:
 			_dragging = event.pressed
-			_last_drag_pos = event.position
-			if event.button_index == MOUSE_BUTTON_RIGHT and not event.pressed:
+			if event.pressed:
+				_drag_moved = false
+				_last_drag_pos = event.position
+			elif event.button_index == MOUSE_BUTTON_RIGHT and not _drag_moved:
 				var tk := _pick_hex(event.position)
 				if tk != "":
 					hex_clicked.emit(tk, MOUSE_BUTTON_RIGHT)
@@ -192,6 +190,10 @@ func _gui_input(event: InputEvent) -> void:
 				queue_redraw()
 	elif event is InputEventMouseMotion:
 		if _dragging:
+			# A pan must not also dispatch a right click that cancels targeting.
+			if not _drag_moved and event.position.distance_to(_last_drag_pos) < 4.0:
+				return
+			_drag_moved = true
 			pan_offset += event.position - _last_drag_pos
 			_last_drag_pos = event.position
 			_user_panned = true
@@ -200,8 +202,6 @@ func _gui_input(event: InputEvent) -> void:
 			var tk := _pick_hex(event.position)
 			if tk != hovered_key:
 				hovered_key = tk
-				if tk != "":
-					hex_hovered.emit(tk)
 				queue_redraw()
 
 
@@ -243,8 +243,6 @@ func _draw() -> void:
 	var font_hdr: Font = ThemePalette.font_display if ThemePalette.font_display != null else ThemeDB.fallback_font
 	var font_mono: Font = ThemePalette.font_mono if ThemePalette.font_mono != null else ThemeDB.fallback_font
 	var tiles: Dictionary = view["map"]["tiles"]
-	var map_w := int(view["map"]["width"])
-	var map_h := int(view["map"]["height"])
 	var r := hex_radius * zoom
 	var viewer := int(view.get("viewer", 0))
 
@@ -292,51 +290,18 @@ func _draw() -> void:
 			var seam := Color(0.32, 0.46, 0.54, 0.34) if fog == "visible" else Color(0.14, 0.20, 0.25, 0.32)
 			_draw_closed_hex(poly, seam, 1.0)
 
-	# PASS 2: Clean Outer Supply Perimeter Frontier (draw ONLY boundary edges touching non-supplied hexes!)
-	var supply_col := Color(0.0, 0.90, 0.72, 0.52)
-	for k in supplied_hexes.keys():
-		if not tiles.has(k):
-			continue
-		var pos := HexMath.parse_key(k)
-		var c := HexMath.hex_to_pixel(pos, hex_radius) * zoom + pan_offset
-		var poly := HexMath.hex_polygon(c, r - 2.0)
-		var dirs: Array = HexMath.ODD_ROW_DIRS if (pos.y & 1) == 1 else HexMath.EVEN_ROW_DIRS
-		# Map each of the 6 hex edges (vertex i -> vertex (i+1)%6) to its matching neighbor direction!
-		# Pointy-top vertices start at -30 deg (NE-E), 30 deg (SE-E), 90 deg (S), 150 deg (SW), 210 deg (NW), 270 deg (N)
-		# Edge 0 (v0->v1): East (+1,0) | Edge 1 (v1->v2): SE | Edge 2 (v2->v3): SW | Edge 3 (v3->v4): West | Edge 4 (v4->v5): NW | Edge 5 (v5->v0): NE
-		var edge_to_dir_idx := [0, 5, 4, 3, 2, 1]
-		for ei in range(6):
-			var nb: Vector2i = pos + dirs[edge_to_dir_idx[ei]]
-			var nk := HexMath.key(nb)
-			if nb.x < 0 or nb.x >= map_w or nb.y < 0 or nb.y >= map_h or not supplied_hexes.has(nk):
-				draw_line(poly[ei], poly[(ei + 1) % 6], supply_col, 2.0, true)
+	_draw_boundary(tiles, supplied_hexes, r - 2.0, Color(0.0, 0.90, 0.72, 0.52))
+	_draw_boundary(tiles, range_highlights, r - 2.4, Color(0.0, 0.90, 1.0, 0.56))
 
-	# PASS 2B: Clean Outer Weapon-Range Perimeter Contour for Selected Ranged Units / Ballistic Silos (zero interior clutter!)
-	if not range_highlights.is_empty():
-		var rng_col := Color(0.0, 0.90, 1.0, 0.56)
-		var edge_to_dir_r := [0, 5, 4, 3, 2, 1]
-		for rk in range_highlights.keys():
-			if not tiles.has(rk):
-				continue
-			var rpos := HexMath.parse_key(rk)
-			var rc := HexMath.hex_to_pixel(rpos, hex_radius) * zoom + pan_offset
-			var rpoly := HexMath.hex_polygon(rc, r - 2.4)
-			var rdirs: Array = HexMath.ODD_ROW_DIRS if (rpos.y & 1) == 1 else HexMath.EVEN_ROW_DIRS
-			for ei in range(6):
-				var rnb: Vector2i = rpos + rdirs[edge_to_dir_r[ei]]
-				var rnk := HexMath.key(rnb)
-				if rnb.x < 0 or rnb.x >= map_w or rnb.y < 0 or rnb.y >= map_h or not range_highlights.has(rnk):
-					draw_line(rpoly[ei], rpoly[(ei + 1) % 6], rng_col, 2.0, true)
-
-	# PASS 3: Tactical Move / Deploy / Attack / Covert Highlights (sleek subtle washes so terrain & tokens stay crystal-clear!)
+	# Action highlights
 	for k in tiles.keys():
 		var t: Dictionary = tiles[k]
 		var pos := Vector2i(int(t["x"]), int(t["y"]))
 		var c := HexMath.hex_to_pixel(pos, hex_radius) * zoom + pan_offset
 		var poly := HexMath.hex_polygon(c, r - 1.4)
 		if deploy_highlights.has(k):
-			draw_colored_polygon(poly, ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.14))
-			_draw_closed_hex(poly, ThemePalette.INDUSTRIAL_WHITE * Color(1, 1, 1, 0.78), 1.4)
+			draw_colored_polygon(poly, ThemePalette.BONE_WHITE * Color(1, 1, 1, 0.14))
+			_draw_closed_hex(poly, ThemePalette.BONE_WHITE * Color(1, 1, 1, 0.78), 1.4)
 		if move_highlights.has(k):
 			draw_colored_polygon(poly, ThemePalette.SIGNAL_VOLT * Color(1, 1, 1, 0.12))
 			_draw_closed_hex(poly, ThemePalette.SIGNAL_VOLT * Color(1, 1, 1, 0.62), 1.2)
@@ -386,7 +351,6 @@ func _draw() -> void:
 		var is_occupied := (not fac.is_empty()) or (not enc.is_empty()) or has_army
 		var is_grove := bool(t.get("is_grove", false))
 
-		# 4a. Contested Amber-Resin Grove Tactical Marker (Sleek corner chevrons — NEVER bare debug circles!)
 		if is_grove:
 			_draw_grove_beacon(c, r, t, fog, viewer, is_occupied, font_mono)
 
@@ -402,7 +366,6 @@ func _draw() -> void:
 		if has_army:
 			_draw_army_token(c, r, armies_by_key[k], viewer, font_hdr)
 
-		# 4e. Resource Node Chip (Strictly inside hex chord, zero overhang or token collision!)
 		var res: Dictionary = t.get("resource", {})
 		if fog != "unexplored" and not res.is_empty():
 			_draw_resource_chip(c, r, res, fac, viewer, is_occupied, font_mono)
@@ -411,13 +374,10 @@ func _draw() -> void:
 		if fog != "unexplored" and MatchEngine.is_tile_smoked(t):
 			_draw_smoke_screen(c, r, font_mono)
 
-	# PASS 4.5: Persistent Pulsing Contested Battles & Directional Assault Vector Arrows!
 	_draw_contested_battles(tiles, r, viewer, font_mono)
 
-	# PASS 4.75: Animated AI / Player Move Glides, Trajectory Arrows & Action FX!
 	_draw_active_event_fx(tiles, r, viewer)
 
-	# PASS 5: Hover & Surgical Selection Reticle (drawn cleanly on top, strictly inside hex boundary!)
 	if hovered_key != "" and hovered_key != selected_key and tiles.has(hovered_key):
 		var hp_pos := HexMath.parse_key(hovered_key)
 		var hc := HexMath.hex_to_pixel(hp_pos, hex_radius) * zoom + pan_offset
@@ -428,7 +388,6 @@ func _draw() -> void:
 		var sc := HexMath.hex_to_pixel(sp_pos, hex_radius) * zoom + pan_offset
 		var spoly := HexMath.hex_polygon(sc, r - 1.8)
 		_draw_closed_hex(spoly, ThemePalette.SIGNAL_VOLT * Color(1, 1, 1, 0.85), 2.2)
-		# Crisp internal vertex accent chevrons (no lines sticking into neighboring hexes!)
 		for i in range(6):
 			var v0: Vector2 = spoly[i]
 			var v_prev: Vector2 = spoly[(i + 5) % 6]
@@ -440,37 +399,52 @@ func _draw() -> void:
 	_draw_tutorial_guides(tiles, r, font_mono)
 
 
+func _draw_boundary(tiles: Dictionary, area: Dictionary, radius: float, color: Color) -> void:
+	# Polygon edges run E, SE, SW, W, NW, NE. HexMath directions run in reverse.
+	const EDGE_TO_DIRECTION := [0, 5, 4, 3, 2, 1]
+	for tile_key in area:
+		if not tiles.has(tile_key):
+			continue
+		var position_hex := HexMath.parse_key(tile_key)
+		var center := HexMath.hex_to_pixel(position_hex, hex_radius) * zoom + pan_offset
+		var polygon := HexMath.hex_polygon(center, radius)
+		var directions: Array = HexMath.ODD_ROW_DIRS if (position_hex.y & 1) == 1 else HexMath.EVEN_ROW_DIRS
+		for edge in 6:
+			var neighbor: Vector2i = position_hex + directions[EDGE_TO_DIRECTION[edge]]
+			if not area.has(HexMath.key(neighbor)):
+				draw_line(polygon[edge], polygon[(edge + 1) % 6], color, 2.0, true)
+
+
 func _draw_tutorial_guides(tiles: Dictionary, r: float, font_mono: Font) -> void:
 	if tutorial_active_hex == "" and tutorial_arrow_from == "":
 		return
 	var p := 0.5 + 0.5 * sin(_pulse_time * 5.2)
-	var orange := ThemePalette.SIGNAL_ORANGE
+	var accent := ThemePalette.SIGNAL_VOLT
 
 	if tutorial_arrow_from != "" and tutorial_arrow_to != "" and tiles.has(tutorial_arrow_from) and tiles.has(tutorial_arrow_to):
 		var fc := _hex_center(tutorial_arrow_from)
 		var tc := _hex_center(tutorial_arrow_to)
-		_draw_vector_arrow(fc, tc, orange, 3.6, true)
+		_draw_vector_arrow(fc, tc, accent, 3.6, true)
 
 	if tutorial_active_hex != "" and tiles.has(tutorial_active_hex):
 		var c := _hex_center(tutorial_active_hex)
 		var outer_r := r + 2.0 + p * 5.5
 		var inner_poly := HexMath.hex_polygon(c, r - 1.2)
 		var outer_poly := HexMath.hex_polygon(c, outer_r)
-		draw_colored_polygon(inner_poly, Color(orange.r, orange.g, orange.b, 0.16 + 0.14 * p))
-		_draw_closed_hex(outer_poly, Color(orange.r, orange.g, orange.b, 0.45 + 0.45 * p), 2.4)
-		_draw_closed_hex(inner_poly, orange, 3.0)
-		# Crisp Industrial White vertex ticks for unmistakable target lock
+		draw_colored_polygon(inner_poly, Color(accent.r, accent.g, accent.b, 0.16 + 0.14 * p))
+		_draw_closed_hex(outer_poly, Color(accent.r, accent.g, accent.b, 0.45 + 0.45 * p), 2.4)
+		_draw_closed_hex(inner_poly, accent, 3.0)
 		for i in range(6):
 			var v0: Vector2 = inner_poly[i]
 			var vp: Vector2 = inner_poly[(i + 5) % 6]
 			var vn: Vector2 = inner_poly[(i + 1) % 6]
-			draw_line(v0, v0.lerp(vp, 0.28), ThemePalette.INDUSTRIAL_WHITE, 2.4, true)
-			draw_line(v0, v0.lerp(vn, 0.28), ThemePalette.INDUSTRIAL_WHITE, 2.4, true)
+			draw_line(v0, v0.lerp(vp, 0.28), ThemePalette.BONE_WHITE, 2.4, true)
+			draw_line(v0, v0.lerp(vn, 0.28), ThemePalette.BONE_WHITE, 2.4, true)
 		if tutorial_beacon_text != "":
 			var pw := maxf(84.0, float(tutorial_beacon_text.length()) * 6.8 + 18.0)
 			var ph := 18.0
 			var pill := Rect2(Vector2(c.x - pw * 0.5, c.y - r - 22.0 - p * 3.5), Vector2(pw, ph))
-			draw_rect(pill, orange, true)
+			draw_rect(pill, accent, true)
 			draw_rect(pill, ThemePalette.BG_CARBON, false, 1.2)
 			draw_string(font_mono, Vector2(pill.position.x, pill.position.y + 13.0), "▼ " + tutorial_beacon_text, HORIZONTAL_ALIGNMENT_CENTER, int(pw), 9, ThemePalette.BG_CARBON)
 
@@ -497,26 +471,24 @@ func _draw_grove_beacon(c: Vector2, r: float, t: Dictionary, fog: String, viewer
 		draw_line(v, v.lerp(vn, 0.26), chev_col, 2.2, true)
 
 	if fog == "unexplored":
-		# Orbital scan telemetry tag centered cleanly inside unexplored fog hex
-		var pw := 44.0 * zoom
-		var ph := 14.0 * zoom
+		var pw := maxf(30, 44.0 * zoom)
+		var ph := maxf(11, 14.0 * zoom)
 		var pill := Rect2(c - Vector2(pw * 0.5, ph * 0.5), Vector2(pw, ph))
 		draw_rect(pill, Color(0.03, 0.06, 0.09, 0.86), true)
 		draw_rect(pill, g_col * Color(1, 1, 1, 0.72), false, 1.0)
 		draw_string(font_mono, pill.position + Vector2(0, ph - 3.2 * zoom), "GROVE", HORIZONTAL_ALIGNMENT_CENTER, int(pw), int(maxf(8, 9 * zoom)), g_col)
 	elif not is_occupied:
-		# Explored empty Grove: compact +1VP tag cleanly inside upper interior chord (cyan = unheld!)
-		var pw := 30.0 * zoom
-		var ph := 12.0 * zoom
+		# Groves count toward a majority. A held grove alone does not guarantee VP.
+		var pw := maxf(30, 42.0 * zoom)
+		var ph := maxf(11, 13.0 * zoom)
 		var pill := Rect2(Vector2(c.x - pw * 0.5, c.y - r * 0.56), Vector2(pw, ph))
 		draw_rect(pill, Color(0.03, 0.05, 0.07, 0.90), true)
 		draw_rect(pill, g_col, false, 1.0)
-		draw_string(font_mono, pill.position + Vector2(0, ph - 2.6 * zoom), "+1VP", HORIZONTAL_ALIGNMENT_CENTER, int(pw), int(maxf(8, 8.5 * zoom)), g_col)
+		draw_string(font_mono, pill.position + Vector2(0, ph - 2.6 * zoom), "GROVE", HORIZONTAL_ALIGNMENT_CENTER, int(pw), int(maxf(8, 9.0 * zoom)), g_col)
 	elif g_owner >= 0 or g_contested:
-		# Occupied Grove actively scoring VP (or contested): crisp badge tucked at upper chord so active VP control is unmistakable!
-		var btxt := "0VP" if g_contested else "+1VP"
-		var pw2 := 30.0 * zoom
-		var ph2 := 11.5 * zoom
+		var btxt := "TIED" if g_contested else "HELD"
+		var pw2 := maxf(26, 34.0 * zoom)
+		var ph2 := maxf(10, 12.0 * zoom)
 		var pill2 := Rect2(Vector2(c.x - pw2 * 0.5, c.y - r * 0.84), Vector2(pw2, ph2))
 		draw_rect(pill2, g_col, true)
 		draw_rect(pill2, ThemePalette.BG_CARBON, false, 1.0)
@@ -526,13 +498,12 @@ func _draw_grove_beacon(c: Vector2, r: float, t: Dictionary, fog: String, viewer
 func _draw_resource_chip(c: Vector2, r: float, res: Dictionary, fac: Dictionary, viewer: int, is_occupied: bool, font_mono: Font) -> void:
 	var rtype := str(res.get("type", ""))
 	var ryield := int(res.get("yield", 1))
-	var rcol: Color = ThemePalette.RESOURCE_COLORS.get(rtype, ThemePalette.AMBER)
+	var rcol: Color = ThemePalette.RESOURCE_COLORS.get(rtype, ThemePalette.SIGNAL_AMBER)
 	var short_code := str(ThemePalette.RESOURCE_SHORT.get(rtype, "?"))
 	var active_col: bool = (not fac.is_empty()) and str(fac.get("facility_kind", "")) == "collector" and int(fac.get("disabled_rounds", 0)) <= 0
 	var harvest_amt: int = ryield + (1 if (active_col and fac.get("abilities", []).has("harvest_bonus")) else 0)
 
 	if is_occupied:
-		# Compact corner badge tucked cleanly on top-left shoulder of token (mirrors top-right count badge, strictly inside hex!)
 		var br := 8.8 * zoom
 		var bp := c + Vector2(-r * 0.38, -r * 0.34)
 		var ring_col: Color = (ThemePalette.SIGNAL_VOLT if int(fac.get("owner", -1)) == viewer else ThemePalette.SIGNAL_RED) if active_col else rcol
@@ -543,8 +514,8 @@ func _draw_resource_chip(c: Vector2, r: float, res: Dictionary, fac: Dictionary,
 		return
 
 	var rtag := "%s%d" % [short_code, ryield]
-	var pw := 34.0 * zoom
-	var ph := 14.0 * zoom
+	var pw := maxf(24, 36.0 * zoom)
+	var ph := maxf(12, 15.0 * zoom)
 	var py := c.y + r * 0.24
 	var rect := Rect2(Vector2(c.x - pw * 0.5, py), Vector2(pw, ph))
 
@@ -558,7 +529,7 @@ func _draw_resource_chip(c: Vector2, r: float, res: Dictionary, fac: Dictionary,
 		rtag,
 		HORIZONTAL_ALIGNMENT_CENTER,
 		int(pw - 3.0 * zoom),
-		int(maxf(8, 10.0 * zoom)),
+		int(maxf(10, 11.0 * zoom)),
 		rcol.lightened(0.18)
 	)
 
@@ -593,7 +564,6 @@ func _draw_facility_token(c: Vector2, r: float, fac: Dictionary, viewer: int, fo
 	var fr := r * (0.70 if is_hq else 0.58)
 	var poly := HexMath.hex_polygon(tc, fr)
 
-	# Solid matte shadow pedestal so token pops crisply off terrain
 	draw_colored_polygon(HexMath.hex_polygon(tc + Vector2(0, 2.5), fr + 1.5), Color(0, 0, 0, 0.78))
 
 	var art_tex := CardDB.get_card_art(str(fac.get("id", "")))
@@ -605,12 +575,11 @@ func _draw_facility_token(c: Vector2, r: float, fac: Dictionary, viewer: int, fo
 
 	_draw_closed_hex(poly, rim, 2.6 if is_hq else 2.0)
 
-	# Crisp inverse tag plate along lower chord (explicitly highlights Forward Spawn Hubs!)
 	var fk_tag := str(fac.get("facility_kind", "fac"))
 	var tag := "HQ" if is_hq else ("FB" if fk_tag == "firebase" else ("FOB" if fk_tag == "outpost" else ("MKT" if fk_tag == "market" else ("SILO" if fk_tag == "silo" else ("AIR" if fk_tag == "airbase" else fk_tag.substr(0, 3).to_upper())))))
 	var is_spawn_hub: bool = is_hq or fk_tag == "firebase" or fk_tag == "outpost"
-	var pw := (28.0 if is_hq else 32.0) * zoom
-	var ph := 14.0 * zoom
+	var pw := maxf(24, (30.0 if is_hq else 34.0) * zoom)
+	var ph := maxf(12, 15.0 * zoom)
 	var pill := Rect2(Vector2(c.x - pw * 0.5, tc.y + fr * 0.34), Vector2(pw, ph))
 	draw_rect(pill, rim if is_hq else Color(0.03, 0.05, 0.07, 0.94), true)
 	draw_rect(pill, ThemePalette.SIGNAL_VOLT if (is_spawn_hub and not is_hq and fowner == viewer) else rim, false, 1.4 if is_spawn_hub else 1.2)
@@ -620,7 +589,7 @@ func _draw_facility_token(c: Vector2, r: float, fac: Dictionary, viewer: int, fo
 		tag,
 		HORIZONTAL_ALIGNMENT_CENTER,
 		int(pw),
-		int(maxf(9, (11 if is_hq else 9) * zoom)),
+		int(maxf(10 if is_hq else 9, (12 if is_hq else 10) * zoom)),
 		ThemePalette.BG_CARBON if is_hq else (ThemePalette.SIGNAL_VOLT if (is_spawn_hub and fowner == viewer) else ThemePalette.BONE_WHITE)
 	)
 
@@ -664,14 +633,12 @@ func _draw_army_token(c: Vector2, r: float, army: Dictionary, viewer: int, font_
 
 	_draw_closed_hex(poly, rim, 2.4)
 
-	# Top-right force count / vector hero star badge (NEVER shows "0"!)
 	var total_members := units.size() + (1 if has_hero else 0)
 	var br := 9.2 * zoom
 	var badge_p := tc + Vector2(tr * 0.52, -tr * 0.44)
 	draw_circle(badge_p, br, Color(0.03, 0.045, 0.06, 0.96))
-	draw_arc(badge_p, br, 0.0, TAU, 18, ThemePalette.AMBER if has_hero else rim, 1.6, true)
+	draw_arc(badge_p, br, 0.0, TAU, 18, ThemePalette.SIGNAL_AMBER if has_hero else rim, 1.6, true)
 	if has_hero and units.is_empty():
-		# Solo Hero: draw crisp vector 5-point gold star!
 		_draw_vector_star(badge_p, br * 0.62, br * 0.28, ThemePalette.AMBER_LIGHT)
 	else:
 		draw_string(
@@ -687,7 +654,6 @@ func _draw_army_token(c: Vector2, r: float, army: Dictionary, viewer: int, font_
 			# Mini star accent right next to count when Hero leads squad
 			_draw_vector_star(badge_p + Vector2(-br * 0.88, -br * 0.55), 4.8 * zoom, 2.2 * zoom, ThemePalette.AMBER_LIGHT)
 
-	# Top-center tactical airspace / AA micro-tag (cleanly perched above hex peak, zero collision with resource chips or force count!)
 	var is_air_u := MatchEngine.is_flying_army(army)
 	var is_aa_u := MatchEngine._army_has_ability_static(army, "anti_air")
 	var t_cap := MatchEngine.get_transport_capacity(army)
@@ -697,14 +663,13 @@ func _draw_army_token(c: Vector2, r: float, army: Dictionary, viewer: int, font_
 	if (is_air_u or is_aa_u) and str(army.get("committed_to", "")) == "":
 		var mtag := "AA" if is_aa_u else "AIR"
 		var mcol := ThemePalette.SIGNAL_RED if is_aa_u else ThemePalette.SIGNAL_CYAN
-		var mpw := 24.0 * zoom
-		var mph := 10.5 * zoom
+		var mpw := maxf(20, 26.0 * zoom)
+		var mph := maxf(10, 11.5 * zoom)
 		var mpos := Vector2(c.x - mpw * 0.5, tc.y - tr * 0.98)
 		draw_rect(Rect2(mpos, Vector2(mpw, mph)), Color(0.03, 0.04, 0.05, 0.96), true)
 		draw_rect(Rect2(mpos, Vector2(mpw, mph)), mcol, false, 1.1)
-		draw_string(font_m_tok, mpos + Vector2(0, mph - 1.8 * zoom), mtag, HORIZONTAL_ALIGNMENT_CENTER, int(mpw), int(maxf(7, 7.5 * zoom)), mcol)
+		draw_string(font_m_tok, mpos + Vector2(0, mph - 1.8 * zoom), mtag, HORIZONTAL_ALIGNMENT_CENTER, int(mpw), int(maxf(8, 8.5 * zoom)), mcol)
 
-	# Crisp HP bar tucked neatly along bottom interior chord
 	var sum_hp := 0
 	var max_hp := 0
 	for u in units:
@@ -721,15 +686,14 @@ func _draw_army_token(c: Vector2, r: float, army: Dictionary, viewer: int, font_
 	draw_rect(Rect2(bar_pos, Vector2(bar_w, bar_h)), Color(0.12, 0.15, 0.18, 0.95), true)
 	draw_rect(Rect2(bar_pos, Vector2(bar_w * ratio, bar_h)), rim, true)
 
-	# Transport APC/Chopper Cargo Capacity Pill!
 	if t_cap > 0:
-		var cpw := 38.0 * zoom
-		var cph := 11.5 * zoom
+		var cpw := maxf(40, 44.0 * zoom)
+		var cph := maxf(10, 12.0 * zoom)
 		var cpos_b := Vector2(c.x - cpw * 0.5, bar_pos.y + bar_h + 2.0 * zoom)
 		var loaded := cargo_cnt > 0
 		draw_rect(Rect2(cpos_b, Vector2(cpw, cph)), ThemePalette.SIGNAL_AMBER if loaded else Color(0.04, 0.05, 0.06, 0.94), true)
 		draw_rect(Rect2(cpos_b, Vector2(cpw, cph)), ThemePalette.SIGNAL_AMBER, false, 1.1)
-		draw_string(font_m_tok, cpos_b + Vector2(0, cph - 2.0 * zoom), "APC %d/%d" % [cargo_cnt, t_cap], HORIZONTAL_ALIGNMENT_CENTER, int(cpw), int(maxf(7, 7.5 * zoom)), ThemePalette.BG_CARBON if loaded else ThemePalette.SIGNAL_AMBER)
+		draw_string(font_m_tok, cpos_b + Vector2(0, cph - 2.0 * zoom), "APC %d/%d" % [cargo_cnt, t_cap], HORIZONTAL_ALIGNMENT_CENTER, int(cpw), int(maxf(8, 8.5 * zoom)), ThemePalette.BG_CARBON if loaded else ThemePalette.SIGNAL_AMBER)
 
 
 func _draw_vector_star(center: Vector2, outer_r: float, inner_r: float, col: Color) -> void:
@@ -760,7 +724,6 @@ func _draw_vector_arrow(from_pt: Vector2, to_pt: Vector2, col: Color, width: flo
 		start = from_pt
 		tip = to_pt
 
-	# Dark halo underlay so arrow pops crisply over busy jungle art
 	draw_line(start, tip, Color(0.02, 0.03, 0.04, 0.85), width + 2.6, true)
 	draw_line(start, tip, col, width, true)
 
@@ -811,19 +774,19 @@ func _draw_contested_battles(tiles: Dictionary, r: float, viewer: int, font_mono
 				var arrow_col := ThemePalette.SIGNAL_AMBER if int(bat.get("attacker_idx", -1)) == viewer else ThemePalette.SIGNAL_RED
 				_draw_vector_arrow(fc, tc, arrow_col, 2.8, true)
 				# Small ASSAULT lock badge at top of committed attacker hex
-				var apw := 52.0 * zoom
-				var aph := 11.5 * zoom
+				var apw := maxf(40, 52.0 * zoom)
+				var aph := maxf(10, 12.0 * zoom)
 				var apill := Rect2(Vector2(fc.x - apw * 0.5, fc.y - r * 0.78), Vector2(apw, aph))
 				draw_rect(apill, Color(0.03, 0.04, 0.05, 0.94), true)
 				draw_rect(apill, arrow_col, false, 1.0)
-				draw_string(font_mono, apill.position + Vector2(0, aph - 2.2 * zoom), "ASSAULT", HORIZONTAL_ALIGNMENT_CENTER, int(apw), int(maxf(7, 7.0 * zoom)), arrow_col)
+				draw_string(font_mono, apill.position + Vector2(0, aph - 2.2 * zoom), "ASSAULT", HORIZONTAL_ALIGNMENT_CENTER, int(apw), int(maxf(8, 8.5 * zoom)), arrow_col)
 
 		# Stark inverse "CONTESTED" beacon pill on target hex
-		var pw := 64.0 * zoom
-		var ph := 13.0 * zoom
+		var pw := maxf(48, 64.0 * zoom)
+		var ph := maxf(10, 13.0 * zoom)
 		var pill := Rect2(Vector2(tc.x - pw * 0.5, tc.y - r * 0.80), Vector2(pw, ph))
 		draw_rect(pill, red, true)
-		draw_string(font_mono, pill.position + Vector2(0, ph - 2.6 * zoom), "CONTESTED", HORIZONTAL_ALIGNMENT_CENTER, int(pw), int(maxf(7, 7.2 * zoom)), ThemePalette.BG_CARBON)
+		draw_string(font_mono, pill.position + Vector2(0, ph - 2.6 * zoom), "CONTESTED", HORIZONTAL_ALIGNMENT_CENTER, int(pw), int(maxf(8, 8.5 * zoom)), ThemePalette.BG_CARBON)
 
 
 func _draw_active_event_fx(tiles: Dictionary, r: float, viewer: int) -> void:
@@ -844,7 +807,6 @@ func _draw_active_event_fx(tiles: Dictionary, r: float, viewer: int) -> void:
 			var fc := _hex_center(fk)
 			var col := ThemePalette.SIGNAL_CYAN if et == "reinforce" else (ThemePalette.SIGNAL_VOLT if is_mine else ThemePalette.SIGNAL_AMBER)
 			_draw_vector_arrow(fc, tc, col * Color(1, 1, 1, fade * 0.95), 2.4, true)
-			# Smooth ease-out glide ghost medallion during first 0.45s so AI moves read visibly across the map!
 			if age < 0.48:
 				var gt := 1.0 - pow(1.0 - clampf(age / 0.48, 0.0, 1.0), 3.0)
 				var gp := fc.lerp(tc, gt)
@@ -890,4 +852,4 @@ func _draw_smoke_screen(c: Vector2, r: float, font_mono: Font) -> void:
 	var pr := Rect2(Vector2(c.x - pw * 0.5, c.y + r * 0.52), Vector2(pw, ph))
 	draw_rect(pr, Color(0.11, 0.14, 0.17, 0.92), true)
 	draw_rect(pr, Color(0.82, 0.87, 0.90, 0.85), false, 1.0)
-	draw_string(font_mono, pr.position + Vector2(0, ph - 2.2 * zoom), "SMOKE", HORIZONTAL_ALIGNMENT_CENTER, int(pw), int(maxf(7, 7.2 * zoom)), Color(0.92, 0.96, 0.98))
+	draw_string(font_mono, pr.position + Vector2(0, ph - 2.2 * zoom), "SMOKE", HORIZONTAL_ALIGNMENT_CENTER, int(pw), int(maxf(8, 8.5 * zoom)), Color(0.92, 0.96, 0.98))

@@ -1,185 +1,319 @@
 #!/usr/bin/env python3
-"""
-Jade Monsoon Quantitative Card Balance Linter ("Jade Monsoon Vanilla Test").
-Validates all cards in data/cards.json against mathematical power-to-cost curves,
-multi-resource pip discounts, Deck Point scaling, and 4-resource demand ratios.
+"""Check shipped card and deck data. Only data errors fail the command.
+
+Run python3 tools/lint_cards.py from the project root. The balance report is
+a relative screen for playtesting, not a prediction of match outcomes.
 """
 
 import json
-import math
-import statistics
 import sys
+from collections import Counter, defaultdict
+from math import comb
 from pathlib import Path
+from statistics import mean, median
 
-CARDS_PATH = Path("/Users/orderandchaos/code/hex-battler/data/cards.json")
-DECKS_PATH = Path("/Users/orderandchaos/code/hex-battler/data/starter_decks.json")
+ROOT = Path(__file__).resolve().parents[1]
+RESOURCES = ("manpower", "alloy", "juice", "resin")
+TROOPS = ("unit", "hero")
+OPENING_HAND = 6
+TOLERANCE = 0.22
 
-# Keyword weights calibrated to MatchEngine + CombatResolver EV
+# Heuristic values for unit and hero abilities. Buildings are checked for
+# valid abilities but excluded from troop comparisons.
 ABILITY_WEIGHTS = {
-    "combined_arms": 1.4,
-    "airlift": 2.4,
-    "drop_pod": 1.8,
-    "heavy_armor": 2.0,
-    "breakthrough": 1.2,
-    "artillery_barrage": 2.0,
-    "sniper": 1.8,
-    "stealth_strike": 1.6,
-    "regen": 1.5,
-    "defoliate": 1.5,
-    "spore_reclaim": 1.0,
-    "radar_array": 1.2,
-    "spy": 1.5,
-    "sabotage": 1.6,
-    "assassinate": 2.0,
-    "tactician": 1.8,
-    "scientist": 1.5,
-    "bribe_master": 1.2,
-    "harvest_bonus": 1.8,
-    "hand_plus_1": 1.8,
-    "apex_firepower": 3.5,
-    "anti_air": 1.4,
-    "siege": 1.8,
-    "flanker": 1.4,
-    "volatile": 1.5,
-    "suppress": 1.4,
-    "pillage": 1.5,
-    "mobile_spawn": 2.2,
+    "combined_arms": 1.4, "airlift": 2.4, "drop_pod": 1.8, "heavy_armor": 2.0,
+    "breakthrough": 1.2, "artillery_barrage": 2.0, "sniper": 1.8,
+    "stealth_strike": 1.6, "regen": 1.5, "defoliate": 1.5, "spore_reclaim": 1.0,
+    "radar_array": 1.2, "spy": 1.5, "sabotage": 1.6, "assassinate": 2.0,
+    "tactician": 1.8, "scientist": 1.5, "bribe_master": 1.2, "hand_plus_1": 1.8,
+    "anti_air": 1.4, "siege": 1.8, "flanker": 1.4, "volatile": 1.5,
+    "suppress": 1.4, "pillage": 1.5, "mobile_spawn": 2.2,
+}
+STRUCTURE_ABILITIES = {
+    "artillery_barrage", "auto_foundry", "bribe_master", "command_aura",
+    "hand_plus_1", "harvest_bonus", "heavy_armor", "orbital_drop_doctrine",
+    "radar_array", "regen", "river_mastery", "scrap_reclaim", "shadow_ledger",
+    "spore_harvest", "spore_nexus", "tactic_supply",
+}
+FACILITIES = {"airbase", "collector", "college", "firebase", "intel", "lab",
+              "market", "outpost", "silo", "wormhole"}
+TIMINGS = {"counter", "pre_combat", "action_op", "action_or_pre", "post_roll", "any_stack"}
+TECH_STATS = {"attack", "defense", "hp", "stealth", "recon", "transport_capacity"}
+EFFECTS = {
+    "add_attack_dice", "add_defense_and_cancel", "add_defense_dice", "air_strike",
+    "bonus_fate", "bounty_on_win", "cancel_and_fate", "cancel_and_heal",
+    "cancel_hits", "counter_top", "damage_both_front", "defoliate_barrage",
+    "hijack_top", "reanimate_husk", "rebirth_reinforce", "reinforce_squad",
+    "salvage_hero", "salvage_unit", "silence_fate", "sniper_strike", "supply_drop",
+    "terraform_combat", "weather_amber", "weather_ion", "weather_squall", "withdraw_army",
 }
 
-# Target efficiency band (PowerScore / EffectiveCost) per Tier
-# Progressive scaling: higher Tiers give HIGHER power density per effective resource
-# to reward late-game survival & Mono/Dual deckbuilding (rewarding high-tier survival curves)
-TIER_TARGET_EFF = {
-    1: 3.30,
-    2: 3.45,
-    3: 3.65,
-}
-TOLERANCE = 0.22  # Flag any unit/hero deviating > +/-22% from its Tier target
+
+def load_index(path, key):
+    rows = json.loads(path.read_text(encoding="utf-8"))[key]
+    if not isinstance(rows, list) or not rows:
+        raise ValueError(f"{path.name}: expected a nonempty {key} list")
+    index = {}
+    for i, row in enumerate(rows):
+        identifier = row.get("id") if isinstance(row, dict) else None
+        if not isinstance(identifier, str) or not identifier.strip():
+            raise ValueError(f"{path.name}: invalid id at {key}[{i}]")
+        if identifier in index:
+            raise ValueError(f"{path.name}: duplicate id {identifier}")
+        index[identifier] = row
+    return index
 
 
-def unit_power_score(c: dict) -> float:
-    ct = c["card_type"]
-    atk = c.get("attack", 0)
-    dfn = c.get("defense", 0)
-    hp = c.get("hp", 0)
-    mov = c.get("move", 0)
-    rng = c.get("range", 1)
-    stl = c.get("stealth", 0)
-    rcn = c.get("recon", 1)
-    sup = c.get("supply_range", 0)
-    abs_list = c.get("abilities", [])
-
-    # Core combat body (HP weighted slightly higher because attrition eats HP first)
-    body = atk * 1.05 + dfn * 0.95 + hp * 1.25
-    # Mobility, reach, mobile supply & recon utility
-    util = mov * 0.55 + max(0, rng - 1) * 1.15 + stl * 0.45 + max(0, rcn - 2) * 0.45 + sup * 1.10
-    kw = sum(ABILITY_WEIGHTS.get(a, 1.0) for a in abs_list)
-
-    # Hero leadership premium (Command Rating + Fate Points — each Fate ≈ +1.5 hits!)
-    hero_bonus = 0.0
-    if ct == "hero":
-        hero_bonus = max(0, c.get("command_rating", 2) - 2) * 1.1 + c.get("fate", 0) * 1.35
-
-    # Tier III Apex innate combat edge (+1 auto-hit in CombatResolver)
-    apex_bonus = 3.5 if (c.get("tier", 1) == 3 and ct == "unit") else 0.0
-    return body + util + kw + hero_bonus + apex_bonus
+def valid_count(value, minimum=0):
+    return type(value) is int and value >= minimum
 
 
-def effective_cost(c: dict) -> float:
-    cost = c.get("cost", {})
-    raw_res = sum(cost.values())
-    ap = c.get("ap_cost", 1)
-    # Implicit Card-Slot + Base 1 AP tempo floor (+1.0 resource equivalent card-economy floor)
-    card_tempo_floor = 1.0
-    # Multi-resource pip discount: requiring 3-4 distinct currencies is harder (multi-currency coalition complexity discount)
-    distinct_types = sum(1 for v in cost.values() if v > 0)
-    pip_discount = 0.0 if distinct_types <= 2 else (0.35 if distinct_types == 3 else 0.70)
-    # Resin is scarcer than MP/AL (+0.20 weight per Resin pip); extra AP beyond 1 costs tempo
-    resin_premium = cost.get("resin", 0) * 0.20
-    ap_weight = max(0, ap - 1) * 0.85
-    # Unique cap (1-of) slightly reduces deck consistency, worth a small stat discount
-    unique_disc = 0.35 if c.get("unique", False) else 0.0
-    return max(2.0, card_tempo_floor + raw_res + resin_premium + ap_weight - pip_discount - unique_disc)
+def validate_card(card, factions):
+    kind = card["card_type"]
+    if not isinstance(card.get("name"), str) or not card["name"].strip():
+        raise ValueError("missing card name")
+    if card["rarity"] not in ("common", "uncommon", "rare", "epic"):
+        raise ValueError(f"unknown rarity {card['rarity']}")
+    if kind not in (*TROOPS, "hq", "facility", "event", "tactic", "tech"):
+        raise ValueError(f"unknown card type {kind}")
+    if card["faction"] not in factions and card["faction"] != "neutral":
+        raise ValueError(f"unknown faction {card['faction']}")
+    gold = card.get("coalition_factions", [])
+    if not isinstance(gold, list) or (gold and (len(gold) != 2 or len(set(gold)) != 2
+            or not set(gold) <= factions.keys() or card["faction"] not in gold)):
+        raise ValueError(f"invalid coalition {gold}")
+    tier_limit = 2 if gold or card["faction"] == "neutral" else 3
+    if not valid_count(card["tier"], 1) or card["tier"] > tier_limit:
+        raise ValueError(f"invalid tier {card['tier']}")
+    if not isinstance(card["unique"], bool) or not valid_count(card["ap_cost"]):
+        raise ValueError("invalid unique or ap_cost")
+    if not valid_count(card["deck_points"], 0 if kind == "hq" else 1):
+        raise ValueError("invalid deck_points")
+    cost = card["cost"]
+    if not isinstance(cost, dict) or cost.keys() != set(RESOURCES) or not all(map(valid_count, cost.values())):
+        raise ValueError(f"invalid resource cost {cost}")
+    if kind in (*TROOPS, "hq", "facility"):
+        for stat in ("attack", "defense", "hp", "move", "range", "stealth", "recon"):
+            if not valid_count(card[stat], 1 if stat == "hp" else 0):
+                raise ValueError(f"invalid {stat}")
+        for stat in ("fate", "supply_range", "transport_capacity"):
+            if not valid_count(card.get(stat, 0)):
+                raise ValueError(f"invalid {stat}")
+    if kind == "facility" and card["facility_kind"] not in FACILITIES:
+        raise ValueError(f"unknown facility {card['facility_kind']}")
+    if kind == "event" and card["timing"] not in TIMINGS:
+        raise ValueError(f"unknown timing {card['timing']}")
+    if kind in ("event", "tactic"):
+        effect = card["effect"]
+        if effect["type"] not in EFFECTS:
+            raise ValueError(f"unknown effect {effect['type']}")
+        resources = effect.get("resources", {})
+        if not resources.keys() <= set(RESOURCES) or not all(map(valid_count, resources.values())):
+            raise ValueError(f"invalid resource effect {resources}")
+    if kind == "tech":
+        for stat, value in card["bonuses"].items():
+            if stat != "abilities" and (stat not in TECH_STATS or type(value) is not int):
+                raise ValueError(f"invalid tech bonus {stat}={value}")
+    allowed = STRUCTURE_ABILITIES if kind in ("hq", "facility") else ABILITY_WEIGHTS.keys()
+    for source in (card, card.get("bonuses", {}), card.get("effect", {}).get("token", {})):
+        abilities = source.get("abilities", [])
+        if not isinstance(abilities, list) or len(set(abilities)) != len(abilities):
+            raise ValueError(f"invalid abilities {abilities}")
+        unknown = set(abilities) - allowed
+        if unknown:
+            raise ValueError(f"unknown abilities {unknown}")
 
 
-def main() -> int:
-    cards = json.loads(CARDS_PATH.read_text())["cards"]
-    decks = json.loads(DECKS_PATH.read_text())["starter_decks"]
-    by_id = {c["id"]: c for c in cards}
+def validate_deck(deck, cards, factions, tutorial=False):
+    """Mirror standard Wardeck limits. Scripted decks only need valid references."""
+    selected = deck["factions"]
+    primary = deck["primary_faction"]
+    if (not isinstance(selected, list) or not 1 <= len(selected) <= 3
+            or len(set(selected)) != len(selected) or not set(selected) <= factions.keys()
+            or primary not in selected):
+        raise ValueError(f"invalid coalition {selected} for {primary}")
+    hq = cards[deck["hq_id"]]
+    if hq["card_type"] != "hq" or hq["faction"] != primary:
+        raise ValueError(f"invalid HQ {hq['id']} for {primary}")
+    counts = Counter()
+    for entry in deck["cards"]:
+        cid = entry["id"]
+        if not valid_count(entry["count"], 1) or not valid_count(entry.get("foil_count", 0)):
+            raise ValueError(f"invalid count for {cid}")
+        if entry.get("foil_count", 0) > entry["count"]:
+            raise ValueError(f"too many foil copies of {cid}")
+        counts[cid] += entry["count"]
+    points = 0
+    for cid, count in counts.items():
+        card = cards[cid]
+        if card["card_type"] == "hq":
+            raise ValueError(f"HQ {cid} in main deck")
+        if tutorial:
+            continue
+        if count > (1 if card["unique"] else 3):
+            raise ValueError(f"too many copies of {cid} ({count})")
+        faction = card["faction"]
+        required = card.get("coalition_factions") or [faction]
+        if faction != "neutral" and not set(required).issubset(selected):
+            raise ValueError(f"{cid} requires {required}")
+        if card["tier"] == 3 and (len(selected) == 3 or faction != primary):
+            raise ValueError(f"Tier III {cid} is illegal for {selected}")
+        points += card["deck_points"] * count
+    budget = deck.get("budget", 200)
+    if not tutorial:
+        if not 30 <= sum(counts.values()) <= 45:
+            raise ValueError(f"expected 30–45 cards, found {sum(counts.values())}")
+        if budget not in (150, 200, 250) or points > budget:
+            raise ValueError(f"invalid budget or points ({points}/{budget})")
+    return counts, points
 
-    print(f"=== JADE MONSOON CARD FORMULA LINTER ({len(cards)} CARDS) ===\n")
 
-    # 1. Unit & Hero Vanilla Test Audit
+def validate_tutorial(data, cards, factions):
+    player, _ = validate_deck(data["player_deck"], cards, factions, tutorial=True)
+    enemy, _ = validate_deck(data["enemy_deck"], cards, factions, tutorial=True)
+
+    def check_refs(node, available):
+        if isinstance(node, list):
+            for entry in node:
+                check_refs(entry, available)
+        elif isinstance(node, dict):
+            if "card_id" in node and node["card_id"] not in available:
+                raise ValueError(f"unavailable scripted card {node['card_id']}")
+            for value in node.values():
+                check_refs(value, available)
+
+    # Map enclaves define their own pieces. Initial armies use catalog cards.
+    for army in data.get("initial_armies", []):
+        if cards[army["card_id"]]["card_type"] not in TROOPS:
+            raise ValueError(f"invalid initial army {army['card_id']}")
+    check_refs(data["steps"], player)
+    check_refs(data["enemy_script"], enemy)
+
+
+def hq_economy(abilities):
+    """Standard starting stocks and recurring HQ income in RESOURCES order."""
+    if "auto_foundry" in abilities:
+        return (2, 4, 3, 2), (1, 2, 1, 1)
+    if "spore_harvest" in abilities:
+        return (3, 2, 3, 3), (1, 1, 1, 2)
+    if "command_aura" in abilities:
+        return (3, 3, 2, 3), (1, 1, 1, 2)
+    return (3, 3, 3, 2), (1, 1, 2, 1)
+
+
+def deck_economy(counts, cards, abilities):
+    stock, income = hq_economy(abilities)
+    demand = tuple(sum(cards[c]["cost"][r] * n for c, n in counts.items()) for r in RESOURCES)
+    eligible = affordable = 0
+    for cid, count in counts.items():
+        card = cards[cid]
+        if card["card_type"] == "facility" and card.get("facility_kind") in ("firebase", "outpost"):
+            continue
+        eligible += count
+        if card["card_type"] in TROOPS and all(card["cost"][r] <= s for r, s in zip(RESOURCES, stock)):
+            affordable += count
+    # MatchEngine only filters out FOBs when a complete hand can be drawn.
+    pool = eligible if eligible >= OPENING_HAND else sum(counts.values())
+    chance = 1 - comb(pool - affordable, OPENING_HAND) / comb(pool, OPENING_HAND)
+    return demand, income, chance
+
+
+def deck_report(deck, cards, factions):
+    counts, points = validate_deck(deck, cards, factions)
+    demand, income, chance = deck_economy(counts, cards, cards[deck["hq_id"]]["abilities"])
+    # Compare shares because the deck totals and a single round differ in scale.
+    total_cost, total_income = sum(demand), sum(income)
+    gap, resource = (0, "none")
+    if total_cost:
+        gap, resource = max((d / total_cost - i / total_income, r)
+                            for d, i, r in zip(demand, income, RESOURCES))
+    return (f"  {deck['id']:25} {sum(counts.values())} cards  {points}/{deck.get('budget', 200)} pts"
+            f"  {demand} vs {income}  {resource:8} {gap * 100:+5.1f} pp  {chance:7.3%}")
+
+
+def unit_power_score(card):
+    body = card["attack"] * 1.05 + card["defense"] * 0.95 + card["hp"] * 1.25
+    # Value each transport slot as one movement point. Mobile Spawn also
+    # grants a slot when no explicit capacity is printed.
+    slots = max(card.get("transport_capacity", 0), int("mobile_spawn" in card.get("abilities", [])))
+    utility = ((card["move"] + slots) * 0.55 + max(0, card["range"] - 1) * 1.15
+               + card["stealth"] * 0.45 + max(0, card["recon"] - 2) * 0.45
+               + card.get("supply_range", 0) * 1.10)
+    abilities = sum(ABILITY_WEIGHTS[a] for a in card.get("abilities", []))
+    # Tier III units grant a critical hit or counter, capped at two per side.
+    if card["card_type"] == "hero":
+        innate = card.get("fate", 0) * 1.35
+    else:
+        innate = 3.5 if card["tier"] == 3 else 0
+    return body + utility + abilities + innate
+
+
+def effective_cost(card):
+    # One card, printed resource pips and tempo for AP beyond the first.
+    # Resource scarcity depends on the HQ and deck, so no global premium.
+    return 1 + sum(card["cost"].values()) + max(0, card["ap_cost"] - 1) * 0.85
+
+
+def report_balance(cards):
+    groups = defaultdict(list)
+    for card in cards.values():
+        if card["card_type"] in TROOPS:
+            score = unit_power_score(card)
+            groups[card["card_type"], card["tier"]].append(
+                (card, score / effective_cost(card), score / card["deck_points"]))
+    print("\nHeuristic troop scores per deployment cost and per deck point (medians)")
     flags = []
-    fac_effs = {f: [] for f in ["solari", "riverine", "mycelial", "kuronoir", "rusted", "neutral"]}
-    gold_effs = []
-    tier_effs = {1: [], 2: [], 3: []}
+    by_faction = defaultdict(list)
+    for (kind, tier), rows in sorted(groups.items()):
+        cost = median(row[1] for row in rows)
+        points = median(row[2] for row in rows)
+        print(f"  T{tier} {kind:4}  n={len(rows):2}  cost {cost:.2f}  points {points:.2f}")
+        for card, per_cost, per_point in rows:
+            faction = "gold" if card.get("coalition_factions") else card["faction"]
+            deviations = (per_cost / cost - 1, per_point / points - 1)
+            by_faction[faction].append(deviations)
+            if len(rows) >= 3 and max(map(abs, deviations)) > TOLERANCE:
+                flags.append((card["id"], *deviations))
+    print("\nMean difference from same-type, same-tier medians")
+    for faction, values in sorted(by_faction.items()):
+        cost, points = map(mean, zip(*values))
+        print(f"  {faction:10}  cost {cost:+6.1%}  points {points:+6.1%}")
+    print(f"\nAdvisory only: {len(flags)} cards over {TOLERANCE:.0%} from either median")
+    for cid, cost, points in sorted(flags):
+        print(f"  {cid:28}  cost {cost:+6.1%}  points {points:+6.1%}")
 
-    for c in cards:
-        if c["card_type"] not in ("unit", "hero"):
-            continue
-        ps = unit_power_score(c)
-        ec = effective_cost(c)
-        eff = ps / ec
-        tier = c.get("tier", 1)
-        target = TIER_TARGET_EFF[tier]
-        dev = (eff - target) / target
 
-        if len(c.get("coalition_factions", [])) >= 2:
-            gold_effs.append(eff)
-        else:
-            fac_effs.setdefault(c["faction"], []).append(eff)
-        tier_effs[tier].append(eff)
+def main(root=ROOT):
+    data = root / "data"
+    label = "catalog"
+    try:
+        factions = load_index(data / "factions.json", "factions")
+        cards = load_index(data / "cards.json", "cards")
+        for label, card in cards.items():
+            validate_card(card, factions)
+        reports = []
+        for path, key in ((data / "starter_decks.json", "starter_decks"),
+                          (root / "tools/simulation_roster.json", "decks")):
+            label = path.name
+            for label, deck in load_index(path, key).items():
+                reports.append(deck_report(deck, cards, factions))
+        tutorials = sorted(data.glob("tutorial_*.json"))
+        for path in tutorials:
+            label = path.name
+            validate_tutorial(json.loads(path.read_text(encoding="utf-8")), cards, factions)
+    except KeyError as exc:
+        print(f"ERROR {label}: unknown reference or missing field {exc}", file=sys.stderr)
+        return 1
+    except (OSError, ValueError, TypeError, AttributeError) as exc:
+        print(f"ERROR {label}: {exc}", file=sys.stderr)
+        return 1
 
-        if abs(dev) > TOLERANCE:
-            tag = "OVERPOWERED" if dev > 0 else "UNDERPOWERED"
-            flags.append((dev, tag, c["id"], c["faction"], tier, c["card_type"], sum(c["cost"].values()), c["deck_points"], round(ps, 1), round(ec, 2), round(eff, 2), target))
-
-    print("[1] TIER EFFICIENCY CURVE (Target: T1=3.30 -> T2=3.45 -> T3=3.65)")
-    for t in (1, 2, 3):
-        vals = tier_effs[t]
-        print(f"  Tier {t}: n={len(vals):2d} | avg={statistics.mean(vals):.2f} | min={min(vals):.2f} | max={max(vals):.2f} | target={TIER_TARGET_EFF[t]:.2f}")
-
-    print("\n[2] FACTION UNIT/HERO POWER PARITY (Target: all factions within +/-8% of mean)")
-    all_u = [v for arr in fac_effs.values() for v in arr] + gold_effs
-    global_mean = statistics.mean(all_u)
-    fac_warnings = 0
-    for f, vals in fac_effs.items():
-        if not vals:
-            continue
-        m = statistics.mean(vals)
-        pct = (m - global_mean) / global_mean * 100.0
-        mark = "  <-- OUT OF BAND" if abs(pct) > 8.0 else "  [OK]"
-        if abs(pct) > 8.0:
-            fac_warnings += 1
-        print(f"  {f:10s}: avg={m:.2f} ({pct:+5.1f}% vs mean {global_mean:.2f}){mark}")
-    if gold_effs:
-        gm = statistics.mean(gold_effs)
-        gpct = (gm - global_mean) / global_mean * 100.0
-        print(f"  {'gold(2f)':10s}: avg={gm:.2f} ({gpct:+5.1f}% vs mean {global_mean:.2f})  [INFO]")
-
-    print(f"\n[3] INDIVIDUAL CARD OUTLIERS (>{int(TOLERANCE*100)}% from Tier Target): {len(flags)} flagged")
-    for fl in sorted(flags, key=lambda x: -x[0]):
-        print(f"  [{fl[1]:12s} {fl[0]*100:+5.1f}%] {fl[2]:20s} ({fl[3]:8s} T{fl[4]} {fl[5]:4s}) res={fl[6]:2d} pts={fl[7]:2d} | PS={fl[8]:4.1f} EC={fl[9]:4.2f} eff={fl[10]:.2f} (tgt {fl[11]:.2f})")
-
-    # 2. 4-Resource Demand Balance Audit
-    print("\n[4] 4-RESOURCE DEMAND vs BASELINE HQ SUPPLY (2 MP : 2 AL : 2 JU : 1 RS)")
-    totals = {rk: sum(c.get("cost", {}).get(rk, 0) for c in cards) for rk in ["manpower", "alloy", "juice", "resin"]}
-    grand = sum(totals.values())
-    supply_share = {"manpower": 2/7, "alloy": 2/7, "juice": 2/7, "resin": 1/7}
-    for rk in ["manpower", "alloy", "juice", "resin"]:
-        share = totals[rk] / max(1, grand)
-        print(f"  {rk:10s}: {totals[rk]:3d} pips ({share*100:4.1f}% demand vs {supply_share[rk]*100:4.1f}% HQ trickle)")
-
-    # 3. Starter Deck Legality Check
-    print("\n[5] STARTER DECK BUDGET CHECK")
-    for d in decks:
-        cc = sum(x["count"] for x in d["cards"])
-        pts = sum(by_id[x["id"]]["deck_points"] * x["count"] for x in d["cards"])
-        ok = "OK" if (30 <= cc <= 45 and pts <= 200) else "INVALID!"
-        print(f"  {d['name']:26s}: {cc:2d} cards, {pts:3d}/200 pts [{ok}]")
-
-    print(f"\nLINT SUMMARY: {len(flags)} card outliers, {fac_warnings} faction parity warnings.")
+    print(f"PASS: {len(cards)} cards, {len(reports)} standard decks and {len(tutorials)} tutorials")
+    print(f"\nPrinted deck costs vs base HQ income per round ({', '.join(RESOURCES)})")
+    print("Largest excess of deck cost share over income share in percentage points (pp).")
+    print("Final column: chance of a unit or hero affordable from starting resources in the opening six, before bids.")
+    print(*reports, sep="\n")
+    report_balance(cards)
     return 0
 
 

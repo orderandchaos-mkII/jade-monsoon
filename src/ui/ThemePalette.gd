@@ -2,7 +2,7 @@ extends Node
 
 ## High-Contrast Graphic-Realism Tactical Graphic Design System.
 ## Typeface Pairing (100% SIL OFL 1.1 embedded fonts in res://assets/fonts/):
-##   - DINish (Condensed Black/Bold, Regular Bold/Medium, Expanded Heavy/Bold):
+##   - DINish (Condensed Black/Bold, Regular Bold, Expanded Heavy/Bold):
 ##       Monumental poster headlines, brutalist tabular numerals, industrial extended headers
 ##   - Space Grotesk (Regular, Medium, Bold):
 ##       Contemporary geometric neo-grotesk for editorial copy, rules, pull-quotes & UI
@@ -17,48 +17,28 @@ extends Node
 #   - Swiss Vermilion (#FF3B30) — Enemy forces, combat damage, criticals & interrupts
 #   - Archival Paper Bone (#F3EFE8) — Crisp typography & structural data
 const BG_CARBON := Color("#07090B")
-const BG_ASPHALT := Color("#0D1115")
 const BG_ELEVATED := Color("#13191F")
 const BG_PANEL := Color("#0B0F13")
-const BG_PANEL_GLASS := Color(0.032, 0.044, 0.056, 0.90)
-const BG_PANEL_ALT := Color("#11171D")
-const BG_CARD := Color("#0A0E12")
 const BG_HOVER := Color("#161F27")
 const BG_VOID := Color("#050709")
 
 const LINE_FAINT := Color("#1A232B")
 const LINE_CRISP := Color("#2B3A45")
 const LINE_BRIGHT := Color("#5B7382")
-const BORDER_DIM := Color("#23303A")
-const BORDER_BRIGHT := Color("#4E6978")
 
 const SIGNAL_VOLT := Color("#C8FF2E")      # Electric Acid Chartreuse (Primary Tactical Signal)
-const VOLT_SOFT := Color("#A8D826")
 const SIGNAL_CYAN := Color("#00E5FF")      # Precision Telemetry Cyan
 const SIGNAL_RED := Color("#FF3B30")       # Swiss Vermilion (Danger / Enemy / Combat Damage)
 const SIGNAL_AMBER := Color("#F2A93B")     # Ochre Resin Gold (Hero Fate / APC Cargo / Rare)
 const BONE_WHITE := Color("#F3EFE8")       # Archival Paper Bone
-const INDUSTRIAL_WHITE := Color("#F3EFE8") # Alias -> Archival Paper Bone
 const GRAPHITE_SURFACE := Color("#11171D") # Slate-Carbon Surface
 const GRAPHITE_CELL := Color("#0A0E12")    # Slate-Carbon Cell
 const TEXT_MUTED := Color("#94A5B0")
 const TEXT_FAINT := Color("#6E808C")
 const TEXT_DISABLED := Color("#7D909C")
 
-# Primary UI accent alias -> routes chrome & active indicators cleanly to SIGNAL_VOLT (#C8FF2E)
-const SIGNAL_ORANGE := Color("#C8FF2E")
-const SIGNAL_ORANGE_DIM := Color("#486114")
-
-# Compatibility aliases across engine & views
-const AMBER := SIGNAL_AMBER
 const AMBER_LIGHT := Color("#FFE094")
 const AMBER_DIM := Color("#7A5218")
-const PHOSPHOR := SIGNAL_VOLT
-const PHOSPHOR_DIM := Color("#486114")
-const BIO_TEAL := SIGNAL_CYAN
-const CRIMSON := SIGNAL_RED
-const CRIMSON_DIM := Color("#6E1A16")
-const PARCHMENT := BONE_WHITE
 
 const FACTION_COLORS := {
 	"solari": Color("#F2B84B"),     # Gilded Solar Gold
@@ -106,7 +86,6 @@ var font_card_title: Font      # DINish Condensed Bold (0px tight card nameplate
 var font_expanded: Font        # DINish Expanded Bold (+2px wide stance)
 var font_expanded_heavy: Font  # DINish Expanded Heavy (+1px monumental industrial)
 var font_condensed: Font       # DINish Bold (crisp German DIN buttons & labels)
-var font_din_med: Font         # DINish Medium
 var font_body: Font            # Space Grotesk Medium (contemporary neo-grotesk UI)
 var font_grotesk_reg: Font     # Space Grotesk Regular (editorial flavor & long copy)
 var font_grotesk_bold: Font    # Space Grotesk Bold (rules directives & emphasis)
@@ -166,7 +145,6 @@ func _init_fonts() -> void:
 	font_expanded = _load_font_var("res://assets/fonts/DINishExpanded-Bold.otf", 2)
 	font_expanded_heavy = _load_font_var("res://assets/fonts/DINishExpanded-Heavy.otf", 1)
 	font_condensed = _load_font_var("res://assets/fonts/DINish-Bold.otf", 1)
-	font_din_med = _load_font_var("res://assets/fonts/DINish-Medium.otf", 0)
 
 	# 2. Space Grotesk Family (Contemporary Geometric Neo-Grotesk — geometric neo-grotesk editorial)
 	font_grotesk_reg = _load_font_var("res://assets/fonts/SpaceGrotesk-Regular.ttf", 0)
@@ -184,6 +162,26 @@ func faction_color(faction_id: String) -> Color:
 
 func rarity_color(rarity: String) -> Color:
 	return RARITY_COLORS.get(rarity, BONE_WHITE)
+
+
+func card_border(rarity: String, accent: Color) -> Color:
+	match rarity:
+		"epic":
+			return RARITY_COLORS["epic"].lerp(accent, 0.25)
+		"rare":
+			return SIGNAL_AMBER.lerp(accent, 0.25)
+		"uncommon":
+			return RARITY_COLORS["uncommon"].lerp(accent, 0.30)
+		_:
+			return LINE_BRIGHT
+
+
+func draw_card_stat(c: Control, rect: Rect2, accent: Color, tag: String, val: String, font_d: Font, font_m: Font, val_sz: int, tag_sz: int) -> void:
+	c.draw_rect(rect, Color(0.04, 0.055, 0.07, 0.95), true)
+	c.draw_rect(Rect2(rect.position.x, rect.position.y, rect.size.x, 2.2), accent, true)
+	c.draw_rect(rect, accent * Color(1, 1, 1, 0.55), false, 1.0)
+	c.draw_string(font_m, Vector2(rect.position.x + 3, rect.position.y + tag_sz + 4.5), tag, HORIZONTAL_ALIGNMENT_LEFT, int(rect.size.x - 6), tag_sz, accent)
+	c.draw_string(font_d, Vector2(rect.position.x, rect.position.y + rect.size.y - 3.5), val, HORIZONTAL_ALIGNMENT_RIGHT, int(rect.size.x - 4), val_sz, BONE_WHITE)
 
 
 func style_title_label(lbl: Label, sz: int = 64, col: Color = BONE_WHITE) -> void:
