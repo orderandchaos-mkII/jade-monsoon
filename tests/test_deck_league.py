@@ -198,8 +198,8 @@ class DeckLeagueTests(unittest.TestCase):
                 path.write_bytes(path.read_bytes()[:-10])
                 # With no time to visit either block, only unchanged counts
                 # may be carried over to the top-level report.
-                with patch("sys.argv", args + ["--minutes", "1"]), patch.object(
-                        league.time, "time", side_effect=[0, 61, 61]):
+                with patch("sys.argv", args + ["--minutes", "1"]), patch.object(league, "time") as clock:
+                    clock.monotonic.side_effect = itertools.chain([0], itertools.repeat(61))
                     league.main()
                 self.assertEqual(json.loads((out / "summary.json").read_text())["games"], 6)
                 self.assertEqual(worker.call_count, 2)
@@ -211,8 +211,8 @@ class DeckLeagueTests(unittest.TestCase):
                 roster = out / "block-00" / "decks.json.gz"
                 original = roster.read_bytes()
                 roster.write_bytes(original[:-4])
-                with patch("sys.argv", args + ["--minutes", "1"]), patch.object(
-                        league.time, "time", side_effect=[0, 61, 61]):
+                with patch("sys.argv", args + ["--minutes", "1"]), patch.object(league, "time") as clock:
+                    clock.monotonic.side_effect = itertools.chain([0], itertools.repeat(61))
                     league.main()
                 self.assertEqual(json.loads((out / "summary.json").read_text())["games"], 3)
                 roster.write_bytes(original)
@@ -225,11 +225,32 @@ class DeckLeagueTests(unittest.TestCase):
                     patch.object(league.deck_sweep, "plan", return_value=self.sample_pairs()), \
                     patch.object(league.subprocess, "check_output", return_value="Godot test"), \
                     patch.object(league, "run_batch") as worker, \
-                    patch.object(league.time, "time", side_effect=[0, 61]), \
+                    patch.object(league, "time") as clock, \
                     patch("sys.argv", ["league", tmp, "--minutes", "1", "--godot", "test", *mode]):
+                clock.monotonic.side_effect = itertools.chain([0], itertools.repeat(61))
                 league.main()
                 worker.assert_not_called()
                 self.assertEqual(json.loads((Path(tmp) / "summary.json").read_text())["games"], 0)
+
+    def test_worker_budget_ignores_clock_changes_and_includes_batch_setup(self):
+        job = league.Schedule(2, 1, 32, "sweep", "heuristic", False)[0]
+        with patch.object(league, "time") as clock, patch.object(league.subprocess, "Popen") as launch:
+            clock.time.side_effect = AssertionError("Wall clock read during a timed tournament")
+            clock.monotonic.return_value = 102.5
+            proc = launch.return_value
+            proc.stdout = io.StringIO("[PASS] Finished batch\n")
+
+            def finish_at_deadline(timeout):
+                clock.monotonic.return_value = 110.0
+                return 0
+
+            proc.wait.side_effect = finish_at_deadline
+            args = ("godot", [{}, {}], [job], "heuristic", 110.0, self.fail, threading.Event())
+            league.run_batch(*args)
+            self.assertIn("--budget-seconds=7.5", launch.call_args.args[0])
+            # The worker finished at the deadline. No launch for the next batch.
+            league.run_batch(*args)
+            launch.assert_called_once()
 
     def test_resume_after_interrupted_roster_before_manifest_was_filled(self):
         with TemporaryDirectory() as tmp, patch.object(league, "run_batch"), redirect_stdout(io.StringIO()), \

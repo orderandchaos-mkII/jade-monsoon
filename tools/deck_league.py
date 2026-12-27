@@ -471,7 +471,14 @@ def run_batch(godot, decks, jobs, players, deadline, write, stop, stall_seconds=
         batch_file.write_text(json.dumps(payload, separators=(",", ":")))
         cmd = [godot, "--headless", "--path", str(ROOT), "--log-file", str(folder / "godot.log"),
                "--script", "res://tests/deck_league.gd", "--", f"--jobs={batch_file}",
-               f"--players={players}", f"--until={deadline}"]
+               f"--players={players}"]
+        if deadline:
+            # Python and Godot use different clock origins. Pass a duration
+            # so neither process depends on adjustments to the system clock.
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return
+            cmd.append(f"--budget-seconds={remaining}")
         if record_cards:
             cmd.append("--record-cards")
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace")
@@ -496,7 +503,7 @@ def run_batch(godot, decks, jobs, players, deadline, write, stop, stall_seconds=
                     messages.append(line.rstrip())
             if stop.is_set():
                 return
-            if proc.wait(timeout=5) or not complete or (seen != len(jobs) and (not deadline or time.time() < deadline)):
+            if proc.wait(timeout=5) or not complete or (seen != len(jobs) and (not deadline or time.monotonic() < deadline)):
                 raise RuntimeError(f"Worker stopped after {seen} of {len(jobs)} games\n" + "\n".join(messages))
         finally:
             if proc.poll() is None:
@@ -529,7 +536,7 @@ def play(args, jobs, done, decks, result_file, deadline=0):
             running = set()
             try:
                 while True:
-                    while len(running) < args.workers and (not deadline or time.time() < deadline):
+                    while len(running) < args.workers and (not deadline or time.monotonic() < deadline):
                         batch = list(itertools.islice(remaining, args.batch))
                         if not batch:
                             break
@@ -715,12 +722,12 @@ def main():
     if args.rounds is None:
         args.rounds = 1 if args.sweep else 12
     if (not args.godot or min(args.workers, args.batch, args.rounds) < 1
-            or not math.isfinite(args.minutes) or min(args.cycles, args.minutes, args.stall_seconds) < 0):
+            or not math.isfinite(args.minutes * 60) or min(args.cycles, args.minutes, args.stall_seconds) < 0):
         parser.error("Godot is required. Use positive counts and nonnegative minutes and cycles.")
     if args.roster and args.varied:
         parser.error("--varied only applies to generated decks.")
     started = time.monotonic()
-    played = run_tournament(args, parser)
+    played = run_tournament(args, parser, started)
     elapsed = time.monotonic() - started
     unit = "game" if played == 1 else "games"
     print(f"This run completed {played:,} new {unit} in {elapsed:.1f}s including setup and reporting.")
@@ -728,9 +735,9 @@ def main():
         print(f"Overall rate {played / elapsed:.3f} games/s.")
 
 
-def run_tournament(args, parser):
+def run_tournament(args, parser, started):
     """Count new completions across blocks, excluding results loaded on resume."""
-    deadline = time.time() + args.minutes * 60 if args.minutes else 0
+    deadline = started + args.minutes * 60 if args.minutes else 0
     out = args.output.resolve()
     out.mkdir(parents=True, exist_ok=True)
     version = subprocess.check_output([args.godot, "--version"], text=True).strip()
@@ -767,7 +774,7 @@ def run_tournament(args, parser):
             folder = out / f"block-{block:02}"
             # Reserve four seeds per pairing even if the run is unmirrored.
             part = {**settings, "block": block, "offset": offset, "seed": args.seed + 4 * offset}
-            if deadline and time.time() >= deadline:
+            if deadline and time.monotonic() >= deadline:
                 # A short budget may end while checking existing work.
                 if folder.exists():
                     cached = saved_counts(folder, part)

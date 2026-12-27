@@ -83,7 +83,8 @@ func _run() -> void:
 	var args := _parse_args()
 	_record_cards = args.has("record-cards")
 	var players := str(args.get("players", ""))
-	var deadline := float(args.get("until", 0))
+	# Process uptime includes Godot startup. Check between completed games.
+	var budget_seconds := float(args.get("budget-seconds", 0))
 	_cdb = root.get_node("CardDB")
 	_cdb.ensure_loaded()
 	var batch = JSON.parse_string(FileAccess.get_file_as_string(args.get("jobs", "")))
@@ -102,7 +103,7 @@ func _run() -> void:
 		if players == "neural":
 			_opponent = _student
 	for row in batch.jobs:
-		if deadline > 0 and Time.get_unix_time_from_system() >= deadline:
+		if budget_seconds > 0 and Time.get_ticks_usec() >= budget_seconds * 1_000_000.0:
 			break
 		var seat := -1 if players == "heuristic" else int(row[5])
 		var result := _play(row[1], int(row[2]), int(row[3]), int(row[4]), seat)
