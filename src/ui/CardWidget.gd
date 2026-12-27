@@ -57,6 +57,10 @@ func setup(data: Dictionary, idx: int, is_selected: bool, extra_badge: String, f
 	_time_seed = float(abs(str(data.get("id", "jm")).hash() % 1000)) * 0.037
 	is_foil = foil
 	_rebuild_ui()
+
+
+func _ready() -> void:
+	# Godot automatically enables _process as the widget enters the tree.
 	set_process(_art_holo_mat != null or _frame_holo_mat != null)
 
 
@@ -90,6 +94,14 @@ func _process(delta: float) -> void:
 	if _frame_holo_mat != null:
 		_frame_holo_mat.set_shader_parameter("tilt", _cur_tilt)
 		_frame_holo_mat.set_shader_parameter("hover_boost", _hover_boost)
+
+
+func is_combat_ready() -> bool:
+	return in_hand_tray and play_state in ["combat_counter_ready", "combat_play_ready"]
+
+
+func is_combat_dimmed() -> bool:
+	return in_hand_tray and play_state in ["combat_locked", "combat_wait_enemy"]
 
 
 func _foil_shader_tier() -> float:
@@ -143,9 +155,13 @@ func _rebuild_ui() -> void:
 	add_child(art_rect)
 
 	var cid := str(card_data.get("id", ""))
-	var images := CardDB.get_foil_images(cid) if is_foil else {}
-	var art_tex: Texture2D = images.get("base") if is_foil else CardDB.get_card_art(cid)
-	if is_foil and art_tex != null:
+	# Reserve animated layers for live cards. Inspection still uses the
+	# original finish, even when the card is unavailable in this window.
+	var dimmed := is_combat_dimmed()
+	var show_foil := is_foil and not dimmed
+	var images := CardDB.get_foil_images(cid) if show_foil else {}
+	var art_tex: Texture2D = images.get("base") if show_foil else CardDB.get_card_art(cid)
+	if show_foil and art_tex != null:
 		var depth_tex: Texture2D = images.depth
 		var fg_tex: Texture2D = images.cutout
 		_art_overscan = Vector2(9.0, 9.0)
@@ -218,7 +234,7 @@ func _rebuild_ui() -> void:
 		fallback.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		art_rect.add_child(fallback)
 
-	var foil_tier := _foil_shader_tier()
+	var foil_tier := 0.0 if dimmed else _foil_shader_tier()
 
 	# 3. Architectural Frame, Vignette, Serial Index, Cost Pips & Stat Blocks
 	_frame_overlay = Control.new()
@@ -319,6 +335,18 @@ func _rebuild_ui() -> void:
 		frame_holo.material = _frame_holo_mat
 		add_child(frame_holo)
 
+	# Cover text and trim as well as art, leaving inspection available.
+	if dimmed:
+		var shade := ColorRect.new()
+		shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		shade.color = Color(0.01, 0.02, 0.03, 0.60)
+		add_child(shade)
+	if is_combat_ready():
+		focus_mode = Control.FOCUS_ALL
+		accessibility_name = "Play " + str(card_data.get("name", "card"))
+		tooltip_text = CombatResolver.describe_card_effect(card_data)
+
 
 func _rarity_border_color() -> Color:
 	if selected:
@@ -346,10 +374,8 @@ func _draw_card_graphics() -> void:
 	var font_m: Font = ThemePalette.font_mono_bold if ThemePalette.font_mono_bold != null else ThemeDB.fallback_font
 
 	# 1. Clean Smoked Carbon Gradient Fade blending Full-Bleed Art into Lower Plate
-	if (play_state == "unaffordable" or play_state == "combat_wait_enemy" or play_state == "combat_locked") and not selected:
-		# Clear dim veil on currently non-playable hand cards so playable cards pop at a 0.2s glance!
-		var veil_a := 0.68 if play_state == "combat_locked" else (0.50 if play_state == "unaffordable" else 0.42)
-		c.draw_rect(Rect2(3, 3, w - 6, h - 6), Color(0.02, 0.03, 0.04, veil_a), true)
+	if play_state == "unaffordable" and not selected:
+		c.draw_rect(Rect2(3, 3, w - 6, h - 6), Color(0.02, 0.03, 0.04, 0.50), true)
 	var fade_top := h * 0.42
 	var fade_bot := h * 0.67
 	for i in range(12):
@@ -374,11 +400,12 @@ func _draw_card_graphics() -> void:
 		c.draw_rect(Rect2(bx, seam_y - 2.0, 1.8 if (bi % 2 == 0) else 1.0, 4.0), Color(1, 1, 1, 0.35), true)
 
 	# 3. Architectural Outer Frame per Rarity Tier (0px Sharp Graphic Realism — ZERO tab/stat overlap!)
-	var is_combat_hot := in_hand_tray and (play_state == "combat_counter_ready" or play_state == "combat_play_ready")
+	var is_combat_hot := is_combat_ready()
 	var sw := 3.0 if is_combat_hot else (2.4 if (selected or _rarity == "epic") else (2.0 if _rarity == "rare" else (1.5 if _rarity == "uncommon" else 1.1)))
 	c.draw_rect(Rect2(1.2, 1.2, w - 2.4, h - 2.4), trim, false, sw)
 	if selected or is_combat_hot:
-		c.draw_rect(Rect2(3.8, 3.8, w - 7.6, h - 7.6), trim * Color(1, 1, 1, 0.65), false, 1.2)
+		var inner := Color.WHITE if has_focus() else trim * Color(1, 1, 1, 0.65)
+		c.draw_rect(Rect2(3.8, 3.8, w - 7.6, h - 7.6), inner, false, 1.2)
 	if _rarity == "uncommon":
 		# Spec-Ops vertical signal rail strictly spanning art window height
 		c.draw_line(Vector2(4.0, 26.0), Vector2(4.0, seam_y - 4.0), _accent * Color(1, 1, 1, 0.72), 1.8)
@@ -510,7 +537,10 @@ func _has_point(point: Vector2) -> bool:
 
 
 func _gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseMotion:
+	if event is InputEventKey and is_combat_ready() and event.is_action_pressed("ui_accept"):
+		accept_event()
+		card_clicked.emit(card_data, card_index)
+	elif event is InputEventMouseMotion:
 		if _touch_started >= 0 and event.global_position.distance_to(_touch_origin) > TOUCH_SLOP:
 			_touch_started = -1
 		if size.x > 1.0 and size.y > 1.0:
@@ -520,6 +550,11 @@ func _gui_input(event: InputEvent) -> void:
 			_target_tilt = Vector2(u * 2.0 - 1.0, v * 2.0 - 1.0)
 	elif event is InputEventMouseButton:
 		var inspect: bool = event.button_index == MOUSE_BUTTON_RIGHT
+		# A response can replace the card under the pointer before the second
+		# press. Ignore it before touch emulation starts tracking a new tap.
+		if event.button_index == MOUSE_BUTTON_LEFT and event.double_click and is_combat_ready():
+			_touch_started = -1
+			return
 		if event.button_index == MOUSE_BUTTON_LEFT and event.device == InputEvent.DEVICE_ID_EMULATION:
 			# Touch generates a mouse press before we know if this is a tap,
 			# a long press for the dossier, or a drag to scroll the catalog.
@@ -542,6 +577,11 @@ func _gui_input(event: InputEvent) -> void:
 
 
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_FOCUS_ENTER or what == NOTIFICATION_FOCUS_EXIT:
+		if _frame_overlay != null:
+			_frame_overlay.queue_redraw()
+	if is_combat_dimmed():
+		return
 	if what == NOTIFICATION_MOUSE_ENTER:
 		_hovered = true
 		if in_hand_tray and DisplayServer.get_name() != "headless":

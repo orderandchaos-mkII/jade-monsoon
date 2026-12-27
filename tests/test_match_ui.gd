@@ -89,6 +89,12 @@ func _check_card_touch() -> void:
 	card._gui_input(motion)
 	card._gui_input(release)
 	_check(actions.is_empty(), "Scrolling across a card cancels selection even after returning to the start")
+	card.in_hand_tray = true
+	card.play_state = "combat_play_ready"
+	press.double_click = true
+	card._gui_input(press)
+	card._gui_input(release)
+	_check(actions.is_empty(), "A second tap cannot play a replacement battle card")
 	card.queue_free()
 
 
@@ -110,7 +116,7 @@ func _key(code: Key) -> void:
 	await _settle()
 
 
-func _click(control: Control, button := MOUSE_BUTTON_LEFT, drag := Vector2.ZERO) -> void:
+func _click(control: Control, button := MOUSE_BUTTON_LEFT, drag := Vector2.ZERO, double_click := false) -> void:
 	var center := control.get_global_rect().get_center()
 	var motion := InputEventMouseMotion.new()
 	motion.position = center
@@ -122,6 +128,7 @@ func _click(control: Control, button := MOUSE_BUTTON_LEFT, drag := Vector2.ZERO)
 		event.global_position = event.position
 		event.button_index = button
 		event.pressed = down
+		event.double_click = double_click and down
 		get_viewport().push_input(event, true)
 		if down and drag != Vector2.ZERO:
 			var move := InputEventMouseMotion.new()
@@ -318,16 +325,60 @@ func _check_combat() -> void:
 		"att": _army("att", 0, origin, "riv_lrrp", "riv_hero_colonel"),
 		"def": _army("def", 1, target, "myc_drones", "myc_hero_singer"),
 	}
-	st.players[0].hand = [CardDB.get_card("riv_event_chaff").duplicate(true)]
-	st.players[1].hand = [CardDB.get_card("myc_tactic_bloom").duplicate(true)]
+	st.players[0].hand = []
+	for id in ["riv_event_chaff", "riv_event_airdrop", "riv_event_reinforce", "riv_tactic_broken_arrow", "riv_spooky"]:
+		st.players[0].hand.append(CardDB.get_card(id).duplicate(true))
+	st.players[0].hand.front()["is_foil"] = true
+	st.players[0].hand.back()["is_foil"] = true
+	st.players[1].hand = [CardDB.get_card("myc_tactic_bloom").duplicate(true), CardDB.get_card("myc_event_jam").duplicate(true)]
 	for player in st.players:
 		player.resources = {"manpower": 5, "alloy": 5, "juice": 5, "resin": 5}
+	st.players[0].resources.manpower = 0
 	st.combat = CombatResolver.start_combat(st, 0, 1, ["att"], HexMath.key(target), {"att": HexMath.key(origin)}, _engine.rng)
 	st.phase = "combat_priority"
 	st.combat.awaiting_priority = "attacker"
 	NetworkManager._push_views_to_all()
 	await _settle()
 	var panel := _match._combat_modal
+	var tray := _match._hand_dock
+	var pass_button := panel._combat_cta_btn
+	var drop := tray.find_card("riv_event_airdrop") as CardWidget
+	var unit := tray.find_card("riv_spooky") as CardWidget
+	_check(tray.playable_combat_cards == 1 and drop.is_combat_ready(), "Only the affordable pre-combat supply drop lights up")
+	_check(tray._hand_cards[0].is_combat_dimmed() and tray._hand_cards[2].is_combat_dimmed()
+		and tray._hand_cards[3].is_combat_dimmed() and unit.is_combat_dimmed(), "Waiting counters, low resources, wrong timing and units are dimmed")
+	_check(unit.is_foil and not unit.is_processing() and unit._frame_holo_mat == null,
+		"Dimmed foils keep their finish without animating in the hand")
+	var footer := pass_button.get_parent()
+	_check(footer.find_children("*", "Button", true, false).size() == 2 and not panel._combat_fate_btn.visible,
+		"Battle footer contains only the primary action and Hero Fate")
+	await _click(unit)
+	_check(st.combat.stack.is_empty() and st.players[0].hand.size() == 5, "A dimmed foil cannot enter the stack")
+	await _click(unit, MOUSE_BUTTON_RIGHT)
+	_check(_match._inspect_modal.visible and _match._inspect_modal._card_data.id == "riv_spooky"
+		and _match._inspect_modal._is_foil, "A dimmed foil remains inspectable in full foil")
+	var stage := _match._inspect_modal.get_card_stage()
+	_match._inspect_modal.close()
+	await _settle()
+	_check(not is_instance_valid(stage) and _match._inspect_modal.get_card_stage() == null, "Closing inspection releases its 3D preview")
+
+	drop.card_clicked.emit(drop.card_data, drop.card_index)
+	_check(drop.is_inside_tree() and st.combat.stack.is_empty(), "Card dispatch finishes before any hand rebuild")
+	NetworkManager._push_views_to_all()
+	await _settle()
+	_check(st.combat.stack.is_empty() and st.players[0].hand.size() == 5, "A stale click cannot act on a newer view")
+	await _click(drop, MOUSE_BUTTON_LEFT, Vector2.ZERO, true)
+	_check(st.combat.stack.is_empty() and st.players[0].hand.size() == 5, "The second click of a double-click cannot play a new card")
+	drop.grab_focus()
+	await _key(KEY_ENTER)
+	_check(st.players[0].hand.size() == 4 and st.combat.stack.size() == 1 and st.combat.stack[0].card.id == "riv_event_airdrop",
+		"Keyboard activation plays the focused event from hand")
+	_check(st.combat.awaiting_priority == "defender" and tray.playable_combat_cards == 0
+		and tray._hand_cards.all(func(c: CardWidget): return c.is_combat_dimmed()), "All cards dim while the opponent has priority")
+	CombatResolver.resolve_top_of_stack(st, st.combat, _engine.rng)
+	st.combat.awaiting_priority = "attacker"
+	NetworkManager._push_views_to_all()
+	await _settle()
 	panel._quick_button.button_pressed = true
 	panel.advance_summary(10.0)
 	_check(panel._details.visible and panel._combat_cta_btn != null and st.phase == "combat_priority", "Quick results wait for player decisions")
@@ -337,16 +388,21 @@ func _check_combat() -> void:
 	NetworkManager._push_views_to_all()
 	await _settle()
 	panel.advance_summary(10.0)
-	var counter := panel._combat_counter_btn
-	_check(counter != null and counter.is_visible_in_tree() and st.phase == "combat_priority", "Counter window remains actionable")
-	var strip := panel._combat_cta_host
-	_check(panel.get_global_rect().encloses(strip.get_global_rect()), "Combat action strip fits above the hand")
+	var counter := tray.find_card("riv_event_chaff") as CardWidget
+	_check(counter.is_combat_ready() and tray.counter_ready and st.phase == "combat_priority", "An enemy spell enables the counter in hand")
+	_check(counter.is_processing() and counter._frame_holo_mat != null, "The counter's foil returns when the card becomes playable")
+	_check(tray._hand_cards[1].is_combat_dimmed() and tray._hand_cards[2].is_combat_ready(), "Rolling dice swaps pre-combat and damage card availability")
+	_check(pass_button == panel._combat_cta_btn and panel.get_global_rect().encloses(footer.get_global_rect()), "The same battle controls stay above the hand")
+	await _click(counter)
+	_check(st.combat.stack.size() == 2 and st.combat.stack.back().card.id == "riv_event_chaff"
+		and tray.find_card("riv_event_chaff") == null, "Clicking the hand counter plays it exactly once")
 	while not st.combat.stack.is_empty():
 		CombatResolver.resolve_top_of_stack(st, st.combat, _engine.rng)
 	st.combat = CombatResolver.finalize_combat(st, st.combat)
 	st.phase = "combat_resolved"
 	NetworkManager._push_views_to_all()
 	await _settle()
+	_check(tray._hand_cards.all(func(c: CardWidget): return c.is_combat_dimmed()), "Battle results leave no cards highlighted")
 	_check(panel._summary.is_visible_in_tree(), "Finished solo battle offers quick review")
 	panel._summary.review_requested.emit()
 	panel.advance_summary(10.0)

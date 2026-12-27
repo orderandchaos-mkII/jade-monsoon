@@ -15,6 +15,7 @@ async function checkBootFailures(browser) {
   await page.locator('#wasm-status-lbl', { hasText: 'BOOT INTERRUPTED' }).waitFor();
   const frame = page.frameLocator('#wasm-viewport iframe');
   assert.match(await frame.locator('#status-err').innerText(), /WebAssembly|wasm/i);
+  assert.ok(await frame.getByRole('button', { name: 'RELOAD GAME' }).isVisible());
 
   // Run the real engine with the truncated resource pack. It exits with code
   // zero and can resolve startGame() before the exit handler runs.
@@ -39,11 +40,34 @@ async function checkBootFailures(browser) {
   await page.close();
 }
 
+async function checkRuntimeRecovery(page) {
+  const frame = page.frameLocator('#wasm-viewport iframe');
+  const status = page.locator('#wasm-status-lbl');
+  const canvas = frame.locator('#canvas');
+  // Only engine failures should cover an active game.
+  await canvas.evaluate(() => window.dispatchEvent(new ErrorEvent('error', { error: new Error('unrelated') })));
+  assert.equal(await frame.locator('#status.hidden').count(), 1);
+  await canvas.evaluate(() => window.dispatchEvent(new ErrorEvent('error', {
+    error: new WebAssembly.RuntimeError('test trap')
+  })));
+  await status.filter({ hasText: 'GAME INTERRUPTED' }).waitFor();
+  assert.equal(await frame.locator('#status-err').innerText(), 'test trap');
+  assert.equal(await page.locator('#wasm-status-dot.green').count(), 0);
+  await frame.getByRole('button', { name: 'RELOAD GAME' }).click();
+  await status.filter({ hasText: /^LIVE/ }).waitFor();
+  assert.equal(await frame.locator('#status.hidden').count(), 1);
+  assert.equal(await page.locator('#wasm-status-dot.green').count(), 1);
+}
+
 async function checkFullscreen(page) {
   const button = page.locator('#wasm-fs-btn');
   const frame = page.locator('#wasm-viewport iframe');
+  // After rotation the sticky header can cover the toolbar while the page
+  // scrolls. Bring the button to the middle before sending a real click.
+  const showToolbar = () => button.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
   for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }]) {
     await page.setViewportSize(viewport);
+    await showToolbar();
     await button.click();
     await page.locator('.wasm-shell:fullscreen #wasm-fs-btn', { hasText: 'EXIT FULLSCREEN' }).waitFor();
     const bounds = await frame.boundingBox();
@@ -62,6 +86,7 @@ async function checkFullscreen(page) {
   await page.locator('.wasm-shell').evaluate(shell => {
     shell.requestFullscreen = () => Promise.reject(new Error('Fullscreen denied'));
   });
+  await showToolbar();
   await button.click();
   await page.locator('#wasm-fs-hint').waitFor();
   assert.ok(await button.isVisible() && await button.isEnabled());
@@ -112,6 +137,7 @@ async function run() {
     const status = page.locator('#wasm-status-lbl', { hasText: /^(LIVE|BOOT INTERRUPTED)/ });
     assert.match(await status.textContent(), /^LIVE/);
     await checkFullscreen(page);
+    await checkRuntimeRecovery(page);
     await page.goto(site + 'play/index.html');
     await page.waitForSelector('#status.hidden, #status-err:visible', { state: 'attached' });
     assert.equal(await page.locator('#status-err').textContent(), '');
@@ -119,8 +145,12 @@ async function run() {
     assert.equal(await page.locator('#orientation').isVisible(), false);
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.waitForFunction(() => document.querySelector('canvas').width >= 1280);
+    await page.locator('#canvas').dispatchEvent('webglcontextlost');
+    assert.equal(await page.locator('#status-text').innerText(), 'GAME INTERRUPTED');
+    assert.match(await page.locator('#status-err').innerText(), /WebGL/);
+    assert.ok(await page.getByRole('button', { name: 'RELOAD GAME' }).isVisible());
     assert.deepEqual(errors, []);
-    console.log('[PASS] Embedded and standalone game, fullscreen, unavailable WebAssembly and corrupt WASM/PCK');
+    console.log('[PASS] Embedded and standalone game, fullscreen, boot failures, WASM recovery and WebGL loss');
   } finally {
     await browser.close();
   }

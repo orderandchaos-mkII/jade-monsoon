@@ -50,6 +50,7 @@
   .boot-box {
     position: relative;
     width: min(540px, 90vw);
+    max-height: 100%; overflow: auto;
     border: 1px solid #2b3a45;
     border-top: 3px solid #c8ff2e;
     border-left: 4px solid #c8ff2e;
@@ -97,6 +98,11 @@
     background: rgba(255, 59, 48, 0.12);
     color: #ff9c96; font-size: 12px; line-height: 1.45;
   }
+  #retry, #orientation button {
+    padding: 12px 16px; border: 1px solid #c8ff2e; background: #c8ff2e;
+    color: #07090b; font: 700 13px GeistMono, monospace; cursor: pointer;
+  }
+  #retry { margin-top: 14px; }
   #orientation { display: none; }
   @media (orientation: portrait) {
     #orientation:not([hidden]) {
@@ -106,10 +112,6 @@
       background: #0a0f14; font: 500 16px/1.4 SpaceGrotesk, sans-serif;
     }
     #orientation p { width: 100%; text-align: center; }
-    #orientation button {
-      padding: 12px 16px; border: 1px solid #c8ff2e; background: #c8ff2e;
-      color: #07090b; font: 700 13px GeistMono, monospace; cursor: pointer;
-    }
     #orientation #dismiss { background: none; color: #f3efe8; border-color: #607784; }
   }
   @media (max-height: 350px), (max-width: 440px) {
@@ -140,6 +142,7 @@ $GODOT_HEAD_INCLUDE
     <div class="bar-track"><div class="bar-fill" id="bar"></div></div>
     <div id="status-text">CONNECTING TO STREAM...</div>
     <div id="status-err"></div>
+    <button id="retry" type="button" hidden>RELOAD GAME</button>
   </div>
 </div>
 <script src="$GODOT_URL"></script>
@@ -150,6 +153,11 @@ $GODOT_HEAD_INCLUDE
   const barEl = document.getElementById('bar');
   const txtEl = document.getElementById('status-text');
   const errEl = document.getElementById('status-err');
+  const retry = document.getElementById('retry');
+  retry.addEventListener('click', function () {
+    notifyParent('jade-retrying');
+    location.reload();
+  });
 
   const orientation = document.getElementById('orientation');
   const full = document.getElementById('fullscreen');
@@ -172,28 +180,34 @@ $GODOT_HEAD_INCLUDE
     if (window.parent !== window) window.parent.postMessage(state, location.origin);
   }
 
-  let bootState = 'loading';
+  let state = 'loading';
   let readyTimer;
-  function finishBoot(result) {
-    clearTimeout(readyTimer);
-    bootState = result;
-    window.removeEventListener('error', bootError);
-    window.removeEventListener('unhandledrejection', bootError);
-  }
-
-  function bootError(event) {
-    showErr(event.reason || event.message);
+  function engineError(event) {
+    const error = event.reason || event.error;
+    // Once playing, unrelated JavaScript errors must not interrupt a match.
+    if (state === 'ready' && !(error instanceof WebAssembly.RuntimeError)) return;
+    showErr(error || event.message);
   }
 
   function showErr(error) {
-    if (bootState === 'failed') return;
-    finishBoot('failed');
+    if (state === 'failed') return;
+    const inGame = state === 'ready';
+    state = 'failed';
+    clearTimeout(readyTimer);
+    window.removeEventListener('error', engineError);
+    window.removeEventListener('unhandledrejection', engineError);
     statusEl.classList.remove('hidden');
     orientation.hidden = true;
-    notifyParent('jade-boot-failed');
+    document.querySelector('.bar-track').hidden = true;
+    document.querySelector('.boot-sub').textContent = inGame
+      ? 'Reload to return to the hub. The current match cannot be resumed.'
+      : 'Check your connection and reload to try again.';
+    txtEl.textContent = inGame ? 'GAME INTERRUPTED' : 'BOOT INTERRUPTED';
     errEl.style.display = 'block';
-    errEl.textContent = (error && error.message) || error || 'Check your connection and reload.';
-    txtEl.textContent = 'BOOT INTERRUPTED';
+    errEl.textContent = (error && error.message) || error || 'The game stopped unexpectedly.';
+    retry.hidden = false;
+    retry.focus();
+    notifyParent(inGame ? 'jade-runtime-failed' : 'jade-boot-failed');
   }
 
   if (!window.WebAssembly || typeof WebAssembly.instantiate !== 'function') {
@@ -204,10 +218,15 @@ $GODOT_HEAD_INCLUDE
     showErr('Could not load the game engine. Check your connection and reload.');
     return;
   }
-  // Godot 4.8 can reject a nested fetch or compilation promise without
-  // rejecting startGame(). Listen only during boot, with no download time cap.
-  window.addEventListener('error', bootError);
-  window.addEventListener('unhandledrejection', bootError);
+  // Godot can reject nested loader promises or trap in a later frame.
+  window.addEventListener('error', engineError);
+  window.addEventListener('unhandledrejection', engineError);
+  document.getElementById('canvas').addEventListener('webglcontextlost', function (event) {
+    // Replace Godot 4.8's blocking alert with the same recovery UI.
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    showErr('The browser lost the WebGL graphics context.');
+  }, true);
   if (typeof Engine.getMissingFeatures === 'function') {
     const missing = Engine.getMissingFeatures({ threads: false });
     if (missing.length > 0) {
@@ -220,10 +239,10 @@ $GODOT_HEAD_INCLUDE
   engine.startGame({
     // A damaged pack can resolve startGame() and then exit with status zero.
     onExit: function () {
-      showErr('The game stopped. Reload to download the game data again.');
+      showErr(state === 'ready' ? 'The game engine stopped.' : 'The game stopped while loading game data.');
     },
     onProgress: function (current, total) {
-      if (bootState !== 'loading') return;
+      if (state !== 'loading') return;
       if (total > 0) {
         const pct = Math.max(4, Math.min(100, Math.round((current / total) * 100)));
         barEl.style.width = pct + '%';
@@ -236,11 +255,11 @@ $GODOT_HEAD_INCLUDE
       }
     }
   }).then(function () {
-    if (bootState !== 'loading') return;
+    if (state !== 'loading') return;
     barEl.style.width = '100%';
     txtEl.textContent = 'SIGNAL LOCKED // ENTERING VESPERA-IV';
     readyTimer = setTimeout(function () {
-      finishBoot('ready');
+      state = 'ready';
       statusEl.classList.add('hidden');
       orientation.hidden = false;
       notifyParent('jade-ready');

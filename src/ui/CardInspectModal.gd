@@ -218,15 +218,20 @@ func get_card_stage() -> ParallaxCardStage:
 
 func close() -> void:
 	visible = false
+	_clear_showcase()
 
 
-func _refresh_showcase() -> void:
+func _clear_showcase() -> void:
+	# The 3D stage owns a continuously updating viewport, even while hidden.
 	for ch in _card_slot.get_children():
 		ch.queue_free()
 	for ch in _dossier_host.get_children():
 		ch.queue_free()
 	_card_stage = null
 
+
+func _refresh_showcase() -> void:
+	_clear_showcase()
 	var cid := str(_card_data.get("id", ""))
 	var fid := str(_card_data.get("faction", "neutral"))
 	var rarity := str(_card_data.get("rarity", "common"))

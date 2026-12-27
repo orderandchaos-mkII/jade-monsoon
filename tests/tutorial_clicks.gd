@@ -99,6 +99,10 @@ func _follow_guide(mv: MatchView, tut: TutorialController) -> void:
 		var control := overlay._target_ctrl
 		var hex_key := mv._board.tutorial_active_hex
 		if is_instance_valid(control) and control.is_visible_in_tree():
+			if tut.get_current_step().get("id") == "c_counter_ecm":
+				_check(mv._hand_dock.playable_combat_cards == 1 and control is CardWidget and control.card_data.id == "riv_event_chaff"
+					and control.is_combat_ready() and not overlay._card_panel.get_global_rect().intersects(control.get_global_rect()),
+					"The counter lesson points to an uncovered, playable ECM Jam in hand")
 			await _click(control.get_global_rect().get_center())
 		elif hex_key != "":
 			await _click(mv._board.global_position + mv._board._hex_center(hex_key))

@@ -67,6 +67,7 @@ var _sector_scroll: ScrollContainer
 var _bid_modal: InitiativeBid
 var _battle_order_modal: BattleOrder
 var _combat_modal: CombatPanel
+var _combat_input_pending := false
 var _gameover_modal: Debrief
 var _forfeit_dialog: ForfeitDialog
 var _spy_intel: SpyIntel
@@ -77,6 +78,7 @@ func _ready() -> void:
 	_build_ui()
 	NetworkManager.view_updated.connect(apply_view)
 	NetworkManager.action_rejected.connect(func(reason: String):
+		_combat_input_pending = false
 		_hand_dock.show_selection(view, _selected_hand_idx)
 		_show_toast(reason)
 	)
@@ -726,6 +728,7 @@ func _build_overlays() -> void:
 	add_child(_battle_order_modal)
 	_combat_modal = CombatPanel.new()
 	_combat_modal.inspect_requested.connect(_inspect_combat_entity)
+	_combat_modal.action_requested.connect(_queue_combat_action)
 	add_child(_combat_modal)
 	_spy_intel = SpyIntel.new()
 	_spy_intel.inspect_requested.connect(_inspect_combat_entity)
@@ -776,6 +779,7 @@ func _sync_focus() -> void:
 func apply_view(new_view: Dictionary) -> void:
 	var prev_round := int(view.get("round", 0))
 	view = new_view
+	_combat_input_pending = false
 	var viewer := int(view["viewer"])
 	var me: Dictionary = view["players"][viewer]
 	var opp: Dictionary = view["players"][1 - viewer]
@@ -938,7 +942,7 @@ func apply_view(new_view: Dictionary) -> void:
 
 	_bid_modal.refresh(view)
 	_battle_order_modal.refresh(view)
-	_combat_modal.refresh(view)
+	_combat_modal.refresh(view, _hand_dock.playable_combat_cards, _hand_dock.counter_ready)
 	_sync_top_bar_combat_dim(_combat_modal.visible)
 	if phase == "game_over":
 		_close_dialogs()
@@ -1026,6 +1030,25 @@ func _clear_selection() -> void:
 	_refresh_tutorial_overlay()
 
 
+func _queue_combat_action(action: Dictionary, sound := "click") -> void:
+	# Local play replaces the hand and stack synchronously. Finish the input
+	# callback first, and only send one response per view while awaiting a peer.
+	if _combat_input_pending:
+		return
+	_combat_input_pending = true
+	_send_combat_action.call_deferred(action, view, sound)
+
+
+func _send_combat_action(action: Dictionary, expected_view: Dictionary, sound: String) -> void:
+	if not is_inside_tree() or is_queued_for_deletion() or not is_same(view, expected_view):
+		return
+	if not is_same(NetworkManager.current_view, expected_view):
+		_combat_input_pending = false
+		return
+	NoirAudio.play_sfx("alert" if action.get("choice") == "fate" else sound)
+	NetworkManager.send_match_action(action)
+
+
 func _on_hand_card_clicked(card: Dictionary, idx: int) -> void:
 	var viewer := int(view.get("viewer", 0))
 	var phase := str(view.get("phase", ""))
@@ -1051,6 +1074,9 @@ func _on_hand_card_clicked(card: Dictionary, idx: int) -> void:
 			return
 
 	if phase == "combat_priority":
+		var hand: Array = view["players"][viewer]["hand"]
+		if idx < 0 or idx >= hand.size() or hand[idx] != card:
+			return
 		var combat: Dictionary = view.get("combat", {})
 		var prio_side := str(combat.get("awaiting_priority", ""))
 		var prio_player := int(combat.get("defender_idx", -1)) if prio_side == "defender" else int(combat.get("attacker_idx", -1))
@@ -1061,8 +1087,8 @@ func _on_hand_card_clicked(card: Dictionary, idx: int) -> void:
 		var ct_c := str(card.get("card_type", ""))
 		var timing_c := str(card.get("timing", "post_roll" if ct_c == "tactic" else "any_stack"))
 		if CombatResolver.is_card_playable_in_combat(card, combat, my_res, prio_side):
-			NoirAudio.play_sfx("alert" if timing_c == "counter" else "deploy")
-			NetworkManager.send_match_action({"type": "COMBAT_RESPONSE", "choice": "card", "card_index": idx})
+			var sound := "alert" if timing_c == "counter" else "deploy"
+			_queue_combat_action({"type": "COMBAT_RESPONSE", "choice": "card", "card_index": idx}, sound)
 			return
 		# Crystal-clear explanation why this card isn't legal at this exact beat
 		if ct_c != "tactic" and ct_c != "event":
@@ -1714,7 +1740,7 @@ func _refresh_tutorial_overlay() -> void:
 		"end_phase":
 			target_ctrl = _end_turn_btn
 
-		"combat_fate", "combat_counter", "combat_cta":
+		"combat_fate", "combat_cta":
 			target_ctrl = _combat_modal.tutorial_target(kind)
 
 	_board.set_tutorial_guide(active_hex, arrow_from, arrow_to, beacon_txt)

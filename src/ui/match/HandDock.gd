@@ -6,6 +6,8 @@ signal intel_requested
 signal card_clicked(card: Dictionary, index: int)
 signal inspect_requested(card: Dictionary, foil: bool)
 
+var playable_combat_cards := 0
+var counter_ready := false
 var _intel_button: Button
 var _selected_hand_idx := -1
 var _slot_width := 0.0
@@ -365,10 +367,12 @@ func _refresh_tactic_btn_ink() -> void:
 
 
 func show_selection(view: Dictionary, selection: int) -> void:
-	_selected_hand_idx = selection
 	var viewer: int = int(view.get("viewer", 0))
 	var phase: String = str(view.get("phase", ""))
 	var my_turn: bool = phase == "action" and int(view.get("active_player", -1)) == viewer
+	_selected_hand_idx = selection if my_turn else -1
+	playable_combat_cards = 0
+	counter_ready = false
 	var in_combat_prio: bool = phase == "combat_priority"
 	var combat: Dictionary = view.get("combat", {})
 	var prio_side: String = str(combat.get("awaiting_priority", ""))
@@ -387,8 +391,6 @@ func show_selection(view: Dictionary, selection: int) -> void:
 	var res: Dictionary = me.get("resources", {})
 	var cur_ap: int = int(me.get("ap", 0))
 	var ready_cnt: int = 0
-	var combat_counter_ready_cnt: int = 0
-	var combat_play_ready_cnt: int = 0
 	var combat_counter_wait_cnt: int = 0
 
 	for i in range(hand.size()):
@@ -401,27 +403,37 @@ func show_selection(view: Dictionary, selection: int) -> void:
 		var cbadge: String = ""
 		var miss: Dictionary = {}
 
-		if in_combat_prio or phase == "combat_resolved":
+		if in_combat_prio or phase in ["combat_order", "combat_resolved"]:
 			for rk in ["manpower", "alloy", "juice", "resin"]:
 				if int(cost.get(rk, 0)) > int(res.get(rk, 0)):
 					miss[rk] = true
-			if is_my_combat_prio and CombatResolver.is_card_playable_in_combat(c, combat, res, prio_side):
+			var can_play := is_my_combat_prio and CombatResolver.is_card_playable_in_combat(c, combat, res, prio_side)
+			var lesson_locked := false
+			if can_play and NetworkManager.is_tutorial_active():
+				var action := {"type": "COMBAT_RESPONSE", "choice": "card", "card_index": i}
+				lesson_locked = not NetworkManager.tutorial.validate_player_action(NetworkManager.engine, action).ok
+			if lesson_locked:
+				pstate = "combat_locked"
+				cbadge = "WAIT"
+			elif can_play:
+				playable_combat_cards += 1
 				if timing == "counter":
 					pstate = "combat_counter_ready"
 					cbadge = "⚡ COUNTER"
-					combat_counter_ready_cnt += 1
+					counter_ready = true
 				else:
 					pstate = "combat_play_ready"
 					cbadge = "▶ PLAY"
-					combat_play_ready_cnt += 1
-			elif in_combat_prio and ct == "event" and timing == "counter" and miss.is_empty():
+			elif is_my_combat_prio and timing == "counter" and miss.is_empty() and top_enemy_target.is_empty():
 				pstate = "combat_wait_enemy"
 				cbadge = "STANDBY"
 				combat_counter_wait_cnt += 1
 			else:
 				pstate = "combat_locked"
 				if ct == "tactic" or ct == "event":
-					if not miss.is_empty():
+					if not is_my_combat_prio:
+						cbadge = "WAIT" if in_combat_prio else ""
+					elif not miss.is_empty():
 						cbadge = "LOW RES"
 					elif timing == "action_op":
 						cbadge = "ACTION"
@@ -429,8 +441,6 @@ func show_selection(view: Dictionary, selection: int) -> void:
 						cbadge = "PRE ONLY"
 					elif timing == "post_roll":
 						cbadge = "POST"
-					elif in_combat_prio and not is_my_combat_prio:
-						cbadge = "WAIT"
 		elif ct == "tactic" or (ct == "event" and timing != "action_or_pre" and timing != "action_op" and not MatchEngine.is_smoke_cover_card(c)):
 			pstate = "combat"
 		elif my_turn:
@@ -473,11 +483,11 @@ func show_selection(view: Dictionary, selection: int) -> void:
 			_hand_cards.append(cw)
 
 	if in_combat_prio:
-		if is_my_combat_prio and combat_counter_ready_cnt > 0 and not top_enemy_target.is_empty():
+		if counter_ready and not top_enemy_target.is_empty():
 			_tray_status_lbl.text = "⚡ COUNTER ARMED VS [%s]" % str(top_enemy_target.get("title", "ENEMY CARD"))
 			_tray_status_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_RED)
-		elif is_my_combat_prio and combat_play_ready_cnt > 0:
-			_tray_status_lbl.text = "%d COMBAT CARD%s READY" % [combat_play_ready_cnt, "" if combat_play_ready_cnt == 1 else "S"]
+		elif playable_combat_cards > 0:
+			_tray_status_lbl.text = "%d COMBAT CARD%s READY" % [playable_combat_cards, "" if playable_combat_cards == 1 else "S"]
 			_tray_status_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_VOLT)
 		elif is_my_combat_prio and combat_counter_wait_cnt > 0:
 			_tray_status_lbl.text = "COUNTER HELD (LIGHTS UP IF ENEMY CASTS)"
@@ -537,7 +547,7 @@ func _layout_hand_cards() -> void:
 	var fit := _slot_width / card_w
 	for i in range(n):
 		var cw := _hand_cards[i]
-		var highlight := i == _selected_hand_idx or cw.play_state in ["combat_counter_ready", "combat_play_ready"]
+		var highlight := i == _selected_hand_idx or cw.is_combat_ready()
 		var cx := start_x + i * stride + _slot_width * 0.5
 		cw.size = Vector2(card_w, card_h)
 		cw.pivot_offset = Vector2(card_w * 0.5, card_h)

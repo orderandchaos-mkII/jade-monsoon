@@ -88,9 +88,11 @@
     if (event.data === 'jade-ready') {
       wasmStatus.textContent = 'LIVE // WASM SIGNAL ACTIVE';
       wasmDot.classList.add('green');
-    } else if (event.data === 'jade-boot-failed') {
-      wasmStatus.textContent = 'BOOT INTERRUPTED // RELOAD TO RETRY';
+    } else if (event.data === 'jade-boot-failed' || event.data === 'jade-runtime-failed') {
+      wasmStatus.textContent = event.data === 'jade-runtime-failed' ? 'GAME INTERRUPTED' : 'BOOT INTERRUPTED';
       wasmDot.classList.remove('green');
+    } else if (event.data === 'jade-retrying') {
+      wasmStatus.textContent = 'LOADING // STARTING ENGINE';
     }
   });
 

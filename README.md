@@ -35,7 +35,9 @@ Choose one HQ from your primary faction and 30–45 other cards. The standard bu
 
 Each round starts with a sealed bid. Spend Manpower, Alloy, Juice or Resin for extra dice, up to eight total. Each bidder's clock runs until they submit. The winner acts first with 10 action points (AP), followed by the other player with 7 AP.
 
-Assaults resolve after both action phases. Play reinforcements, events and counters before dice roll, then use tactics or Hero Fate before casualties are applied. The last response on the stack resolves first. Hold more groves than your opponent at upkeep to score the difference in victory points (VP). Reach the VP goal or destroy the enemy HQ to win. At the round limit, VP breaks the tie first, then grove ownership, fielded forces and finally a random draw.
+Assaults resolve after both action phases. During a battle, click or tap a highlighted card in your hand to play it. Dimmed cards are unavailable in the current window. You can still inspect them with a right-click or long press. Check your hand again after the dice roll, when new responses and Hero Fate become available. The last response on the stack resolves first.
+
+Hold more groves than your opponent at upkeep to score the difference in victory points (VP). Reach the VP goal or destroy the enemy HQ to win. At the round limit, VP breaks the tie first, then grove ownership, fielded forces and finally a random draw.
 
 | Map | Size | VP goal | Round limit |
 | --- | ---: | ---: | ---: |

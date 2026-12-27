@@ -334,7 +334,7 @@ func compute_ui_directive(view: Dictionary, selected_card_id: String, selected_a
 		"step_num": int(st.get("step_num", 1)),
 		"step_total": int(st.get("step_total", steps.size())),
 		"waiting_enemy": waiting_enemy,
-		"highlight_kind": "",    # "bid_plus", "bid_reset", "bid_submit", "hand_card", "hex_target", "hex_move", "end_phase", "combat_cta", "combat_fate", "combat_counter"
+		"highlight_kind": "",    # "bid_plus", "bid_reset", "bid_submit", "hand_card", "hex_target", "hex_move", "end_phase", "combat_cta", "combat_fate"
 		"card_id": "",
 		"res_key": "",
 		"from_hex": "",
@@ -424,9 +424,9 @@ func compute_ui_directive(view: Dictionary, selected_card_id: String, selected_a
 				out["highlight_kind"] = "combat_fate"
 				out["action_badge"] = "CLICK [★ SPEND HERO FATE]"
 			elif ch == "card":
-				out["highlight_kind"] = "combat_counter"
+				out["highlight_kind"] = "hand_card"
 				out["card_id"] = str(allowed.get("card_id", ""))
-				out["action_badge"] = "CLICK [⚡ WILD WEASEL ECM JAM]"
+				out["action_badge"] = "PLAY THE HIGHLIGHTED COUNTER FROM YOUR HAND"
 			else:
 				out["highlight_kind"] = "combat_cta"
 				out["action_badge"] = "CLICK HIGHLIGHTED BUTTON AT BOTTOM-RIGHT ▶"

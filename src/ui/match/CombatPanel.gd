@@ -3,6 +3,7 @@ extends Control
 const Chrome = preload("res://src/ui/match/MatchChrome.gd")
 
 signal inspect_requested(card: Dictionary)
+signal action_requested(action: Dictionary)
 
 const CombatDice = preload("res://src/ui/match/CombatDice.gd")
 const CombatForces = preload("res://src/ui/match/CombatForces.gd")
@@ -39,11 +40,11 @@ var _combat_log_count_lbl: Label
 var _combat_log_box: VBoxContainer
 var _combat_def_panel: PanelContainer
 var _combat_def_panel_box: CombatForces
-var _combat_btns_box: HBoxContainer
-var _combat_cta_host: HBoxContainer
-var _combat_fate_btn: Button = null
-var _combat_counter_btn: Button = null
-var _combat_cta_btn: Button = null
+var _combat_fate_btn: Button
+var _combat_status: Label
+var _combat_cta_btn: Button
+var _cta_title: Label
+var _cta_sub: Label
 
 
 func _ready() -> void:
@@ -363,24 +364,31 @@ func _ready() -> void:
 	bot_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	vb.add_child(bot_row)
 
-	var btns_scroll := ScrollContainer.new()
-	btns_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btns_scroll.custom_minimum_size = Vector2(0, 48)
-	btns_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	var b_hbar := btns_scroll.get_h_scroll_bar()
-	if b_hbar != null:
-		b_hbar.custom_minimum_size = Vector2(0, 4)
-	bot_row.add_child(btns_scroll)
+	# The hand is the only place to play cards. Keep the two non-card
+	# controls mounted when priority changes, including during keyboard input.
+	_combat_fate_btn = Button.new()
+	_combat_fate_btn.custom_minimum_size = Vector2(244, 46)
+	ThemePalette.apply_button_theme(_combat_fate_btn, ThemePalette.SIGNAL_AMBER)
+	_combat_fate_btn.pressed.connect(func():
+		action_requested.emit({"type": "COMBAT_RESPONSE", "choice": "fate"})
+	)
+	bot_row.add_child(_combat_fate_btn)
 
-	_combat_btns_box = HBoxContainer.new()
-	_combat_btns_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_combat_btns_box.alignment = BoxContainer.ALIGNMENT_BEGIN
-	_combat_btns_box.add_theme_constant_override("separation", 8)
-	btns_scroll.add_child(_combat_btns_box)
+	_combat_status = Label.new()
+	_combat_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_combat_status.clip_text = true
+	_combat_status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	ThemePalette.style_mono_label(_combat_status, 11, ThemePalette.TEXT_MUTED, true)
+	bot_row.add_child(_combat_status)
 
-	_combat_cta_host = HBoxContainer.new()
-	_combat_cta_host.alignment = BoxContainer.ALIGNMENT_END
-	bot_row.add_child(_combat_cta_host)
+	_combat_cta_btn = _make_combat_cta_btn()
+	_combat_cta_btn.pressed.connect(func():
+		if _resolved:
+			action_requested.emit({"type": "CONTINUE_COMBAT"})
+		else:
+			action_requested.emit({"type": "COMBAT_RESPONSE", "choice": "pass"})
+	)
+	bot_row.add_child(_combat_cta_btn)
 
 	add_child(_summary)
 
@@ -395,8 +403,6 @@ func tutorial_target(kind: String) -> Control:
 	match kind:
 		"combat_cta":
 			return _combat_cta_btn
-		"combat_counter":
-			return _combat_counter_btn
 		"combat_fate":
 			return _combat_fate_btn
 	return null
@@ -417,7 +423,7 @@ func advance_summary(delta: float) -> void:
 		_summary.advance(delta)
 
 
-func refresh(view: Dictionary) -> void:
+func refresh(view: Dictionary, playable_cards: int, can_counter: bool) -> void:
 	_show_details()
 	_resolved = false
 	_result_data = {}
@@ -446,29 +452,9 @@ func refresh(view: Dictionary) -> void:
 	var is_my_prio := is_active and (prio_player == viewer)
 	var fate_avail := int(combat["def_fate"] if prio_side == "defender" else combat["att_fate"])
 	var misses := CombatResolver.fate_reroll_indices(combat, prio_side).size() if is_my_prio and stage == "post_roll" and fate_avail > 0 else 0
-	var me: Dictionary = view["players"][viewer]
-	var my_res: Dictionary = me.get("resources", {})
 
-	# Scan player's hand for Counter & Playable Combat Cards
-	var top_enemy_target: Dictionary = CombatResolver.get_top_counter_target(combat, prio_side) if is_my_prio else {}
-	var playable_counters: Array = []
-	var playable_others: Array = []
-	var held_waiting_counters: int = 0
-	for i in range(me["hand"].size()):
-		var c: Dictionary = me["hand"][i]
-		var ct := str(c.get("card_type", ""))
-		if ct != "tactic" and ct != "event":
-			continue
-		var timing := str(c.get("timing", "post_roll" if ct == "tactic" else "any_stack"))
-		if is_my_prio and CombatResolver.is_card_playable_in_combat(c, combat, my_res, prio_side):
-			if timing == "counter":
-				playable_counters.append({"idx": i, "card": c})
-			else:
-				playable_others.append({"idx": i, "card": c})
-		elif is_active and timing == "counter" and MatchEngine.can_afford(my_res, c.get("cost", {})):
-			held_waiting_counters += 1
-
-	var has_counter_opp: bool = is_my_prio and (not playable_counters.is_empty()) and (not top_enemy_target.is_empty())
+	var top_enemy_target := CombatResolver.get_top_counter_target(combat, prio_side) if is_my_prio else {}
+	var has_counter_opp := can_counter and not top_enemy_target.is_empty()
 	var top_item: Dictionary = stack[stack.size() - 1] if not stack.is_empty() else {}
 	var is_top_enemy: bool = (not top_item.is_empty()) and str(top_item.get("side", "")) != prio_side
 	var is_top_fate: bool = (not top_item.is_empty()) and str(top_item.get("kind", "")) == "fate"
@@ -529,35 +515,30 @@ func refresh(view: Dictionary) -> void:
 		dir_col = ThemePalette.SIGNAL_RED
 		dir_bg = Color(0.13, 0.038, 0.038, 0.98)
 		pill_txt = "⚡ COUNTER!"
-		dir_txt = "COUNTER [%s] WITH A HIGHLIGHTED CARD BELOW OR LET IT RESOLVE." % str(top_enemy_target.get("title", "CARD"))
+		dir_txt = "RESPOND TO [%s] WITH A HIGHLIGHTED COUNTER OR LET IT RESOLVE." % str(top_enemy_target.get("title", "CARD"))
 	elif is_top_enemy and is_top_fate:
 		dir_col = ThemePalette.SIGNAL_AMBER
 		dir_bg = Color(0.08, 0.056, 0.024, 0.96)
 		pill_txt = "★ ENEMY FATE"
-		dir_txt = "ENEMY FATE REROLLS MISSES. PLAY A TACTIC OR LET IT REROLL."
-	elif not top_enemy_target.is_empty():
-		dir_col = ThemePalette.SIGNAL_RED
-		dir_bg = Color(0.10, 0.038, 0.038, 0.96)
-		pill_txt = "⚡ ENEMY CARD"
-		dir_txt = "OPPONENT PLAYED [%s] — CHAIN A CARD BELOW OR CLICK [LET IT RESOLVE]." % str(top_enemy_target.get("title", "CARD"))
+		dir_txt = "ENEMY FATE REROLLS MISSES. PLAY A HIGHLIGHTED CARD OR LET IT REROLL." if playable_cards > 0 else "ENEMY FATE REROLLS MISSES."
 	elif is_top_enemy:
 		dir_col = ThemePalette.SIGNAL_RED
 		dir_bg = Color(0.10, 0.038, 0.038, 0.96)
 		pill_txt = "⚡ ENEMY CARD"
-		dir_txt = "OPPONENT PLAYED [%s] (UNCOUNTERABLE) — CHAIN A RESPONSE OR CLICK [LET IT RESOLVE]." % str(top_item.get("title", "CARD"))
+		var reply := "PLAY A HIGHLIGHTED CARD OR LET IT RESOLVE" if playable_cards > 0 else "LET IT RESOLVE"
+		dir_txt = "OPPONENT PLAYED [%s] — %s." % [str(top_item.get("title", "CARD")), reply]
 	elif not stack.is_empty():
-		dir_col = ThemePalette.SIGNAL_VOLT
-		dir_bg = ThemePalette.GRAPHITE_SURFACE
 		pill_txt = "▶ YOUR CARD"
-		dir_txt = "YOUR [%s] IS ON THE STACK — CHAIN ANOTHER CARD OR CLICK [RESOLVE]." % str(top_item.get("title", "CARD"))
+		var next_step := "PLAY ANOTHER CARD OR PASS" if playable_cards > 0 else "PASS PRIORITY TO RESOLVE"
+		dir_txt = "YOUR [%s] IS ON THE STACK — %s." % [str(top_item.get("title", "CARD")), next_step]
 	elif stage == "pre_combat":
 		dir_col = ThemePalette.SIGNAL_VOLT
 		dir_bg = ThemePalette.GRAPHITE_SURFACE
 		pill_txt = "01 PRE-COMBAT"
 		var other_p := bool(combat.get("attacker_passed", false)) if prio_side == "defender" else bool(combat.get("defender_passed", false))
 		var action_hint := "ROLL DICE TO FIGHT" if other_p else "PASS TO LET YOUR OPPONENT RESPOND"
-		if not playable_others.is_empty():
-			dir_txt = "%sPLAY A PRE-COMBAT CARD BELOW (0 AP), OR %s." % [opp_prefix, action_hint]
+		if playable_cards > 0:
+			dir_txt = "%sPLAY A HIGHLIGHTED CARD FROM YOUR HAND, OR %s." % [opp_prefix, action_hint]
 		else:
 			dir_txt = "%sINSPECT UNITS OR %s." % [opp_prefix, action_hint]
 	else:
@@ -566,7 +547,7 @@ func refresh(view: Dictionary) -> void:
 		pill_txt = "03 DAMAGE"
 		var dmg_d := int(combat.get("tentative_att_damage", 0))
 		var dmg_a := int(combat.get("tentative_def_damage", 0))
-		var opt_str := "RESPOND BELOW OR " if (misses > 0 or not playable_others.is_empty()) else ""
+		var opt_str := "RESPOND OR " if (misses > 0 or playable_cards > 0) else ""
 		dir_txt = "%sDICE ROLLED (DEF -%d DMG · ATT -%d DMG) — %sCONFIRM DAMAGE." % [opp_prefix, dmg_d, dmg_a, opt_str]
 
 	_combat_top_bar.color = dir_col
@@ -594,14 +575,14 @@ func refresh(view: Dictionary) -> void:
 	_render_combat_battle_log(combat.get("phase_log", []))
 
 	_update_log_visibility()
-	Chrome.clear(_combat_btns_box)
-	Chrome.clear(_combat_cta_host)
-	_combat_fate_btn = null
-	_combat_counter_btn = null
-	_combat_cta_btn = null
+	_combat_fate_btn.visible = is_my_prio and stage == "post_roll" and fate_avail > 0
+	_combat_fate_btn.disabled = misses == 0
+	_combat_cta_btn.visible = is_my_prio or not is_active
+	if _combat_fate_btn.visible:
+		_combat_fate_btn.text = "★ SPEND HERO FATE (%d)" % fate_avail
+		_combat_fate_btn.tooltip_text = "Reroll %d blank dice for free." % misses if misses > 0 else "No blank dice to reroll."
 
 	if not is_active:
-		var status_l := Label.new()
 		var aloss: Array = combat.get("att_losses", [])
 		var dloss: Array = combat.get("def_losses", [])
 		var loss_parts: Array[String] = []
@@ -609,133 +590,31 @@ func refresh(view: Dictionary) -> void:
 			loss_parts.append("ATT LOST: %s" % ", ".join(aloss))
 		if not dloss.is_empty():
 			loss_parts.append("DEF LOST: %s" % ", ".join(dloss))
-		status_l.text = "  ·  ".join(loss_parts) if not loss_parts.is_empty() else "NO UNITS DESTROYED IN THIS CLASH."
-		ThemePalette.style_mono_label(status_l, 11, ThemePalette.BONE_WHITE if not loss_parts.is_empty() else ThemePalette.TEXT_MUTED, true)
-		_combat_btns_box.add_child(status_l)
-
-		var next_t := ("NEXT BATTLE (%d LEFT)  ▶" % rem_battles) if rem_battles > 0 else "CONTINUE MATCH  ▶"
+		_combat_status.text = "  ·  ".join(loss_parts) if not loss_parts.is_empty() else "NO UNITS DESTROYED IN THIS CLASH."
+		var next_t := "NEXT BATTLE (%d LEFT)" % rem_battles if rem_battles > 0 else "CONTINUE MATCH"
 		var next_s := "OPEN NEXT CONTESTED HEX" if rem_battles > 0 else "RETURN TO TACTICAL MAP"
-		var close_b := _make_combat_cta_btn(next_t, next_s, ThemePalette.SIGNAL_VOLT, ThemePalette.BG_CARBON)
-		close_b.pressed.connect(func():
-			NoirAudio.play_sfx("click")
-			NetworkManager.send_match_action({"type": "CONTINUE_COMBAT"})
-		)
-		_combat_cta_btn = close_b
-		_combat_cta_host.add_child(close_b)
-
+		_update_cta(next_t, next_s, ThemePalette.SIGNAL_VOLT)
 		_result_data = combat
 		if _quick_button.visible and _quick_button.button_pressed and _resolved:
 			_show_summary()
 		return
 
 	if not is_my_prio:
-		var wait_p := PanelContainer.new()
-		wait_p.add_theme_stylebox_override("panel", ThemePalette.make_panel_style(Color(0.06, 0.04, 0.025, 0.94), ThemePalette.SIGNAL_VOLT * Color(1, 1, 1, 0.55), 1, 0, 9))
-		var wait_l := Label.new()
-		wait_l.text = "OPPONENT (%s) IS CHOOSING A RESPONSE..." % (def_name if prio_side == "defender" else att_name).to_upper()
-		ThemePalette.style_mono_label(wait_l, 11, ThemePalette.SIGNAL_VOLT, true)
-		wait_p.add_child(wait_l)
-		_combat_btns_box.add_child(wait_p)
+		_combat_status.text = "WAITING FOR %s TO RESPOND" % (def_name if prio_side == "defender" else att_name).to_upper()
 		return
 
-	# A. PLAYABLE COUNTER CARDS FIRST
-	var tgt_name := str(top_enemy_target.get("title", "ENEMY CARD"))
-	for entry in playable_counters:
-		var c: Dictionary = entry["card"]
-		var cidx: int = int(entry["idx"])
-		var is_hijack := str(c.get("effect", {}).get("type", "")) == "hijack_top"
-		var sub := ("HIJACK → %s" if is_hijack else "CANCEL → %s") % tgt_name
-		var cb := _make_combat_quick_btn(
-			"⚡ " + str(c.get("name", "COUNTER")).to_upper(),
-			CardDB.format_cost(c.get("cost", {})),
-			sub,
-			ThemePalette.SIGNAL_VOLT,
-			true
-		)
-		cb.tooltip_text = CombatResolver.describe_card_effect(c)
-		cb.pressed.connect(func():
-			NoirAudio.play_sfx("alert")
-			NetworkManager.send_match_action({"type": "COMBAT_RESPONSE", "choice": "card", "card_index": cidx})
-		)
-		if _combat_counter_btn == null:
-			_combat_counter_btn = cb
-		_combat_btns_box.add_child(cb)
+	if playable_cards > 0:
+		_combat_status.text = "↓  PLAY A HIGHLIGHTED CARD FROM YOUR HAND"
+	elif misses > 0:
+		_combat_status.text = "REROLL %d BLANK %s FOR FREE" % [misses, "DIE" if misses == 1 else "DICE"]
+	else:
+		_combat_status.text = "NO PLAYABLE CARDS IN THIS WINDOW"
 
-	if stage == "post_roll" and fate_avail > 0:
-		var fb := _make_combat_quick_btn(
-			"★ SPEND HERO FATE (%d)" % fate_avail,
-			"FREE",
-			("REROLL %d BLANK %s" % [misses, "DIE" if misses == 1 else "DICE"]) if misses > 0 else "NO BLANKS TO REROLL",
-			ThemePalette.SIGNAL_AMBER,
-			false
-		)
-		fb.disabled = (misses <= 0)
-		fb.pressed.connect(func():
-			NoirAudio.play_sfx("alert")
-			NetworkManager.send_match_action({"type": "COMBAT_RESPONSE", "choice": "fate"})
-		)
-		_combat_fate_btn = fb
-		_combat_btns_box.add_child(fb)
-
-	# C. OTHER PLAYABLE EVENTS / DROPS / TACTICS
-	for entry in playable_others:
-		var c2: Dictionary = entry["card"]
-		var cidx2: int = int(entry["idx"])
-		var tm2 := str(c2.get("timing", "post_roll"))
-		var col2 := ThemePalette.BONE_WHITE if tm2 in ["action_or_pre", "pre_combat"] else ThemePalette.SIGNAL_VOLT
-		var tb := _make_combat_quick_btn(
-			"▶ " + str(c2.get("name", "CARD")).to_upper(),
-			CardDB.format_cost(c2.get("cost", {})),
-			CombatResolver.describe_card_effect(c2),
-			col2,
-			false
-		)
-		tb.tooltip_text = CombatResolver.describe_card_effect(c2)
-		tb.pressed.connect(func():
-			NoirAudio.play_sfx("deploy")
-			NetworkManager.send_match_action({"type": "COMBAT_RESPONSE", "choice": "card", "card_index": cidx2})
-		)
-		_combat_btns_box.add_child(tb)
-
-	# D. INFORMATIVE STANDBY CHIP WHEN HOLDING COUNTER(S) OR NO PLAYABLE CARDS
-	if held_waiting_counters > 0 and playable_counters.is_empty():
-		var hp_chip := PanelContainer.new()
-		var hcsb := StyleBoxFlat.new()
-		hcsb.bg_color = Color(0.075, 0.038, 0.024, 0.94)
-		hcsb.border_color = ThemePalette.SIGNAL_VOLT * Color(1, 1, 1, 0.65)
-		hcsb.set_border_width_all(1)
-		hcsb.border_width_left = 3
-		hcsb.content_margin_left = 10
-		hcsb.content_margin_right = 10
-		hcsb.content_margin_top = 5
-		hcsb.content_margin_bottom = 5
-		hp_chip.add_theme_stylebox_override("panel", hcsb)
-		var hcvb := VBoxContainer.new()
-		hcvb.alignment = BoxContainer.ALIGNMENT_CENTER
-		hcvb.add_theme_constant_override("separation", 1)
-		hp_chip.add_child(hcvb)
-		var hl1 := Label.new()
-		hl1.text = "◆ %d COUNTER CARD%s ARMED IN HAND" % [held_waiting_counters, "S" if held_waiting_counters > 1 else ""]
-		ThemePalette.style_mono_label(hl1, 9, ThemePalette.SIGNAL_VOLT, true)
-		hcvb.add_child(hl1)
-		var hl2 := Label.new()
-		hl2.text = "LIGHTS UP AUTOMATICALLY IF OPPONENT PLAYS A CARD"
-		ThemePalette.style_mono_label(hl2, 10, ThemePalette.TEXT_MUTED)
-		hcvb.add_child(hl2)
-		_combat_btns_box.add_child(hp_chip)
-	elif _combat_btns_box.get_child_count() == 0:
-		var tip_l := Label.new()
-		tip_l.text = "CLICK ANY FRIENDLY OR ENEMY UNIT CARD ABOVE TO INSPECT ITS FULL 3D DOSSIER."
-		ThemePalette.style_mono_label(tip_l, 10, ThemePalette.TEXT_MUTED)
-		_combat_btns_box.add_child(tip_l)
-
-	# E. EXPLICIT RIGHT-SIDE PRIMARY PASS / ROLL / APPLY DAMAGE CTA
 	var other_passed := bool(combat.get("attacker_passed", false)) if prio_side == "defender" else bool(combat.get("defender_passed", false))
 	var cta_title := "PASS PRIORITY"
 	var cta_sub := "OPPONENT ACTS NEXT"
 	var cta_col := ThemePalette.BONE_WHITE
-	var cta_ink := ThemePalette.BG_CARBON
-	if not top_enemy_target.is_empty():
+	if has_counter_opp:
 		cta_title = "LET IT RESOLVE"
 		cta_sub = "SKIP THE COUNTER WINDOW"
 		cta_col = ThemePalette.BONE_WHITE
@@ -768,13 +647,7 @@ func refresh(view: Dictionary) -> void:
 			cta_sub = "ALLOW A REPLY FIRST"
 			cta_col = ThemePalette.SIGNAL_VOLT
 
-	var pass_b := _make_combat_cta_btn(cta_title, cta_sub, cta_col, cta_ink)
-	pass_b.pressed.connect(func():
-		NoirAudio.play_sfx("click")
-		NetworkManager.send_match_action({"type": "COMBAT_RESPONSE", "choice": "pass"})
-	)
-	_combat_cta_btn = pass_b
-	_combat_cta_host.add_child(pass_b)
+	_update_cta(cta_title, cta_sub, cta_col)
 
 
 func _render_combat_stepper(stage: String, is_active: bool) -> void:
@@ -822,75 +695,17 @@ func _render_combat_stepper(stage: String, is_active: bool) -> void:
 			_combat_stepper_host.add_child(arr)
 
 
-func _make_combat_quick_btn(title: String, cost_str: String, sub: String, accent: Color, is_counter: bool) -> Button:
-	var b := Button.new()
-	b.custom_minimum_size = Vector2(240 if is_counter else 212, 46)
-	var norm := StyleBoxFlat.new()
-	norm.bg_color = Color(0.14, 0.048, 0.024, 0.98) if is_counter else ThemePalette.GRAPHITE_SURFACE
-	norm.border_color = accent
-	norm.set_border_width_all(1 if not is_counter else 2)
-	norm.border_width_left = 4
-	norm.content_margin_left = 8
-	norm.content_margin_right = 8
-	norm.content_margin_top = 4
-	norm.content_margin_bottom = 4
-	var hov := norm.duplicate()
-	hov.bg_color = accent * Color(0.28, 0.28, 0.28, 1.0) + Color(0.05, 0.05, 0.06, 0.0)
-	hov.border_color = accent.lightened(0.20)
-	b.add_theme_stylebox_override("normal", norm)
-	b.add_theme_stylebox_override("hover", hov)
-	b.add_theme_stylebox_override("pressed", hov)
-
-	var pad := MarginContainer.new()
-	pad.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	pad.add_theme_constant_override("margin_left", 10)
-	pad.add_theme_constant_override("margin_right", 8)
-	pad.add_theme_constant_override("margin_top", 3)
-	pad.add_theme_constant_override("margin_bottom", 3)
-	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	b.add_child(pad)
-
-	var vb := VBoxContainer.new()
-	vb.alignment = BoxContainer.ALIGNMENT_CENTER
-	vb.add_theme_constant_override("separation", 1)
-	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	pad.add_child(vb)
-
-	var top_hb := HBoxContainer.new()
-	top_hb.add_theme_constant_override("separation", 6)
-	top_hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vb.add_child(top_hb)
-
-	var tl := Label.new()
-	tl.text = title
-	tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	tl.clip_text = true
-	tl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	tl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ThemePalette.style_header_label(tl, 12, ThemePalette.BONE_WHITE)
-	top_hb.add_child(tl)
-
-	var cl := Label.new()
-	cl.text = "[%s]" % cost_str
-	cl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ThemePalette.style_mono_label(cl, 11, accent, true)
-	top_hb.add_child(cl)
-
-	var sl := Label.new()
-	sl.text = sub
-	sl.clip_text = true
-	sl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	sl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ThemePalette.style_mono_label(sl, 10, ThemePalette.SIGNAL_VOLT if is_counter else ThemePalette.TEXT_MUTED, is_counter)
-	vb.add_child(sl)
-	return b
+func _update_cta(title: String, sub: String, color: Color) -> void:
+	ThemePalette.apply_solid_cta_button(_combat_cta_btn, color)
+	_cta_title.text = title
+	_cta_sub.text = sub
+	_combat_cta_btn.accessibility_name = title
 
 
-func _make_combat_cta_btn(title: String, sub: String, bg_col: Color, ink_col: Color) -> Button:
+func _make_combat_cta_btn() -> Button:
 	var b := Button.new()
 	b.custom_minimum_size = Vector2(244, 46)
-	ThemePalette.apply_solid_cta_button(b, bg_col)
-	b.text = ""
+	var ink_col := ThemePalette.BG_CARBON
 
 	var pad := MarginContainer.new()
 	pad.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -911,13 +726,11 @@ func _make_combat_cta_btn(title: String, sub: String, bg_col: Color, ink_col: Co
 	title_hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vb.add_child(title_hb)
 
-	var clean_t := title.replace("  ▶", "").replace(" ▶", "").strip_edges()
-	var tl := Label.new()
-	tl.text = clean_t
-	tl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ThemePalette.style_title_label(tl, 19, ink_col)
-	tl.remove_theme_color_override("font_shadow_color")
-	title_hb.add_child(tl)
+	_cta_title = Label.new()
+	_cta_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ThemePalette.style_title_label(_cta_title, 19, ink_col)
+	_cta_title.remove_theme_color_override("font_shadow_color")
+	title_hb.add_child(_cta_title)
 
 	var arr_l := Label.new()
 	arr_l.text = "▶"
@@ -925,12 +738,11 @@ func _make_combat_cta_btn(title: String, sub: String, bg_col: Color, ink_col: Co
 	ThemePalette.style_mono_label(arr_l, 11, ink_col, true)
 	title_hb.add_child(arr_l)
 
-	var sl := Label.new()
-	sl.text = sub
-	sl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ThemePalette.style_mono_label(sl, 10, Color(ink_col.r, ink_col.g, ink_col.b, 0.80), true)
-	vb.add_child(sl)
+	_cta_sub = Label.new()
+	_cta_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_cta_sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ThemePalette.style_mono_label(_cta_sub, 10, Color(ink_col, 0.80), true)
+	vb.add_child(_cta_sub)
 	return b
 
 

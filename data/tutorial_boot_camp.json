@@ -222,9 +222,9 @@
       "id": "c_counter_ecm",
       "tag": "14 // COUNTER ON THE STACK!",
       "headline": "CANCEL ENEMY'S HALLUCINOGENIC MIST",
-      "body": "Enemy played [HALLUCINOGENIC MIST] onto the Stack to block 2 hits! Your Collector funded the Alloy for [⚡ WILD WEASEL ECM JAM] — click it above to cancel their Mist!",
+      "body": "The enemy played [HALLUCINOGENIC MIST] to block 2 hits. Play the highlighted [WILD WEASEL ECM JAM] from your hand to cancel the Mist. Your Collector supplied the Alloy.",
       "allowed": { "type": "COMBAT_RESPONSE", "choice": "card", "card_id": "riv_event_chaff" },
-      "reject_hint": "Click [⚡ WILD WEASEL ECM JAM] to counter the enemy's Hallucinogenic Mist on the Stack!"
+      "reject_hint": "Play the highlighted [WILD WEASEL ECM JAM] in your hand to counter the Mist."
     },
     {
       "id": "c_resolve_counter",

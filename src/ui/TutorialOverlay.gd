@@ -186,7 +186,11 @@ func _position_briefing_card(phase: String) -> void:
 	if phase == "initiative_bid":
 		_card_panel.position = Vector2(roundf((vp.x - cw) * 0.5), vp.y - ch - 14.0)
 	elif phase == "combat_priority" or phase == "combat_resolved":
-		_card_panel.position = Vector2(468.0, vp.y - ch - 12.0)
+		var x := 468.0
+		if _target_ctrl is CardWidget:
+			# Leave the highlighted hand card and its click area unobstructed.
+			x = vp.x - cw - 14.0 if _target_ctrl.get_global_rect().get_center().x < vp.x * 0.5 else 14.0
+		_card_panel.position = Vector2(x, vp.y - ch - 12.0)
 	else:
 		_card_panel.position = Vector2(14.0, 68.0)
 
