@@ -20,21 +20,21 @@ const ObsBuilder = preload("res://src/ai/ObservationBuilder.gd")
 const DEFAULT_WEIGHTS_PATH := "res://data/neural_student.jmnet"
 const MAGIC := "JMNT"
 
-static var _loaded: bool = false
-static var _load_attempted: bool = false
-static var _hidden_dim: int
-static var _weights_path := ""
+var _loaded: bool = false
+var _load_attempted: bool = false
+var _hidden_dim: int
+var _weights_path: String
 
-static var _state_1: Dense
-static var _state_2: Dense
-static var _action: Dense
-static var _context: Dense
-static var _head: Dense
-static var _head_out: PackedVector4Array
-static var _head_bias: float
-static var _value: Dense
-static var _value_out: PackedVector4Array
-static var _value_bias: float
+var _state_1: Dense
+var _state_2: Dense
+var _action: Dense
+var _context: Dense
+var _head: Dense
+var _head_out: PackedVector4Array
+var _head_bias: float
+var _value: Dense
+var _value_out: PackedVector4Array
+var _value_bias: float
 
 
 # Projection stores four columns. Multiplying a row vector on its left
@@ -97,21 +97,20 @@ static func _readout(x: PackedVector4Array, weights: PackedVector4Array, bias: f
 	return bias
 
 
-static func is_available(path: String = DEFAULT_WEIGHTS_PATH) -> bool:
-	if _load_attempted and _weights_path == path:
-		return _loaded
-	return load_weights(path)
+func _init(weights_path: String = DEFAULT_WEIGHTS_PATH) -> void:
+	_weights_path = weights_path
 
 
-static func reset_cache() -> void:
-	_loaded = false
-	_load_attempted = false
+func is_available() -> bool:
+	# Separate instances let the arena compare two policies without switching
+	# the loaded weights on each order. The solo opponent loads only once.
+	if not _load_attempted:
+		_load_attempted = true
+		_loaded = _load_weights(_weights_path)
+	return _loaded
 
 
-static func load_weights(path: String = DEFAULT_WEIGHTS_PATH) -> bool:
-	_loaded = false
-	_load_attempted = true
-	_weights_path = path
+func _load_weights(path: String) -> bool:
 	if not FileAccess.file_exists(path):
 		return false
 	var f := FileAccess.open(path, FileAccess.READ)
@@ -163,7 +162,6 @@ static func load_weights(path: String = DEFAULT_WEIGHTS_PATH) -> bool:
 	_value = Dense.new(tensors[12], tensors[13])
 	_value_out = Dense.pack(tensors[14])
 	_value_bias = tensors[15][0]
-	_loaded = true
 	return true
 
 
@@ -192,8 +190,8 @@ static func _read_tensor(f: FileAccess, qmode: int, expected: int) -> PackedFloa
 	return out
 
 
-static func choose_action(engine: MatchEngine, player_idx: int, weights_path: String = DEFAULT_WEIGHTS_PATH) -> Dictionary:
-	if not is_available(weights_path):
+func choose_action(engine: MatchEngine, player_idx: int) -> Dictionary:
+	if not is_available():
 		return {}
 	var obs: Dictionary = ObsBuilder.build_observation(engine, player_idx, false)
 	var en: Dictionary = ActionEnum.enumerate(engine, player_idx, obs["view"])
@@ -210,7 +208,7 @@ static func choose_action(engine: MatchEngine, player_idx: int, weights_path: St
 	return actions[best_idx]
 
 
-static func score_arrays(
+func score_arrays(
 	grid: PackedFloat32Array,
 	global_vec: PackedFloat32Array,
 	action_feats: PackedFloat32Array,

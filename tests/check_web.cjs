@@ -3,6 +3,23 @@ const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
 const site = 'http://127.0.0.1:8090/';
 
+async function checkWebStudent(browser, pack) {
+  // Run the same WebAssembly binary as the site, with the test scene in an
+  // isolated page. Subsequent boot tests use the unmodified release pack.
+  const page = await browser.newPage();
+  try {
+    await page.route('**/play/index.pck*', route => route.fulfill({ path: pack, contentType: 'application/octet-stream' }));
+    await page.goto(site + 'play/index.html');
+    await page.waitForFunction(() => window.jadeStudentParity, null, { timeout: 60000 });
+    const result = JSON.parse(await page.evaluate(() => window.jadeStudentParity));
+    assert.ok(!result.error, result.error);
+    assert.ok(result.decisions > 0 && result.actions >= result.decisions * 2);
+    console.log(`[PASS] Web student matched ${result.decisions} moves and values, ${result.actions} scores (max error ${result.max_error})`);
+  } finally {
+    await page.close();
+  }
+}
+
 async function checkBootFailures(browser) {
   const page = await browser.newPage();
   page.setDefaultTimeout(10000);
@@ -167,6 +184,7 @@ async function checkShowcase(page) {
 async function run() {
   const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] });
   try {
+    if (process.env.JADE_PARITY_PACK) await checkWebStudent(browser, process.env.JADE_PARITY_PACK);
     await checkBootFailures(browser);
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     page.setDefaultTimeout(60000);

@@ -71,7 +71,7 @@ def batch_infer_actions(
     return [int(a) for a in acts], [float(v) for v in v_obs]
 
 
-def _pairings(num_pairs: int, n_decks: int, all_matchups: bool) -> Iterator[Tuple[int, int, int]]:
+def _pairings(num_pairs: int, n_decks: int, all_matchups: bool, round_offset: int = 0) -> Iterator[Tuple[int, int, int]]:
     """Yield seed index and the two decks. Full sweeps swap both seats and decks."""
     if all_matchups:
         if n_decks < 2 or num_pairs != n_decks * (n_decks - 1):
@@ -80,10 +80,12 @@ def _pairings(num_pairs: int, n_decks: int, all_matchups: bool) -> Iterator[Tupl
             yield i, left, right
             yield i, right, left
         return
+    # In each block every deck plays once on either side of the matchup.
+    # Rotate opponents across blocks until all assignments have been tested.
     for i in range(num_pairs):
-        d0 = i % n_decks
-        d1 = (i * 3 + 1) % n_decks
-        yield i, d0, (d1 + 1) % n_decks if d1 == d0 else d1
+        block, left = divmod(i, n_decks)
+        shift = 1 + (block + round_offset) % max(1, n_decks - 1)
+        yield i, left, (left + shift) % n_decks
 
 
 def _play_series(
@@ -102,7 +104,9 @@ def _play_series(
     """Yield both decks, model A's seat and the final observation for every scheduled game."""
     jobs = deque()
     stride, offset = seed_pattern
-    for i, d0, d1 in _pairings(num_pairs, n_decks, all_matchups):
+    map_index = {"blitz": 0, "standard": 1, "campaign": 2}.get(preset, 0)
+    offset_rounds = map_index * math.ceil(num_pairs / n_decks)
+    for i, d0, d1 in _pairings(num_pairs, n_decks, all_matchups, offset_rounds):
         seed = base_seed + i * stride + offset
         jobs.append((seed, d0, d1, 0))
         jobs.append((seed, d1, d0, 1))

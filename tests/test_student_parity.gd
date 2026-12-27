@@ -2,10 +2,12 @@ extends "res://tools/ml_worker.gd"
 
 ## Play through the actual embedded AI without fallback. Use --dump-parity=PATH
 ## for PyTorch comparisons or --all-matchups for a mirrored deck tournament.
+## Use --opponent-weights=PATH to play another embedded model instead of SkirmishAI.
 
 const DistilledAI = preload("res://src/ai/DistilledNeuralAI.gd")
 
-var _weights_path: String
+var _student: DistilledAI
+var _opponent: DistilledAI
 var _dump: FileAccess
 var _sampled := {}
 var _turns := 0
@@ -38,11 +40,18 @@ func _check_dense_blocks() -> bool:
 
 func _run() -> void:
 	var args := _parse_args()
-	_weights_path = args.get("weights", DistilledAI.DEFAULT_WEIGHTS_PATH)
-	if not _check_dense_blocks() or not DistilledAI.load_weights(_weights_path):
-		printerr("[FAIL] Could not initialize embedded inference from ", _weights_path)
+	var path: String = args.get("weights", DistilledAI.DEFAULT_WEIGHTS_PATH)
+	_student = DistilledAI.new(path)
+	if not _check_dense_blocks() or not _student.is_available():
+		printerr("[FAIL] Could not initialize embedded inference from ", path)
 		quit(1)
 		return
+	if args.has("opponent-weights"):
+		_opponent = DistilledAI.new(args["opponent-weights"])
+		if not _opponent.is_available():
+			printerr("[FAIL] Could not initialize opponent from ", args["opponent-weights"])
+			quit(1)
+			return
 	_cdb = root.get_node("CardDB")
 	_cdb.ensure_loaded()
 	_decks = _cdb.starter_decks + Roster.data["decks"]
@@ -122,13 +131,18 @@ func _play(preset: String, game_seed: int, left: int, right: int, seat: int) -> 
 		var action: Dictionary
 		if p == seat:
 			var start := Time.get_ticks_usec()
-			action = DistilledAI.choose_action(eng, p, _weights_path)
+			action = _student.choose_action(eng, p)
 			_inference_us += Time.get_ticks_usec() - start
 			_turns += 1
 			if _dump != null and not _sample_decision(eng, p, action):
 				return {}
+		elif _opponent != null:
+			action = _opponent.choose_action(eng, p)
 		else:
 			action = _skirmish_choose(eng, p)
+		if action.is_empty():
+			printerr("[FAIL] No action in ", eng.state.phase, " from seat ", p)
+			return {}
 		var reply := eng.execute_action(p, action)
 		if not reply.ok:
 			printerr("[FAIL] Rejected action in ", eng.state.phase, " ", action, " ", reply.error)
@@ -150,7 +164,7 @@ func _sample_decision(eng: MatchEngine, p: int, action: Dictionary) -> bool:
 	var count: int = choices.actions.size()
 	if count < 2:
 		return true
-	var scores := DistilledAI.score_arrays(obs.grid, obs.global_vec, choices.feats, choices.coords, count)
+	var scores := _student.score_arrays(obs.grid, obs.global_vec, choices.feats, choices.coords, count)
 	if not is_finite(scores.v_obs) or choices.actions[scores.best_idx] != action:
 		return false
 	_sampled[phase] = true

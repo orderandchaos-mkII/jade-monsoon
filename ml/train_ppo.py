@@ -15,6 +15,8 @@ import os
 import random
 import time
 from dataclasses import dataclass
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Dict, List, Optional, Tuple
 
 import numpy as np
@@ -22,10 +24,21 @@ import torch
 import torch.nn.functional as F
 from torch.distributions import Categorical
 
-from eval_arena import Policy, eval_vs_skirmish, load_policy_checkpoint, require_complete_eval
+from eval_arena import (Policy, batch_infer_actions, eval_vs_skirmish, load_policy,
+                        load_policy_checkpoint, require_complete_eval)
 from model import JadeMonsoonStudent, count_parameters, select_device, with_order_priors
 from protocol import ACTION_DIM, COORD_DIM, PROTOCOL_VERSION, ParallelGodotEnv, StepObs, rollout_layout
-from student_weights import export_jmnet
+from student_weights import export_jmnet, load_student
+
+
+def _evaluation_policy(model: Policy, device: torch.device) -> Policy:
+    """Select students on the weights that will actually run in the game."""
+    if not isinstance(model, JadeMonsoonStudent):
+        return model
+    with TemporaryDirectory() as directory, torch.random.fork_rng(devices=[]):
+        weights = Path(directory) / "student.jmnet"
+        export_jmnet(model, str(weights))
+        return load_student(weights).to(device)
 
 
 @dataclass
@@ -173,7 +186,9 @@ def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--init-ckpt", type=str, required=True, help="Starting checkpoint (BC or prior PPO)")
     p.add_argument("--order-priors", nargs=4, type=float, metavar=("THRIFT", "GROVES", "TEMPO", "HQ"),
-                   help="Initialize extra trainable action channels on a distilled student before PPO")
+                   help="Initialize extra trainable action channels on a student or teacher before PPO")
+    p.add_argument("--defense-prior", type=float, default=0.0, help="Reinforce threatened HQs with --order-priors")
+    p.add_argument("--keep-evals", action="store_true", help="Keep each evaluated checkpoint for larger tournaments")
     p.add_argument("--bc-ref-ckpt", type=str, default="", help="Optional separate KL anchor checkpoint (defaults to --init-ckpt)")
     p.add_argument("--godot", type=str, required=True)
     p.add_argument("--project", type=str, default=".")
@@ -197,6 +212,7 @@ def main() -> None:
     p.add_argument("--rollout-temp", type=float, default=1.0, help="Sampling temperature during PPO rollouts")
     p.add_argument("--selfplay-frac", type=float, default=0.45, help="Fraction of pure self-play matches")
     p.add_argument("--league-frac", type=float, default=0.25, help="Fraction of historical neural league matches")
+    p.add_argument("--league-rival", help="Play this frozen .pt or .jmnet on alternate league updates")
     p.add_argument("--seed", type=int, default=2026)
     p.add_argument("--device", default="auto", help="auto, cpu, mps, or a CUDA device")
     args = p.parse_args()
@@ -204,6 +220,8 @@ def main() -> None:
         p.error("Worker, update, step, epoch, minibatch and evaluation counts must be positive")
     if not (0 <= args.selfplay_frac <= 1 and 0 <= args.league_frac and args.league_frac + args.selfplay_frac <= 1):
         p.error("Self-play and league fractions must each be nonnegative and sum to at most one")
+    if args.league_rival and args.league_frac == 0:
+        p.error("--league-rival requires a positive --league-frac")
     if not math.isfinite(args.rollout_temp) or args.rollout_temp <= 0:
         p.error("--rollout-temp must be finite and positive")
 
@@ -218,22 +236,27 @@ def main() -> None:
 
     model, init_ckpt = load_policy_checkpoint(args.init_ckpt, device)
     student = isinstance(model, JadeMonsoonStudent)
+    if args.defense_prior and (not args.order_priors or not math.isfinite(args.defense_prior)):
+        p.error("--defense-prior needs --order-priors and a finite weight")
     if args.order_priors:
-        if not student or not all(map(math.isfinite, args.order_priors)):
-            p.error("--order-priors requires a student checkpoint and four finite weights")
-        model = with_order_priors(model, *args.order_priors)
-    architecture = {"hidden_dim": model.hidden_dim} if student else {"config": init_ckpt["config"]}
+        if not all(map(math.isfinite, args.order_priors)):
+            p.error("--order-priors requires four finite weights")
+        model = with_order_priors(model, *args.order_priors, defense=args.defense_prior)
+    architecture = {"hidden_dim": model.hidden_dim} if student else {"config": dict(init_ckpt["config"])}
+    if not student and model.order_head is not None:
+        architecture["config"]["order_channels"] = model.order_head[0].out_features
 
     def save_policy(update: int, scores: dict, best: bool) -> None:
         kind = "student" if student else "ppo"
         tag = "best" if best else "latest"
-        torch.save(
-            {
-                "protocol_version": PROTOCOL_VERSION, "model_state": model.state_dict(),
-                **architecture, "update": update, "eval": scores, "order_priors": args.order_priors,
-            },
-            os.path.join(args.out_dir, f"{kind}_{tag}.pt"),
-        )
+        checkpoint = {
+            "protocol_version": PROTOCOL_VERSION, "model_state": model.state_dict(),
+            **architecture, "update": update, "eval": scores, "order_priors": args.order_priors,
+            "defense_prior": args.defense_prior,
+        }
+        torch.save(checkpoint, os.path.join(args.out_dir, f"{kind}_{tag}.pt"))
+        if args.keep_evals and (not best or update == 0):
+            torch.save(checkpoint, os.path.join(args.out_dir, f"{kind}_{update:03d}.pt"))
         if student and best:
             export_jmnet(model, os.path.join(args.out_dir, "neural_student.jmnet"))
 
@@ -250,6 +273,7 @@ def main() -> None:
     if args.bc_ref_ckpt:
         league_pool.append(copy.deepcopy(model.state_dict()))
     opp_model = copy.deepcopy(model).eval()
+    rival = load_policy(args.league_rival, device) if args.league_rival else None
 
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-4)
     scaler = torch.amp.GradScaler("cuda", enabled=(use_amp and amp_dtype == torch.float16))
@@ -267,8 +291,9 @@ def main() -> None:
         results = {}
         parts = []
         wins = games = 0
+        policy = _evaluation_policy(model, device)
         for index, preset in enumerate(maps):
-            ev = eval_vs_skirmish(model, env, device, num_pairs=pairs, preset=preset, base_seed=seed_base + index * 500)
+            ev = eval_vs_skirmish(policy, env, device, num_pairs=pairs, preset=preset, base_seed=seed_base + index * 500)
             require_complete_eval(ev, pairs)
             results[preset] = ev
             wins += ev["wins"]
@@ -294,9 +319,8 @@ def main() -> None:
                 torch.nn.init.orthogonal_(layer.weight, gain=0.05)
                 torch.nn.init.zeros_(layer.bias)
 
-        # Persistent worker match states across updates
+        # Each match finishes under the policies that started it.
         seed_counter = args.seed * 100
-        worker_obs: List[Optional[StepObs]] = [None] * args.workers
         worker_mode: List[str] = ["self"] * args.workers  # "self", "league_p0", "league_p1", "skirmish_p0", "skirmish_p1"
         worker_bufs: List[Dict[int, List[Transition]]] = [{0: [], 1: []} for _ in range(args.workers)]
         worker_prev_pot: List[Dict[int, Optional[float]]] = [{0: None, 1: None} for _ in range(args.workers)]
@@ -321,17 +345,13 @@ def main() -> None:
             worker_prev_pot[w] = {0: None, 1: None}
             return (seed_counter, pr, d0, d1, opp)
 
-        # Initialize all workers
-        init_specs = [(*assign_match(w), True) for w in range(args.workers)]
-        init_obs = env.reset_many(init_specs)
-        for w, o in enumerate(init_obs):
-            worker_obs[w] = o
-
         for upd in range(1, args.updates + 1):
             t_roll = time.time()
-            # Refresh league opponent from historical pool once per update
-            opp_model.load_state_dict(random.choice(league_pool))
-            opp_model.eval()
+            # A rival can have a different architecture. Play it greedily as
+            # deployed, with no access to the training critic's private inputs.
+            against_rival = rival is not None and upd % 2 == 0
+            if not against_rival:
+                opp_model.load_state_dict(random.choice(league_pool))
             model.eval()
 
             completed_trajs: List[Transition] = []
@@ -339,7 +359,9 @@ def main() -> None:
             ep_games_skirmish = 0
             ep_games_total = 0
 
-            while len(completed_trajs) < args.steps_per_update:
+            init_specs = [(*assign_match(w), True) for w in range(args.workers)]
+            worker_obs: List[Optional[StepObs]] = list(env.reset_many(init_specs))
+            while any(o is not None for o in worker_obs):
                 learner_w: List[int] = []
                 learner_o: List[StepObs] = []
                 opp_w: List[int] = []
@@ -347,12 +369,10 @@ def main() -> None:
 
                 for w in range(args.workers):
                     o = worker_obs[w]
-                    if o is None or o.done:
-                        spec = assign_match(w)
-                        o = env.reset_one(w, *spec, True)
-                        worker_obs[w] = o
-                        if o.done:
-                            raise RuntimeError(f"Worker {w} finished before its first PPO decision")
+                    if o is None:
+                        continue
+                    if o.done:
+                        raise RuntimeError(f"Worker {w} finished before its first PPO decision")
                     m = worker_mode[w]
                     is_opp_turn = (m == "league_p0" and o.player_idx == 1) or (m == "league_p1" and o.player_idx == 0)
                     if is_opp_turn:
@@ -390,13 +410,16 @@ def main() -> None:
                         step_actions.append(a)
 
                 if opp_w:
-                    o_acts, _, _ = _batch_policy_step(opp_model, opp_o, device, temperature=min(0.8, args.rollout_temp))
+                    if against_rival:
+                        o_acts, _ = batch_infer_actions(rival, opp_o, device)
+                    else:
+                        o_acts, _ = batch_infer_actions(opp_model, opp_o, device, temperature=min(0.8, args.rollout_temp))
                     for w, a in zip(opp_w, o_acts):
                         step_indices.append(w)
                         step_actions.append(a)
 
                 if not step_indices:
-                    continue
+                    raise RuntimeError("No action for an active PPO worker")
 
                 next_obs_list = env.step_many(step_indices, step_actions, include_critic=True)
                 to_reset: List[Tuple[int, Tuple[int, str, int, int, int]]] = []
@@ -419,10 +442,14 @@ def main() -> None:
                             buf[-1].reward += term_r
                             _compute_gae(buf, args.gamma, args.gae_lambda)
                             completed_trajs.extend(buf)
-                        to_reset.append((w, assign_match(w)))
+                        worker_obs[w] = None
                     else:
                         worker_obs[w] = nxt
 
+                # Drain in-flight games before changing policies. Carrying partial
+                # trajectories over an update mixes likelihoods and critic values.
+                if len(completed_trajs) < args.steps_per_update:
+                    to_reset = [(w, assign_match(w)) for w, obs in enumerate(worker_obs) if obs is None]
                 if to_reset:
                     rfuts = [
                         (w, env.pool.submit(env.workers[w].reset, *spec, True))
@@ -542,7 +569,6 @@ def main() -> None:
             # Periodic mirrored evaluation vs SkirmishAI!
             if upd % args.eval_every == 0 or upd == args.updates:
                 ev_wr, ev_data, ev_msg = run_eval_suite(91000)
-                worker_obs = [None] * args.workers
                 tag = ""
                 if ev_wr > best_wr:
                     best_wr = ev_wr

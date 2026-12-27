@@ -1,7 +1,4 @@
-"""On-Policy Teacher-Rollout Distillation: distills Desktop JadeMonsoonTeacher (2.67M params)
-into compact JadeMonsoonStudent (~105K params) and exports a ~210 KB .jmnet binary file
-for zero-dependency pure-GDScript Desktop & WebAssembly inference (src/ai/DistilledNeuralAI.gd).
-"""
+"""Distill teacher decisions into a new or existing desktop and WebAssembly student."""
 
 from __future__ import annotations
 
@@ -18,7 +15,7 @@ import torch
 import torch.nn.functional as F
 from torch.utils.data import DataLoader, Dataset
 
-from eval_arena import eval_model_vs_model, eval_vs_skirmish, load_teacher_checkpoint, require_complete_eval
+from eval_arena import eval_model_vs_model, eval_vs_skirmish, load_policy, load_teacher_checkpoint, require_complete_eval
 from model import JadeMonsoonStudent, JadeMonsoonTeacher, count_parameters
 from protocol import ACTION_DIM, COORD_DIM, PROTOCOL_VERSION, ParallelGodotEnv, StepObs, rollout_layout
 from student_weights import export_jmnet, load_student
@@ -229,6 +226,15 @@ def collect_teacher_rollouts(
     )
 
 
+def initial_student(device: torch.device, checkpoint: str | None, hidden_dim: int = 128) -> JadeMonsoonStudent:
+    if checkpoint is None:
+        return JadeMonsoonStudent(hidden_dim=hidden_dim).to(device)
+    student = load_policy(checkpoint, device)
+    if not isinstance(student, JadeMonsoonStudent):
+        raise ValueError(f"Expected a student checkpoint or .jmnet at {checkpoint}")
+    return student
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--teacher", type=str, required=True)
@@ -241,7 +247,9 @@ def main() -> None:
     p.add_argument("--batch-size", type=int, default=256)
     p.add_argument("--lr", type=float, default=1.5e-3)
     p.add_argument("--temp", type=float, default=1.5)
-    p.add_argument("--hidden-dim", type=int, default=128)
+    start = p.add_mutually_exclusive_group()
+    start.add_argument("--hidden-dim", type=int, default=128, help="Width for a new student")
+    start.add_argument("--init-ckpt", help="Continue distilling into an existing student .pt or .jmnet")
     p.add_argument("--out-pt", type=str, default="checkpoints/student_best.pt")
     p.add_argument("--out-jmnet", type=str, default="checkpoints/neural_student.jmnet")
     p.add_argument("--seed", type=int, default=7777)
@@ -250,6 +258,11 @@ def main() -> None:
         p.error("Use positive epochs, batch size and workers, with at least two steps and two hidden units")
     if not math.isfinite(args.temp) or args.temp <= 0:
         p.error("--temp must be positive and finite")
+    if not math.isfinite(args.lr) or args.lr <= 0:
+        p.error("--lr must be positive and finite")
+    paths = [Path(name).resolve() for name in (args.teacher, args.init_ckpt, args.out_pt, args.out_jmnet) if name]
+    if len(set(paths)) != len(paths):
+        p.error("Keep teacher, starting student and both output files in separate paths")
 
     random.seed(args.seed)
     np.random.seed(args.seed)
@@ -257,9 +270,9 @@ def main() -> None:
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     teacher, _ = load_teacher_checkpoint(args.teacher, device)
-    student = JadeMonsoonStudent(hidden_dim=args.hidden_dim).to(device)
+    student = initial_student(device, args.init_ckpt, args.hidden_dim)
     print(
-        f"[DISTILL] Teacher ({count_parameters(teacher):,} params) -> Student ({count_parameters(student):,} params, H={args.hidden_dim}) on {device}",
+        f"[DISTILL] Teacher ({count_parameters(teacher):,} params) -> Student ({count_parameters(student):,} params, H={student.hidden_dim}) on {device}",
         flush=True,
     )
 
@@ -394,7 +407,7 @@ def main() -> None:
                     {
                         "model_state": student.state_dict(),
                         "protocol_version": PROTOCOL_VERSION,
-                        "hidden_dim": args.hidden_dim,
+                        "hidden_dim": student.hidden_dim,
                         "epoch": ep,
                         "val_agree1": acc1,
                         "val_agree3": acc3,

@@ -12,14 +12,15 @@ from unittest.mock import Mock, patch
 import numpy as np
 import torch
 
-from distill_student import collect_teacher_rollouts
+from distill_student import collect_teacher_rollouts, initial_student
 import eval_arena
+import train_ppo
 from generate_bc_data import shard_ranges
 from model import JadeMonsoonStudent, JadeMonsoonTeacher, select_device, with_order_priors
 from protocol import ACTION_DIM, COORD_DIM, CRITIC_DIM, GLOBAL_DIM, GRID_C, GRID_H, GRID_W, PROTOCOL_VERSION, rollout_layout
 from student_weights import export_jmnet
 from train_bc import LengthBucketBatchSampler, split_sizes
-from train_ppo import _minibatches, _potential, _batch_policy_step, _set_critic_warmup
+from train_ppo import _minibatches, _potential, _batch_policy_step, _evaluation_policy, _set_critic_warmup
 
 
 def observation(actions):
@@ -46,6 +47,27 @@ class DeviceTests(unittest.TestCase):
 
 
 class DatasetTests(unittest.TestCase):
+    def test_distillation_resumes_both_student_formats_at_their_original_width(self):
+        device = torch.device("cpu")
+        student = initial_student(device, None, 16)
+        with TemporaryDirectory() as tmp:
+            checkpoint = str(Path(tmp) / "student.pt")
+            weights = str(Path(tmp) / "student.jmnet")
+            torch.save({"protocol_version": PROTOCOL_VERSION, "hidden_dim": 16,
+                        "model_state": student.state_dict()}, checkpoint)
+            export_jmnet(student, weights)
+            for path in (checkpoint, weights):
+                loaded = initial_student(device, path)
+                self.assertEqual(loaded.hidden_dim, 16)
+                for key, value in student.state_dict().items():
+                    torch.testing.assert_close(loaded.state_dict()[key], value, rtol=0, atol=1e-5)
+
+    def test_distillation_rejects_teacher_as_student(self):
+        teacher = JadeMonsoonTeacher(board_channels=8, num_res_blocks=0, hidden_dim=16)
+        with patch("distill_student.load_policy", return_value=teacher):
+            with self.assertRaisesRegex(ValueError, "student checkpoint"):
+                initial_student(torch.device("cpu"), "teacher.pt")
+
     def test_mixed_shard_offsets(self):
         self.assertEqual(shard_ranges(3, 8), [(0, 1), (1, 1), (2, 1)])
         self.assertEqual(shard_ranges(8, 3), [(0, 3), (3, 3), (6, 2)])
@@ -75,6 +97,55 @@ class DatasetTests(unittest.TestCase):
 
 
 class RolloutTests(unittest.TestCase):
+    def test_ppo_finishes_games_before_changing_opponents_or_evaluating(self):
+        # Two league matches need different numbers of actions. The shorter
+        # one reaches the batch target before the longer one has finished.
+        env = Mock(num_decks=4, n_workers=2)
+        remaining = [0, 0]
+
+        def decision(player):
+            obs = observation(2)
+            obs.player_idx = player
+            obs.hq0_hp = obs.hq1_hp = 1
+            return obs
+
+        def reset(specs):
+            self.assertEqual(remaining, [0, 0])
+            remaining[:] = [2, 4]
+            return [decision(0) for _ in specs]
+
+        def step(workers, actions, include_critic):
+            self.assertEqual(len(workers), len(actions))
+            results = []
+            for w in workers:
+                self.assertGreater(remaining[w], 0)
+                remaining[w] -= 1
+                results.append(decision(remaining[w] % 2) if remaining[w] else SimpleNamespace(done=True, winner=0))
+            return results
+
+        env.reset_many.side_effect = reset
+        env.step_many.side_effect = step
+        result = {"games": 2, "wins": 1, "stuck": 0, "win_rate": 50.}
+        with TemporaryDirectory() as folder, torch.random.fork_rng(devices=[]):
+            base, rival = Path(folder) / "base.pt", Path(folder) / "rival.jmnet"
+            torch.save({"protocol_version": PROTOCOL_VERSION, "hidden_dim": 8,
+                        "model_state": JadeMonsoonStudent(hidden_dim=8).state_dict()}, base)
+            export_jmnet(JadeMonsoonStudent(hidden_dim=16), str(rival))
+            args = ["train_ppo.py", "--init-ckpt", str(base), "--out-dir", folder, "--godot", "unused",
+                    "--workers", "2", "--steps-per-update", "1", "--updates", "2", "--ppo-epochs", "1",
+                    "--league-frac", "1", "--selfplay-frac", "0", "--league-rival", str(rival),
+                    "--keep-evals", "--eval-every", "1", "--eval-pairs", "1", "--eval-mode", "blitz", "--device", "cpu"]
+            with patch("sys.argv", args), patch.object(train_ppo, "ParallelGodotEnv", return_value=env), \
+                    patch.object(train_ppo, "eval_vs_skirmish", return_value=result), redirect_stdout(StringIO()), \
+                    patch.object(train_ppo, "batch_infer_actions", wraps=eval_arena.batch_infer_actions) as opponent:
+                train_ppo.main()
+            self.assertEqual(remaining, [0, 0])
+            self.assertEqual(env.reset_many.call_count, 2)
+            self.assertEqual(env.step_many.call_count, 8)
+            self.assertEqual(opponent.call_args.args[0].hidden_dim, 16)
+            self.assertTrue((Path(folder) / "student_001.pt").is_file())
+            env.close.assert_called_once()
+
     def test_student_rollout_uses_only_visible_information(self):
         student = JadeMonsoonStudent(hidden_dim=8).eval()
         obs = observation(3)
@@ -111,6 +182,74 @@ class RolloutTests(unittest.TestCase):
 
 
 class ArenaTests(unittest.TestCase):
+    def test_short_suites_rotate_opponents_without_skipping_decks(self):
+        self.worker.reset.return_value = SimpleNamespace(done=True, winner=0, round_num=10)
+        for preset in ("blitz", "standard", "campaign"):
+            result = eval_arena.eval_vs_skirmish(Mock(), self.env, None, num_pairs=14, preset=preset)
+            for deck in result["deck_stats"].values():
+                self.assertEqual((deck["ai_g"], deck["opp_g"]), (2, 2))
+        pairs = {tuple(sorted(call.args[2:4])) for call in self.worker.reset.call_args_list}
+        self.assertEqual(len(pairs), 42)
+        self.assertTrue(all(a != b for a, b in pairs))
+        cycle = {(a, b) for _, a, b in eval_arena._pairings(182, 14, False)}
+        self.assertEqual(len(cycle), 182)
+
+    def test_student_evaluation_uses_shipped_precision_without_changing_training(self):
+        base = JadeMonsoonStudent(hidden_dim=16)
+        rng = torch.random.get_rng_state()
+        policy = _evaluation_policy(base, torch.device("cpu"))
+        torch.testing.assert_close(torch.random.get_rng_state(), rng)
+        self.assertFalse(policy.training)
+        self.assertTrue(base.training)
+        self.assertFalse(torch.equal(policy.act_fc1.weight, base.act_fc1.weight))
+        with TemporaryDirectory() as folder:
+            weights = Path(folder) / "student.jmnet"
+            export_jmnet(base, str(weights))
+            expected = eval_arena.load_policy(str(weights), torch.device("cpu"))
+            torch.testing.assert_close(policy.state_dict(), expected.state_dict(), rtol=0, atol=0)
+
+    def test_defense_channel_excludes_other_uses_of_feature_66(self):
+        base = JadeMonsoonStudent(hidden_dim=16)
+        original = with_order_priors(base, 2, 3, 1, .15)
+        defended = with_order_priors(base, 2, 3, 1, .15, defense=5)
+        self.assertEqual(defended.hidden_dim, original.hidden_dim)
+        actions = torch.zeros(1, 6, ACTION_DIM)
+        for i, verb in enumerate([11, 12, 13, 16, 1, 11]):
+            actions[0, i, verb] = 1
+        actions[0, :5, 66] = 1
+        inputs = (torch.zeros(1, GRID_C, GRID_H, GRID_W), torch.zeros(1, GLOBAL_DIM), actions,
+                  torch.full((1, 6, COORD_DIM), -1), torch.ones(1, 6, dtype=torch.bool))
+        delta = defended(*inputs)["logits"] - original(*inputs)["logits"]
+        torch.testing.assert_close(delta, torch.tensor([[5., 5., 0., 0., 0., 0.]]))
+
+    def test_teacher_and_student_start_with_the_same_order_scores(self):
+        config = dict(board_channels=8, num_res_blocks=0, hidden_dim=16)
+        teacher = JadeMonsoonTeacher(**config).eval()
+        student = JadeMonsoonStudent(hidden_dim=16).eval()
+        grid = torch.zeros(1, GRID_C, GRID_H, GRID_W)
+        grid[:, 0] = 1
+        grid[0, 13:15, 1, 1] = 1  # Friendly grove
+        grid[0, 13, 2, 2] = 1     # Vacant grove
+        actions = torch.zeros(1, 4, ACTION_DIM)
+        actions[0, 0, 15] = actions[0, 1, 11] = actions[0, 1, 66] = 1
+        actions[0, 2, 5] = 1
+        coords = torch.full((1, 4, COORD_DIM), -1)
+        coords[0, 0] = torch.tensor([1, 1, 2, 2])
+        args = (grid, torch.zeros(1, GLOBAL_DIM), actions, coords, torch.tensor([[True, True, True, False]]))
+        priors = (2, 3, 1, .15, 4)
+        trained = with_order_priors(teacher, *priors)
+        scores = trained(*args)
+        expected = with_order_priors(student, *priors)(*args)["logits"] - student(*args)["logits"]
+        torch.testing.assert_close(scores["logits"] - teacher(*args)["logits"], expected)
+        torch.testing.assert_close(scores["v_obs"], teacher(*args)["v_obs"])
+        self.assertEqual(scores["logits"][0, -1].item(), -1e9)
+        with TemporaryDirectory() as folder:
+            checkpoint = Path(folder) / "teacher.pt"
+            torch.save({"protocol_version": PROTOCOL_VERSION, "config": dict(config, order_channels=10),
+                        "model_state": trained.state_dict()}, checkpoint)
+            restored = eval_arena.load_policy(str(checkpoint), torch.device("cpu"))
+            torch.testing.assert_close(restored(*args), scores)
+
     def test_all_matchups_use_both_deck_assignments_and_seats(self):
         self.env.num_decks = 3
         self.worker.reset.return_value = SimpleNamespace(done=True, winner=0, round_num=10)

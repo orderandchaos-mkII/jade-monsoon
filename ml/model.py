@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import Dict, Tuple
 import warnings
 
@@ -14,7 +15,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from protocol import ACTION_DIM, CRITIC_DIM, GLOBAL_DIM, GRID_C, GRID_H, GRID_W
+from protocol import ACTION_DIM, CRITIC_DIM, GLOBAL_DIM, GRID_C
 
 
 def select_device(requested: str = "auto") -> torch.device:
@@ -60,6 +61,27 @@ class SEResBlock(nn.Module):
         return F.silu(x + h * w)
 
 
+def _order_head(width: int) -> nn.Sequential:
+    return nn.Sequential(
+        nn.Linear(ACTION_DIM + 2 * GRID_C, width),
+        nn.ReLU(),
+        nn.Linear(width, 1, bias=False),
+    )
+
+
+def _gather_hex(feat_map: torch.Tensor, gx: torch.Tensor, gy: torch.Tensor) -> torch.Tensor:
+    """Gathers feat_map[b, :, gy[b, a], gx[b, a]] -> [B, A, C], zero outside the board."""
+    B, C, H, W = feat_map.shape
+    A = gx.shape[1]
+    valid = (gx >= 0) & (gy >= 0) & (gx < W) & (gy < H)
+    cx = gx.clamp(0, W - 1).long()
+    cy = gy.clamp(0, H - 1).long()
+    flat_idx = (cy * W + cx).unsqueeze(1).expand(B, C, A)  # [B, C, A]
+    flat_map = feat_map.reshape(B, C, H * W)
+    gathered = torch.gather(flat_map, dim=2, index=flat_idx).transpose(1, 2)  # [B, A, C]
+    return gathered * valid.unsqueeze(-1).to(gathered.dtype)
+
+
 class JadeMonsoonTeacher(nn.Module):
     """Desktop Teacher policy + asymmetric critic for Jade Monsoon."""
 
@@ -73,6 +95,7 @@ class JadeMonsoonTeacher(nn.Module):
         num_res_blocks: int = 5,
         hidden_dim: int = 256,
         n_attn_heads: int = 4,
+        order_channels: int = 0,
     ):
         super().__init__()
         self.board_channels = board_channels
@@ -133,6 +156,7 @@ class JadeMonsoonTeacher(nn.Module):
             nn.SiLU(),
             nn.Linear(hidden_dim // 2, 1),
         )
+        self.order_head = _order_head(order_channels) if order_channels else None
 
         # 4. Dual Value Heads:
         #    v_obs: observable state value (usable at desktop inference & distillation)
@@ -173,18 +197,6 @@ class JadeMonsoonTeacher(nn.Module):
         state_emb = self.state_fuse(torch.cat([mean_pool, max_pool, g_emb], dim=-1))
         return x, state_emb
 
-    def _gather_hex(self, feat_map: torch.Tensor, gx: torch.Tensor, gy: torch.Tensor) -> torch.Tensor:
-        """Gathers feat_map[b, :, gy[b, a], gx[b, a]] -> [B, A, C], zero where gx < 0."""
-        B, C, H, W = feat_map.shape
-        A = gx.shape[1]
-        valid = (gx >= 0) & (gy >= 0) & (gx < W) & (gy < H)
-        cx = gx.clamp(0, W - 1).long()
-        cy = gy.clamp(0, H - 1).long()
-        flat_idx = (cy * W + cx).unsqueeze(1).expand(B, C, A)  # [B, C, A]
-        flat_map = feat_map.reshape(B, C, H * W)
-        gathered = torch.gather(flat_map, dim=2, index=flat_idx).transpose(1, 2)  # [B, A, C]
-        return gathered * valid.unsqueeze(-1).to(gathered.dtype)
-
     def forward(
         self,
         grid: torch.Tensor,
@@ -208,8 +220,8 @@ class JadeMonsoonTeacher(nn.Module):
         feat_map, state_emb = self.encode_state(grid, global_vec)
         B, A, _ = action_feats.shape
 
-        src_feat = self.src_proj(self._gather_hex(feat_map, action_coords[:, :, 0], action_coords[:, :, 1]))
-        tgt_feat = self.tgt_proj(self._gather_hex(feat_map, action_coords[:, :, 2], action_coords[:, :, 3]))
+        src_feat = self.src_proj(_gather_hex(feat_map, action_coords[:, :, 0], action_coords[:, :, 1]))
+        tgt_feat = self.tgt_proj(_gather_hex(feat_map, action_coords[:, :, 2], action_coords[:, :, 3]))
         act_emb = self.act_enc(action_feats)
         st_exp = state_emb.unsqueeze(1).expand(B, A, -1)
 
@@ -218,6 +230,13 @@ class JadeMonsoonTeacher(nn.Module):
         pad_mask = ~action_mask
         cand = self.cand_attn(cand, src_key_padding_mask=pad_mask)
         logits = self.logit_head(cand).squeeze(-1).float()
+        if self.order_head is not None:
+            # Match the student's raw, visible source/target inputs. The
+            # teacher can refine these channels alongside its transformer.
+            source = _gather_hex(grid, action_coords[:, :, 0], action_coords[:, :, 1])
+            target = _gather_hex(grid, action_coords[:, :, 2], action_coords[:, :, 3])
+            raw = torch.cat([action_feats, source, target], dim=-1)
+            logits = logits + self.order_head(raw).squeeze(-1).float()
         logits = logits.masked_fill(pad_mask, -1e9)
 
         v_obs = torch.tanh(self.v_obs_head(state_emb).squeeze(-1).float())
@@ -261,17 +280,6 @@ class JadeMonsoonStudent(nn.Module):
         self.val_fc1 = nn.Linear(hidden_dim, hidden_dim // 2)
         self.val_fc2 = nn.Linear(hidden_dim // 2, 1)
 
-    @staticmethod
-    def _gather_raw_hex(grid: torch.Tensor, gx: torch.Tensor, gy: torch.Tensor) -> torch.Tensor:
-        B, C, H, W = grid.shape
-        A = gx.shape[1]
-        valid = (gx >= 0) & (gy >= 0) & (gx < W) & (gy < H)
-        cx = gx.clamp(0, W - 1).long()
-        cy = gy.clamp(0, H - 1).long()
-        flat_idx = (cy * W + cx).unsqueeze(1).expand(B, C, A)
-        gathered = torch.gather(grid.reshape(B, C, H * W), dim=2, index=flat_idx).transpose(1, 2)
-        return gathered * valid.unsqueeze(-1).to(gathered.dtype)
-
     def forward(
         self,
         grid: torch.Tensor,
@@ -295,8 +303,8 @@ class JadeMonsoonStudent(nn.Module):
         s = F.relu(self.state_fc2(s))                                    # [B, H]
 
         # 2. Per-candidate spatial gather + linear projection + broadcast state bias
-        src_hex = self._gather_raw_hex(grid, action_coords[:, :, 0], action_coords[:, :, 1])
-        tgt_hex = self._gather_raw_hex(grid, action_coords[:, :, 2], action_coords[:, :, 3])
+        src_hex = _gather_hex(grid, action_coords[:, :, 0], action_coords[:, :, 1])
+        tgt_hex = _gather_hex(grid, action_coords[:, :, 2], action_coords[:, :, 3])
         act_in = torch.cat([action_feats, src_hex, tgt_hex], dim=-1)     # [B, A, 152]
 
         h = F.relu(self.act_fc1(act_in) + s.unsqueeze(1))                # [B, A, H]
@@ -317,9 +325,10 @@ class JadeMonsoonStudent(nn.Module):
 
 @torch.no_grad()
 def with_order_priors(
-    base: JadeMonsoonStudent, thrift: float, groves: float, tempo: float, hq: float,
-) -> JadeMonsoonStudent:
-    """Add trainable action channels before PPO, preserving the distilled network.
+    base: JadeMonsoonStudent | JadeMonsoonTeacher, thrift: float, groves: float, tempo: float, hq: float,
+    defense: float = 0,
+) -> JadeMonsoonStudent | JadeMonsoonTeacher:
+    """Add trainable action channels before PPO, preserving the original network.
 
     Each entry is a rectified linear feature, its bias and its initial score.
     Inputs follow ActionEnumerator and the two visible tiles gathered above.
@@ -343,6 +352,23 @@ def with_order_priors(
         ({5: 1}, 0, -2 * tempo),
         ({13: 1, 50: -1}, 0, -1.5 * tempo),
     ]
+    if defense:
+        # Feature 66 is also used for contested attacks and battle order.
+        # Gate it on deploying troops or a hero near a threatened HQ.
+        channels.append(({11: 1, 12: 1, 66: 1}, -1, defense))
+    if isinstance(base, JadeMonsoonTeacher):
+        if base.order_head is not None:
+            raise ValueError("Teacher already has trained order channels")
+        model = deepcopy(base)
+        model.order_head = _order_head(len(channels)).to(base.stem[0].weight)
+        hidden, _, output = model.order_head
+        hidden.weight.zero_()
+        for i, (coefficients, bias, score) in enumerate(channels):
+            for column, weight in coefficients.items():
+                hidden.weight[i, column] = weight
+            hidden.bias[i] = bias
+            output.weight[0, i] = score
+        return model
     old = base.hidden_dim
     width = old + len(channels) + len(channels) % 2
     model = JadeMonsoonStudent(hidden_dim=width).to(base.state_fc1.weight)

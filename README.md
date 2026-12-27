@@ -133,4 +133,4 @@ python3 -m http.server 8090 --bind 127.0.0.1 --directory build/site
 
 Open [the local site](http://127.0.0.1:8090/). The builder stages the website, renders the gallery from the game data, copies shared fonts and exports a single-threaded Web build. It verifies the files before replacing `build/site/`. The generated directory stays out of Git.
 
-With Playwright and Chromium installed, run `node tests/check_web.cjs` against the local server. CI tests both launch modes and error handling. The Pages deployment uses the verified build from `main`.
+With Playwright and Chromium installed, run `node tests/check_web.cjs` against the local server. CI checks both launch modes, error recovery and [the browser AI’s decisions](ml/README.md#check-the-worker-and-embedded-model). Pages deploys the verified build from `main`. You can delete `build/site/` after testing to reclaim local storage.

@@ -14,9 +14,9 @@ Players alternate single orders. The bid winner opens Operations. Two consecutiv
 
 Observation version 2 encodes the active order phase, the initiative winner, the opponent’s pass and smoke. The layout changed even though the tensor sizes stayed the same. Generate new demonstration shards and retrain both networks. The worker, inference server and embedded model loader reject incompatible data.
 
-## v0.10.0 model
+## v0.10.0 and v0.10.1 model
 
-The browser and desktop game use the same 236,968-byte int16 student with 118,406 parameters. All decisions use the current player's legal choices and visible board. The desktop server's value estimate is uncalibrated and diagnostic only.
+These releases used the same 236,968-byte int16 student with 118,406 parameters on desktop and web. All decisions use the current player's legal choices and visible board. The desktop server's value estimate is uncalibrated and diagnostic only.
 
 The 2,666,275-parameter teacher learned from 123,510 decisions in 504 matches on Blitz and Standard. We generated demonstrations with six workers, `--preset mixed --seed 40620 --eps 0.04`. Teacher training on a Colab T4 used `--seed 1427 --epochs 14 --batch-size 192 --lr 0.0007`. The best imitation checkpoint agreed with 79.5% of validation moves. We evaluated reinforcement updates against the same 84-game suite on all three maps. The starting teacher stayed ahead with 47 wins, so it supplied the targets for distillation.
 
@@ -41,7 +41,7 @@ base = load_policy("ml/checkpoints/alternating/distilled.pt", torch.device("cpu"
 model = with_order_priors(base, 2, 3, 1, 0.15)
 export_jmnet(model, "ml/checkpoints/alternating/release.jmnet")
 PY
-cmp ml/checkpoints/alternating/release.jmnet data/neural_student.jmnet
+git show v0.10.0:data/neural_student.jmnet | cmp ml/checkpoints/alternating/release.jmnet -
 ```
 
 The repository includes the exported weights. Training checkpoints stay local.
@@ -81,6 +81,8 @@ To play against the teacher, supply a trained checkpoint at `ml/checkpoints/alte
 python ml/inference_server.py --ckpt ml/checkpoints/alternating/ppo_best.pt
 ```
 
+While the server runs, start `godot --headless --path . --script tests/test_neural_client.gd` in a second terminal to play a full Blitz match through the desktop client.
+
 ## Check the worker and embedded model
 
 [The worker](../tools/ml_worker.gd) runs the game engine headlessly using starter decks and the [simulation roster](../tools/simulation_roster.json). [The observation builder](../src/ai/ObservationBuilder.gd) encodes 42 × 11 × 16 grid values and 64 global features. [The action enumerator](../src/ai/ActionEnumerator.gd) provides 68 features and four coordinates per candidate. The teacher's training critic also receives 40 privileged features. The policy uses the player's view.
@@ -97,6 +99,14 @@ python ml/check_student.py "$dump" --weights "$weights"
 ```
 
 The Godot test plays a fixed-seed match and saves the first nontrivial decision in each phase it encounters. [The Python check](check_student.py) loads the same quantized weights and compares every candidate score, the chosen action and the value prediction. Godot multiplies four rows at a time with `Vector4` and `Projection` and skips empty blocks in the action features.
+
+To check WebAssembly, [build and serve the site](../README.md#build-the-website) and run the commands below with Playwright and Chromium installed. The first page loads an isolated test pack into the site's WebAssembly engine. It replays the native decisions above, checks the scores, move and position value, then closes. The remaining browser tests load the actual game. The test pack stays outside the published site.
+
+```sh
+pack="$PWD/ml/runs/web-parity.pck"
+python tests/build_parity_pack.py "$dump" "$pack"
+JADE_PARITY_PACK="$pack" node tests/check_web.cjs
+```
 
 ## Train locally
 
@@ -139,11 +149,15 @@ python ml/distill_student.py --godot "$GODOT" --project . --workers 6 \
 
 [Distillation](distill_student.py) collects teacher predictions, trains the student, exports int16 weights, then reloads and benchmarks the exported student against SkirmishAI and the teacher. To verify the exported model, repeat the comparison above with `weights="$PWD/ml/checkpoints/alternating/distilled.jmnet"`. The game continues to load `data/neural_student.jmnet` until you replace it and rebuild the export.
 
+To continue training a student, replace `--hidden-dim 128` with `--init-ckpt path/to/student.pt` or `--init-ckpt data/neural_student.jmnet`. The checkpoint supplies the width. Choose new output paths to preserve the original model.
+
 ### 4. Train the compact policy on game outcomes
 
 PPO trains against current and earlier policies and the live heuristic. It keeps the best mirrored win rate, including the initial policy, and exports `neural_student.jmnet` next to `student_best.pt`. Start with the distilled student. For a separate imitation baseline, `train_bc.py --student` can also learn directly from the demonstration shards.
 
-The optional `--order-priors` argument adds trainable channels to the student before PPO. Its four coefficients control the initial preferences for saving initiative resources, holding groves, fielding units and approaching the enemy HQ. The model sees the same legal decisions and player-visible inputs. Apply this initialization only once per training run.
+The optional `--order-priors` argument adds trainable channels to a teacher or student before PPO. Its four coefficients control the initial preferences for saving initiative resources, holding groves, fielding units and approaching the enemy HQ. Add `--defense-prior 4` to encourage deploying near a threatened HQ. Both networks use the same player-visible inputs. Apply this initialization only once per training run.
+
+Use `--league-rival data/neural_student.jmnet` to face the deployed policy on alternate league updates. The other league games sample past checkpoints. Each game finishes under the policies that started it. Student evaluations export and reload the int16 weights. Add `--keep-evals` to retain the baseline and each evaluated checkpoint for later tournaments.
 
 ```sh
 run=ml/checkpoints/alternating
@@ -158,6 +172,8 @@ python ml/train_ppo.py --godot "$GODOT" --project . --workers 6 \
 
 ### 5. Test playing strength
 
+Short evaluations rotate opposing decks across maps and blocks of 14 pairs. With `--eval-mode all --eval-pairs 42`, PPO tests 14 pairs on each map, once in each seat. This gives 84 games and 42 distinct matchups. Earlier releases reused some pairings, so compare candidates on the same schedule.
+
 Use a fresh seed range for the final evaluation. With the 14-deck roster, `--all-matchups` gives 91 distinct deck pairings per map. Each plays four games on the same seed, so each policy plays each deck in each seat. The evaluator fails on an incomplete game. Pass `--opp-ckpt` to play against another compatible model.
 
 ```sh
@@ -167,7 +183,7 @@ for map in blitz standard campaign; do
 done
 ```
 
-For a release test, run the same schedule inside Godot. This calls the bundled GDScript policy on every decision and fails if the student cannot act. Each game prints its seed, decks, winner and turn count as JSON. To divide a map across processes, set `--shards=7` and run each `--shard` from 0 through 6.
+For a release test, run the same schedule inside Godot. This calls the bundled GDScript policy on every decision and fails if the student cannot act. Each game prints its seed, decks, winner and turn count as JSON. To divide a map across processes, set `--shards=7` and run each `--shard` from 0 through 6. Pass `--weights=/absolute/path/candidate.jmnet` to test an export before installing it. Add `--opponent-weights=/absolute/path/previous.jmnet` for a direct match between two independent student instances.
 
 ```sh
 for map in blitz standard campaign; do

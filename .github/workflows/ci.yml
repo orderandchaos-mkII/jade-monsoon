@@ -96,7 +96,9 @@ jobs:
           python ml/check_student.py "$RUNNER_TEMP/decision.bin"
 
       - name: Build the website and verify the fresh export
-        run: python3 tools/build_web.py
+        run: |
+          python3 tools/build_web.py
+          python3 tests/build_parity_pack.py "$RUNNER_TEMP/decision.bin" "$RUNNER_TEMP/web-parity.pck"
 
       - name: Boot embedded and standalone builds in Chromium
         run: |
@@ -106,7 +108,7 @@ jobs:
           python3 -m http.server 8090 --bind 127.0.0.1 --directory build/site &
           server=$!
           trap 'kill "$server"' EXIT
-          node tests/check_web.cjs
+          JADE_PARITY_PACK="$RUNNER_TEMP/web-parity.pck" node tests/check_web.cjs
 
       - name: Stage the tested build for Pages
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

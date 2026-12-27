@@ -394,9 +394,6 @@ class ParallelGodotEnv:
         ]
         return [f.result() for f in futs]
 
-    def reset_one(self, idx: int, seed: int, preset: str, d0: int, d1: int, opp_mode: int, include_critic: bool) -> StepObs:
-        return self.workers[idx].reset(seed, preset, d0, d1, opp_mode, include_critic)
-
     def step_many(self, indices: List[int], actions: List[int], include_critic: bool = True) -> List[StepObs]:
         futs = [
             self.pool.submit(self.workers[idx].step, act, include_critic)

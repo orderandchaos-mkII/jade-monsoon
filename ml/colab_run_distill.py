@@ -8,7 +8,7 @@ WORK_DIR = "/content/jade_monsoon"
 GODOT_BIN = open("/content/godot_bin.txt").read().strip()
 CKPT_DIR = "/content/checkpoints"
 TEACHER = next((p for p in (
-    "/content/ppo_best.pt", "/content/ppo_best_final.pt", os.path.join(CKPT_DIR, "ppo_best.pt"), "/content/ppo_init.pt",
+    "/content/ppo_best_final.pt", "/content/ppo_best.pt", os.path.join(CKPT_DIR, "ppo_best.pt"), "/content/ppo_init.pt",
 ) if os.path.isfile(p)), None)
 if not TEACHER:
     raise SystemExit("Train PPO or upload /content/ppo_best.pt before distillation.")

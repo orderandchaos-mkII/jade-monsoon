@@ -39,6 +39,7 @@ var _clock_sync_timer: float = 0.0
 var _ai_timer: float = 0.0
 var ai_speed_mult: float = 1.0 # 1.0 = visible cinematic pacing (0.9s), 2.0 = brisk (0.45s)
 var solo_ai := SoloAI.NEURAL
+var _student := DistilledAI.new()
 var _server_active := false
 var _match_active: bool = false
 var _order_pending := false
@@ -168,7 +169,7 @@ func start_solo_match(player_deck: Dictionary, ai_deck: Dictionary, config: Dict
 	var ai_prefix := "HEURISTIC AI — "
 	if _server_active:
 		ai_prefix = "LOCAL PYTORCH — "
-	elif solo_ai != SoloAI.HEURISTIC and DistilledAI.is_available():
+	elif solo_ai != SoloAI.HEURISTIC and _student.is_available():
 		ai_prefix = "NEURAL AI — "
 	var full_cfg := {
 		"map_preset": str(config.get("map_preset", "standard")),
@@ -234,7 +235,7 @@ func _step_solo_ai(delta: float) -> void:
 				_server_active = false
 				NeuralClient.disconnect_client()
 		if act.is_empty() and solo_ai != SoloAI.HEURISTIC:
-			act = DistilledAI.choose_action(engine, 1)
+			act = _student.choose_action(engine, 1)
 		if act.is_empty():
 			if phase == "initiative_bid":
 				act = SkirmishAI.choose_initiative_bid(engine, 1)
