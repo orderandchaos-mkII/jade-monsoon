@@ -248,11 +248,11 @@ static func _can_play_before_deploy(player: Dictionary, card: Dictionary, keep_u
 
 static func choose_next_action(engine: MatchEngine, ai_idx: int) -> Dictionary:
 	var p: Dictionary = engine.state["players"][ai_idx]
-	var view := engine.get_view_for_player(ai_idx, false)
+	var view := FogOfWar.project_for_player(engine.state, ai_idx, false, true)
 	if engine.state["order_phase"] == "attacks":
 		return _choose_attack(engine, ai_idx, view)
 	var keep_unit := _needs_deployment(engine.state, ai_idx)
-	var supplied := engine.compute_supplied_hexes(ai_idx)
+	var supplied := engine.compute_supplied_hexes(ai_idx, view)
 	# Score the same contacts and objectives the player can see. The engine
 	# remains authoritative for legality, including blocked movement.
 	var tiles: Dictionary = view["map"]["tiles"]
@@ -466,7 +466,7 @@ static func choose_next_action(engine: MatchEngine, ai_idx: int) -> Dictionary:
 		var army: Dictionary = engine.state["armies"][aid]
 		if int(army["owner"]) != ai_idx or bool(army.get("moved_this_round", false)) or bool(army.get("unloaded_this_round", false)) or str(army.get("committed_to", "")) != "":
 			continue
-		var reachable := engine.get_valid_move_hexes(ai_idx, aid)
+		var reachable := engine.get_valid_move_hexes(ai_idx, aid, supplied)
 		if reachable.is_empty():
 			continue
 
@@ -486,11 +486,14 @@ static func choose_next_action(engine: MatchEngine, ai_idx: int) -> Dictionary:
 		var is_covert_scout: bool = _is_pure_covert_agent(army) or (army["units"].is_empty() and _army_has_any_ability(army, ["assassinate", "sabotage", "spy"]))
 		var goal_pos := _pick_goal_for_army(view, ai_idx, army, army_power, cur_pos, enemy_hq_pos, enemies_by_key)
 
+		var goal_distance := HexMath.distance(cur_pos, goal_pos)
+		var cur_tile: Dictionary = tiles[HexMath.key(cur_pos)]
+		var cur_has_my_fac: bool = cur_tile.get("facility", {}).get("owner", -1) == ai_idx
 		for tk in reachable.keys():
 			var tpos := HexMath.parse_key(tk)
 			var tile: Dictionary = tiles[tk]
 			var rinfo: Dictionary = reachable[tk]
-			var score := float(HexMath.distance(cur_pos, goal_pos) - HexMath.distance(tpos, goal_pos)) * 12.0
+			var score := float(goal_distance - HexMath.distance(tpos, goal_pos)) * 12.0
 
 			# Stepping onto an unowned/enemy Resin Grove
 			if bool(tile["is_grove"]) and int(tile["owner"]) != ai_idx:
@@ -559,8 +562,6 @@ static func choose_next_action(engine: MatchEngine, ai_idx: int) -> Dictionary:
 						adj_to_enemy = true
 
 			# Don't abandon an unfortified Grove we're extracting VP from unless moving into attack position!
-			var cur_tile: Dictionary = tiles[HexMath.key(cur_pos)]
-			var cur_has_my_fac: bool = not cur_tile.get("facility", {}).is_empty() and int(cur_tile["facility"].get("owner", -1)) == ai_idx
 			if bool(cur_tile["is_grove"]) and not cur_has_my_fac and not adj_to_enemy:
 				score -= (14.0 if goal_pos == enemy_hq_pos else 36.0)
 
@@ -568,7 +569,7 @@ static func choose_next_action(engine: MatchEngine, ai_idx: int) -> Dictionary:
 			if bool(rinfo.get("attach_hero", false)):
 				score += 20.0
 			elif bool(rinfo.get("embark", false)):
-				score += (14.0 if HexMath.distance(cur_pos, goal_pos) >= 3 else -25.0)
+				score += (14.0 if goal_distance >= 3 else -25.0)
 
 			if score > best_val:
 				best_val = score

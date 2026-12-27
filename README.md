@@ -122,6 +122,38 @@ godot --headless --path . --script tests/elo_tournament.gd -- --seeds=1
 
 The live audit follows two matches in detail. The balance report plays 100 games across the five starter decks at five seeds. Use `--seeds=50` for 1,000 matches. The tournament plays 182 games at one seed using those starters and the [nine shared simulation decks](tools/simulation_roster.json). Each pairing swaps seats on the same map seed. Both reports use Bradley–Terry ratings centered on 1,000 within their own fields. Small samples and win rates conditional on drawing a card can be misleading.
 
+### Parallel deck testing
+
+After importing the game, run the [deck league](tools/deck_league.py) with Python 3 and Godot. Each headless worker plays a batch under the normal rules and fog of war, skipping animations and history. The default uses two heuristic players. No training environment or GPU is needed.
+
+```sh
+python3 tools/deck_league.py ml/runs/sweep --sweep full --workers 8 --minutes 120 --seed 51000000
+```
+
+The [sweep](tools/deck_sweep.py) builds **two fresh decks per pairing**. It interleaves Blitz, Standard and Campaign. Each Wardeck has 30–45 cards, costs at most 200 points and favours Siege, Air, Armor, Range, Counters or Raids. These preferences can overlap. Generated lists ignore collection ownership.
+
+| Goal | Options | Distinct decks | Pairings |
+| --- | --- | ---: | ---: |
+| Cover all size × preference pairs, HQ × preference pairs and coalition pairs on **each** map | `--sweep maps` | 27,936 | 13,968 |
+| Then cover all 55 coalitions × 6 preferences against one another **across** the maps | `--sweep full` | 109,230 | 54,615 |
+| Cover every coalition × preference pairing on **each** map | `--sweep full --pairs 163845` | 327,690 | 163,845 |
+| Include every legal HQ choice in the matchups | `--sweep full --pairs 490545` | 981,090 | 490,545 |
+| Play one million games, every coalition × preference × HQ pairing on at least two maps | `--sweep full --pairs 1000000` | 2,000,000 | 1,000,000 |
+| Cover every coalition × preference × HQ pairing on **each** map | `--sweep full --pairs 1471635` | 2,943,270 | 1,471,635 |
+| Test every deck against three different opponents, one per map | `--cycles 32 --varied --rounds 3` | 10,574 | 15,861 |
+| Compare many opponents with generated decks fixed at 35 cards and 18 units | `--cycles 6 --rounds 1003` | 1,994 | 999,991 |
+
+The 96 size and preference combinations give 96 × 97 / 2 = 4,656 unordered pairs including mirrors. The first 4,656 games on each map also cover the two smaller sets of pairs. The full sweep includes that schedule. The 330 coalition and preference combinations have three HQs apiece, giving 990 × 991 / 2 = 490,545 pairs. Later passes rotate maps and deck sizes. Coverage counts opposing lists. A listed card may never be drawn or played.
+
+Use `--pairs` to cap a sweep at any size, for example `--sweep full --pairs 300`. For more than 54,615 pairings, the runner generates one block at a time. Each `block-XX` folder holds its own deck indices, match IDs, results and restart checks. The parent summary combines their counts. In leagues without `--sweep`, each cycle adds 330 decks to the 14 reference decks and each round gives every deck a new opponent.
+
+- **Resume** by repeating the same command. You can change the worker count, batch size and time limit. Each invocation has one time budget including roster generation. Workers finish active games and save the report even if that takes them past the limit. Omit `--minutes` to finish the schedule. Use a new folder if the game, roster or schedule changes.
+- **Measure throughput** using the overall rate printed at the end. It counts only new games and includes startup and reporting. The progress lines show play speed within the current block. For a quick test, add `--pairs 300` in a separate folder to skip building the full roster.
+- **Check promising decks** against fresh opponents before ranking them. Pass an even number of deck objects as a JSON array via `--roster my_decks.json`. Set `--rounds` to one less than the deck count for a round robin. Use a new seed and `--maps all --players neural --mirrored` to swap seats or `--players mixed --mirrored` to try each AI on each deck in both seats.
+- **Inspect results** in `summary.json` and `matches.jsonl`. Each game records the map, seed, deck indices in `decks.json` (`decks.json.gz` for sweeps), winner (0 for left, 1 for right), ending and combat statistics. Clears count attacker victories against another player. Advances count those victories where the attacking side occupies the target afterwards, including reinforcements. Sieges count battles with Siege in the attacking force.
+- **Compare strategies** in `summary.json`. For example, `matchups.blitz.heuristic.Range.Siege` counts how often the heuristic played Range against Siege on Blitz, its wins, left seats, battles, clears and advances. Both seats contribute to the table. Divide wins by games to compare success, and advances by battles to compare ground taken. Decks outside the six styles appear as `Other`.
+- **Audit card use** with `--record-cards`. The larger log includes opening hands, each player's plays in order and cards left in the draw pile. The summary counts player-games with each non-HQ card listed, in the opening hand, drawn from the deck or played. Draws include final upkeep. Plays include recovered cards and cards subsequently countered, so a card can be played without being drawn from that deck.
+
 ## Build the website
 
 Install the Godot 4.8 Web export templates and import the project first. Set `GODOT_BIN` if the executable is outside your PATH.

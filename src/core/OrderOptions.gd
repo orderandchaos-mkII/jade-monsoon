@@ -43,7 +43,7 @@ static func collect(engine: MatchEngine, view: Dictionary, player_idx: int, out:
 	var enemy_idx := 1 - player_idx
 	var hand: Array = p["hand"]
 	var hand_limit := int(view["players"][player_idx]["hand_limit"])
-	var supplied := engine.compute_supplied_hexes(player_idx) if operations else {}
+	var supplied := engine.compute_supplied_hexes(player_idx, view) if operations else {}
 	var vis_keys: Dictionary = view.get("visible_keys", {})
 	var vis_armies: Dictionary = view.get("armies", {})
 
@@ -189,7 +189,7 @@ static func collect(engine: MatchEngine, view: Dictionary, player_idx: int, out:
 
 		if operations:
 			# Move
-			var move_hexes := engine.get_valid_move_hexes(player_idx, aid)
+			var move_hexes := engine.get_valid_move_hexes(player_idx, aid, supplied)
 			for mk in move_hexes.keys():
 				out.append({"type": "MOVE_ARMY", "army_id": aid, "target_key": mk})
 

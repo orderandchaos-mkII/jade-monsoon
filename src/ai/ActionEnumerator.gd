@@ -44,6 +44,10 @@ static func enumerate(engine: MatchEngine, player_idx: int, view: Dictionary = {
 	##   "coords": PackedInt32Array (len = N * 4, [src_gx, src_gy, tgt_gx, tgt_gy] or -1),
 	## }
 	var v: Dictionary = view if not view.is_empty() else engine.get_view_for_player(player_idx, false)
+	return encode(engine, player_idx, v, choices(engine, player_idx, v))
+
+
+static func choices(engine: MatchEngine, player_idx: int, v: Dictionary) -> Array[Dictionary]:
 	var state: Dictionary = engine.state
 	var phase := str(state.get("phase", ""))
 	var actions: Array[Dictionary] = []
@@ -57,7 +61,10 @@ static func enumerate(engine: MatchEngine, player_idx: int, view: Dictionary = {
 			_enum_combat_priority(state, player_idx, actions)
 		"action":
 			OrderOptions.collect(engine, v, player_idx, actions)
+	return actions
 
+
+static func encode(engine: MatchEngine, player_idx: int, v: Dictionary, actions: Array[Dictionary]) -> Dictionary:
 	var n := actions.size()
 	var feats := PackedFloat32Array()
 	feats.resize(n * ACTION_DIM)

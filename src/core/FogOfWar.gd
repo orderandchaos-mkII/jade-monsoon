@@ -4,6 +4,29 @@ extends RefCounted
 ## Computes Fog of War visibility, Stealth detection, and sanitized per-player P2P state projections.
 
 
+# Opt in during long, headless simulations. Terrain and smoke are the only
+# tile attributes used by _project_sight. Each source also depends on its
+# position, recon strength, flight and radar. Detection always uses live units.
+class SightCache:
+	var terrain := PackedByteArray()
+	var by_source := {}
+
+	func refresh(tiles: Dictionary) -> void:
+		var snapshot := PackedByteArray()
+		snapshot.resize(tiles.size())
+		var i := 0
+		for t: Dictionary in tiles.values():
+			var kind: String = t.terrain
+			var mask := 1 if kind == "canopy" else (2 if kind == "ridge" else 0)
+			if not t.get("smoke", {}).is_empty():
+				mask += 4
+			snapshot[i] = mask
+			i += 1
+		if snapshot != terrain:
+			terrain = snapshot
+			by_source.clear()
+
+
 static func compute_visibility(state: Dictionary, player_idx: int) -> Dictionary:
 	# Returns { "visible": Dictionary[key -> max_recon], "detected_armies": Dictionary[army_id -> true] }
 	var width: int = int(state["map"]["width"])
@@ -18,6 +41,9 @@ static func compute_visibility(state: Dictionary, player_idx: int) -> Dictionary
 			det_all[aid] = true
 		return {"visible": visible_recon, "detected_armies": det_all}
 
+	var memo: SightCache = state.get("_sight_cache")
+	if memo:
+		memo.refresh(tiles)
 	var weather := str(state.get("weather", ""))
 	var is_squall := (weather == "monsoon_squall")
 	var is_ion := (weather == "ion_storm")
@@ -33,7 +59,7 @@ static func compute_visibility(state: Dictionary, player_idx: int) -> Dictionary
 		var sight_radius := clampi(best_recon, 1, 5)
 		var is_fly := MatchEngine.is_flying_army(army)
 		var has_rad := (not is_ion) and MatchEngine._army_has_ability_static(army, "radar_array")
-		_project_sight(pos, sight_radius, best_recon, width, height, tiles, visible_recon, is_fly, has_rad)
+		_project_sight(pos, sight_radius, best_recon, width, height, tiles, visible_recon, is_fly, has_rad, memo)
 
 	for k in tiles.keys():
 		var tile: Dictionary = tiles[k]
@@ -49,7 +75,7 @@ static func compute_visibility(state: Dictionary, player_idx: int) -> Dictionary
 			if is_squall:
 				recon = maxi(1, recon - 1)
 			var radius := clampi(recon, 1, 5)
-			_project_sight(pos, radius, recon, width, height, tiles, visible_recon, false, has_rad_f)
+			_project_sight(pos, radius, recon, width, height, tiles, visible_recon, false, has_rad_f, memo)
 
 	# 2. Check stealth detection on enemy armies
 	var detected_armies: Dictionary = {}
@@ -65,10 +91,10 @@ static func compute_visibility(state: Dictionary, player_idx: int) -> Dictionary
 		var tile: Dictionary = tiles.get(tk, {})
 		var stealth := _army_stealth(army, tile)
 		var detect_power := int(visible_recon[tk])
-		# Adjacent friendly units always get +2 close-range detection bonus
-		if _has_adjacent_friendly(state, player_idx, pos):
-			detect_power += 2
-		if stealth <= 0 or detect_power >= stealth:
+		# Check adjacent help only if its +2 bonus can change detection.
+		if stealth <= 0 or detect_power >= stealth or (
+			detect_power + 2 >= stealth and _has_adjacent_friendly(state, player_idx, pos)
+		):
 			detected_armies[aid] = true
 
 	return {
@@ -86,8 +112,22 @@ static func _project_sight(
 	tiles: Dictionary,
 	out_visible: Dictionary,
 	is_flying: bool = false,
-	has_radar: bool = false
+	has_radar: bool = false,
+	memo: SightCache = null
 ) -> void:
+	if memo:
+		var flags := (radius << 2) + int(is_flying) + 2 * int(has_radar)
+		var code := Vector4i(origin.x, origin.y, recon_power, flags)
+		if not memo.by_source.has(code):
+			var projection := {}
+			_project_sight(origin, radius, recon_power, width, height, tiles, projection, is_flying, has_radar)
+			memo.by_source[code] = projection
+		var source: Dictionary = memo.by_source[code]
+		for key in source:
+			if source[key] > out_visible.get(key, -99):
+				out_visible[key] = source[key]
+		return
+
 	var orig_tile: Dictionary = tiles.get(HexMath.key(origin), {})
 	var orig_ridge: bool = str(orig_tile.get("terrain", "")) == "ridge"
 	for pos in HexMath.hexes_in_radius(origin, radius, width, height):
@@ -170,11 +210,11 @@ static func _has_adjacent_friendly(state: Dictionary, player_idx: int, pos: Vect
 			var ap := Vector2i(int(army["x"]), int(army["y"]))
 			if HexMath.distance(ap, pos) <= 1:
 				return true
-	for k in state["map"]["tiles"].keys():
-		var fac: Dictionary = state["map"]["tiles"][k].get("facility", {})
-		if not fac.is_empty() and int(fac.get("owner", -1)) == player_idx:
-			if HexMath.distance(HexMath.parse_key(k), pos) <= 1:
-				return true
+	var board: Dictionary = state["map"]
+	for near in HexMath.hexes_in_radius(pos, 1, board.width, board.height):
+		var fac: Dictionary = board.tiles[HexMath.key(near)].get("facility", {})
+		if fac.get("owner", -1) == player_idx:
+			return true
 	return false
 
 
@@ -233,7 +273,9 @@ static func _project_combat(state: Dictionary, player_idx: int, armies: Dictiona
 	return combat
 
 
-static func project_for_player(state: Dictionary, player_idx: int, include_history := true) -> Dictionary:
+static func project_for_player(
+	state: Dictionary, player_idx: int, include_history := true, orders_only := false
+) -> Dictionary:
 	# Builds a strictly sanitized PlayerViewState for network transmission (no hidden info leakage!)
 	var width: int = int(state["map"]["width"])
 	var height: int = int(state["map"]["height"])
@@ -244,10 +286,11 @@ static func project_for_player(state: Dictionary, player_idx: int, include_histo
 
 	var enemy_idx := 1 - player_idx
 	var spy_active: bool = int(state["players"][player_idx].get("spy_intel_rounds", 0)) > 0
-	var sup0 := MatchEngine.compute_supplied_hexes_for_state(state, 0)
-	var sup1 := MatchEngine.compute_supplied_hexes_for_state(state, 1)
+	var supply := MatchEngine.supply_by_player(state)
+	var sup0 := supply[0]
+	var sup1 := supply[1]
 	# The player's public scoring breakdown already counts both sides' groves.
-	var income := MatchEngine.compute_player_income_breakdown(state, player_idx, sup0, sup1)
+	var income := {} if orders_only else MatchEngine.compute_player_income_breakdown(state, player_idx, sup0, sup1)
 
 	# Project armies before objectives to keep contacts hidden by stealth
 	# out of the Grove overlays as well as the units layer.
@@ -326,7 +369,16 @@ static func project_for_player(state: Dictionary, player_idx: int, include_histo
 	var view_players: Array = []
 	for i in range(state["players"].size()):
 		var p: Dictionary = state["players"][i]
-		if i == player_idx:
+		if orders_only:
+			# Skirmish scoring reads the same projected board. It needs neither
+			# an income breakdown nor a second copy of the player's cards.
+			var side := {"primary_faction": p.primary_faction, "vp": p.vp}
+			if i == player_idx:
+				side.hq_key = p.hq_key
+				side.resources = p.resources.duplicate()
+				side.hand_limit = MatchEngine.effective_hand_limit(state, player_idx)
+			view_players.append(side)
+		elif i == player_idx:
 			# Exclude the hidden deck before copying the player's nested card data.
 			var self_copy := p.duplicate()
 			self_copy.erase("deck")
@@ -364,7 +416,7 @@ static func project_for_player(state: Dictionary, player_idx: int, include_histo
 	# including when a forfeit or timeout ends the match mid-bid.
 	init_copy["bids"].erase(enemy_idx)
 
-	return {
+	var view := {
 		"viewer": player_idx,
 		"round": state["round"],
 		"max_rounds": state["map"]["max_rounds"],
@@ -398,3 +450,8 @@ static func project_for_player(state: Dictionary, player_idx: int, include_histo
 		"spy_intel_rounds": int(state["players"][player_idx].get("spy_intel_rounds", 0)),
 		"enemy_idx": enemy_idx,
 	}
+	# Supply is already computed for scoring. Reuse the acting side's result
+	# for this decision without adding any data to the network payload.
+	if not include_history:
+		view["supplied_keys"] = sup0 if player_idx == 0 else sup1
+	return view

@@ -137,6 +137,28 @@ func _test_hex_math() -> void:
 	_assert(back == Vector2i(6, 5), "Pixel <-> Hex round-trip exact at (6,5)")
 	var nbs := HexMath.neighbors(Vector2i(4, 4), 13, 9)
 	_assert(nbs.size() == 6, "Interior hex has 6 neighbors")
+	_assert(nbs.is_read_only() and HexMath.neighbors(Vector2i(4, 4), 5, 5).size() == 3,
+		"Shared neighbors are immutable and match the board boundaries")
+	var radius := HexMath.hexes_in_radius(a, 2, 13, 9)
+	_assert(radius.is_read_only() and radius.size() == 19 and HexMath.hexes_in_radius(a, 1, 13, 9).size() == 7,
+		"Each radius has its own immutable result")
+	_assert(HexMath.hexes_in_radius(a, 2, 4, 5).size() < radius.size(), "Radius queries respect map size")
+	var disk := HexMath.radius_keys(a, 2, 13, 9)
+	_assert(disk.is_read_only() and disk.size() == radius.size() and disk.has("5,4"),
+		"Shared supply disks are immutable and use the same hex geometry")
+	_assert(HexMath.distance(Vector2i(3, -1), Vector2i(4, 0)) == 1, "Negative odd rows use the same offset")
+	var lines := HexMath.interior_hex_lines(a, b)
+	_assert(lines.is_read_only() and lines[0].is_read_only() and lines[0] == [Vector2i(4, 4)],
+		"An intervening hex is shared without exposing mutable rays")
+	_assert(HexMath.parse_key(HexMath.key(Vector2i(-1, 9))) == Vector2i(-1, 9)
+		and HexMath.parse_key("missing") == Vector2i(-1, -1), "Hex keys still handle signed and missing positions")
+	var moves := HexMath.compute_reachable(a, 2, false, {}, 13, 9, {}, {}, false, {"4,4": true})
+	_assert(not moves.has("4,4") and moves["5,4"].path == [Vector2i(4, 4), b],
+		"Armies can pass through a friendly hex without stopping there")
+	var river := {"4,4": {"terrain": "river"}}
+	_assert(not HexMath.compute_reachable(a, 2, false, river, 13, 9, {}, {}).has("5,4")
+		and HexMath.compute_reachable(a, 2, false, river, 13, 9, {}, {}, true)["5,4"].cost == 2,
+		"River mastery changes the reachable frontier")
 
 
 func _test_map_generator() -> void:

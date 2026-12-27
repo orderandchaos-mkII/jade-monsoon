@@ -1542,82 +1542,9 @@ func _highlight_army_moves(army_id: String) -> void:
 		_board.queue_redraw()
 		return
 
-	if view.get("order_phase") != "operations" or army.get("moved_this_round", false) or army.get("unloaded_this_round", false) or army.get("committed_to", "") != "":
-		_board.queue_redraw()
-		return
-
-	var min_move := 99
-	var is_deep_scout := true
-	var has_spearhead := false
-	for u in army["units"]:
-		min_move = mini(min_move, int(u.get("move", 1)))
-		var uabs: Array = u.get("abilities", [])
-		var usub := str(u.get("subtype", ""))
-		if usub != "recon" and usub != "spy" and int(u.get("stealth", 0)) < 3:
-			is_deep_scout = false
-		if uabs.has("siege") or uabs.has("breakthrough") or uabs.has("mobile_spawn"):
-			has_spearhead = true
-	if not army["hero"].is_empty():
-		if army["units"].is_empty():
-			min_move = mini(min_move, int(army["hero"].get("move", 2)))
-		var habs: Array = army["hero"].get("abilities", [])
-		var hsub := str(army["hero"].get("subtype", ""))
-		if hsub != "recon" and hsub != "spy" and int(army["hero"].get("stealth", 0)) < 3:
-			is_deep_scout = false
-		if habs.has("siege") or habs.has("breakthrough") or habs.has("mobile_spawn"):
-			has_spearhead = true
-	if min_move == 99 or min_move <= 0:
-		_board.queue_redraw()
-		return
-	if min_move >= 3:
-		has_spearhead = true
-
-	var squall_g: bool = str(view.get("weather", "")) == "monsoon_squall"
-	var all_air: bool = (not squall_g) and MatchEngine.is_flying_army(army)
-	var enemy_by_k: Dictionary = {}
-	var no_pass: Dictionary = {}
-	var no_stop: Dictionary = {}
-
-	for a in view["armies"].values():
-		var ak := HexMath.key(Vector2i(int(a["x"]), int(a["y"])))
-		if int(a["owner"]) == enemy:
-			enemy_by_k[ak] = a
-			no_stop[ak] = true
-		elif str(a["id"]) != army_id:
-			var mover_solo_h: bool = army.get("units", []).is_empty() and not army.get("hero", {}).is_empty()
-			var dest_solo_h: bool = a.get("units", []).is_empty() and not a.get("hero", {}).is_empty()
-			var can_pair: bool = (mover_solo_h and a.get("hero", {}).is_empty()) or (dest_solo_h and army.get("hero", {}).is_empty() and army.get("units", []).size() == 1)
-			var can_embark: bool = MatchEngine.can_army_embark_into(army, a)
-			if not can_pair and not can_embark:
-				no_stop[ak] = true
-
-	for k in tiles.keys():
-		var t2: Dictionary = tiles[k]
-		var has_enc2: bool = not t2.get("enclave", {}).is_empty()
-		var has_ef2: bool = not t2.get("facility", {}).is_empty() and int(t2["facility"].get("owner", -1)) == enemy
-		var has_ea2: bool = enemy_by_k.has(k)
-		if has_ea2 or has_ef2 or has_enc2:
-			no_stop[k] = true
-			if all_air:
-				if MatchEngine.hex_blocks_air_overflight(t2, enemy_by_k.get(k, {})):
-					no_pass[k] = true
-			else:
-				no_pass[k] = true
-
-	var reach := HexMath.compute_reachable(start, min_move, all_air, tiles, width, height, {}, no_pass, false, no_stop)
-	var supplied := _board.supplied_hexes
-	var max_expedition := 3 if has_spearhead else 1
-	for k in reach.keys():
-		var in_sup := all_air or is_deep_scout or supplied.has(k)
-		if not in_sup:
-			for sk in supplied.keys():
-				if HexMath.distance(HexMath.parse_key(k), HexMath.parse_key(sk)) <= max_expedition:
-					in_sup = true
-					break
-		if not in_sup:
-			continue
-		var faid := _find_view_army_at(k, viewer)
-		if faid != "" and faid != army_id and MatchEngine.can_army_embark_into(army, view["armies"][faid]):
+	var reach := MatchEngine.move_options(view, viewer, army_id, _board.supplied_hexes)
+	for k in reach:
+		if reach[k].get("embark", false):
 			_board.embark_highlights[k] = true
 		else:
 			_board.move_highlights[k] = true

@@ -65,8 +65,13 @@ class Dense:
 
 	static func pack(values: PackedFloat32Array) -> PackedVector4Array:
 		var result := PackedVector4Array()
-		for i in range(0, values.size(), 4):
-			result.append(_chunk(values, i, values.size() - i))
+		var full := values.size() / 4
+		result.resize(full)
+		for i in range(full):
+			var j := 4 * i
+			result[i] = Vector4(values[j], values[j + 1], values[j + 2], values[j + 3])
+		if values.size() % 4:
+			result.append(_chunk(values, full * 4, values.size() % 4))
 		return result
 
 	func apply(x: PackedVector4Array, relu := true, sparse := false) -> PackedVector4Array:
@@ -76,7 +81,7 @@ class Dense:
 		# Other layers are dense enough that scanning them twice costs more.
 		var active := PackedInt32Array()
 		if sparse:
-			for i in range(stride):
+			for i in range(x.size()):
 				if x[i] != Vector4.ZERO:
 					active.append(i)
 		var k := 0
@@ -200,15 +205,16 @@ static func _read_tensor(f: FileAccess, qmode: int, expected: int) -> PackedFloa
 func choose_action(engine: MatchEngine, player_idx: int) -> Dictionary:
 	if not is_available():
 		return {}
-	var obs: Dictionary = ObsBuilder.build_observation(engine, player_idx, false)
-	var en: Dictionary = ActionEnum.enumerate(engine, player_idx, obs["view"])
-	var actions: Array[Dictionary] = en["actions"]
+	var view := engine.get_view_for_player(player_idx, false)
+	var actions := ActionEnum.choices(engine, player_idx, view)
 	if actions.is_empty():
 		return {}
 	if actions.size() == 1:
 		return actions[0]
 
-	var res := score_arrays(obs["grid"], obs["global_vec"], en["feats"], en["coords"], actions.size())
+	var obs: Dictionary = ObsBuilder.build_observation(engine, player_idx, false, view)
+	var en: Dictionary = ActionEnum.encode(engine, player_idx, view, actions)
+	var res := score_arrays(obs["grid"], obs["global_vec"], en["feats"], en["coords"], actions.size(), true)
 	var best_idx: int = int(res["best_idx"])
 	if best_idx < 0 or best_idx >= actions.size():
 		return {}
@@ -298,7 +304,8 @@ func score_arrays(
 	global_vec: PackedFloat32Array,
 	action_feats: PackedFloat32Array,
 	action_coords: PackedInt32Array,
-	n_actions: int
+	n_actions: int,
+	choose_only := false
 ) -> Dictionary:
 	var gc: int = ObsBuilder.GRID_C
 	var gh: int = ObsBuilder.GRID_H
@@ -316,17 +323,15 @@ func score_arrays(
 	var n_valid: int = maxi(1, valid_cells.size())
 	var inv_valid: float = 1.0 / float(n_valid)
 
-	var state_in := PackedFloat32Array()
+	var state_in := global_vec.duplicate()
 	state_in.resize(gdim + gc * 2)
-	for i in range(gdim):
-		state_in[i] = global_vec[i]
 
 	for c in range(gc):
 		var base: int = c * plane
 		var s_sum: float = 0.0
 		var s_max: float = -10000.0
-		for vi in range(valid_cells.size()):
-			var v: float = grid[base + valid_cells[vi]]
+		for cell in valid_cells:
+			var v: float = grid[base + cell]
 			s_sum += v
 			if v > s_max:
 				s_max = v
@@ -335,42 +340,36 @@ func score_arrays(
 
 	# State encoding and value estimate.
 	var s := _state_2.apply(_state_1.apply(Dense.pack(state_in)))
-	var v_obs := tanh(_readout(_value.apply(s), _value_out, _value_bias))
+	var v_obs := 0.0 if choose_only else tanh(_readout(_value.apply(s), _value_out, _value_bias))
 
 	# Pool the candidate encodings across all legal actions.
 	var h_all: Array[PackedVector4Array] = []
 	var h_sum := PackedVector4Array()
 	h_sum.resize(s.size())
 	var h_max := h_sum.duplicate()
-	var act_in := PackedFloat32Array()
-	act_in.resize(adim + gc * 2)
 	for a in range(n_actions):
 		var aoff: int = a * adim
-		for k in range(adim):
-			act_in[k] = action_feats[aoff + k]
-
+		var input := action_feats.slice(aoff, aoff + adim)
 		var coff: int = a * 4
 		var sx: int = action_coords[coff]
 		var sy: int = action_coords[coff + 1]
-		if sx >= 0 and sy >= 0 and sx < gw and sy < gh:
-			var scell: int = sy * gw + sx
-			for c in range(gc):
-				act_in[adim + c] = grid[c * plane + scell]
-		else:
-			for c in range(gc):
-				act_in[adim + c] = 0.0
-
 		var tx: int = action_coords[coff + 2]
 		var ty: int = action_coords[coff + 3]
-		if tx >= 0 and ty >= 0 and tx < gw and ty < gh:
-			var tcell: int = ty * gw + tx
-			for c in range(gc):
-				act_in[adim + gc + c] = grid[c * plane + tcell]
-		else:
-			for c in range(gc):
-				act_in[adim + gc + c] = 0.0
-
-		var h := _action.apply(Dense.pack(act_in), false, true)
+		var has_src := sx >= 0 and sy >= 0 and sx < gw and sy < gh
+		var has_tgt := tx >= 0 and ty >= 0 and tx < gw and ty < gh
+		# Pack only the nonempty prefix. Sparse multiplication still advances
+		# by the full weight stride. A missing source or target contributes zero.
+		if has_src or has_tgt:
+			input.resize(adim + gc * (2 if has_tgt else 1))
+			if has_src:
+				var scell: int = sy * gw + sx
+				for c in range(gc):
+					input[adim + c] = grid[c * plane + scell]
+			if has_tgt:
+				var tcell: int = ty * gw + tx
+				for c in range(gc):
+					input[adim + gc + c] = grid[c * plane + tcell]
+		var h := _action.apply(Dense.pack(input), false, true)
 		for i in range(s.size()):
 			var v := (h[i] + s[i]).max(Vector4.ZERO)
 			h[i] = v
@@ -391,7 +390,8 @@ func score_arrays(
 	if not _range_weights.is_empty() and global_vec[1] > 0.5:
 		ranges = Ranges.new(grid, _range_weights)
 	var logits := PackedFloat32Array()
-	logits.resize(n_actions)
+	if not choose_only:
+		logits.resize(n_actions)
 	var best_idx := 0
 	var best_logit := -INF
 	var combined := PackedVector4Array()
@@ -403,7 +403,8 @@ func score_arrays(
 		var score := _readout(_head.apply(combined), _head_out, _head_bias)
 		if ranges != null:
 			score += ranges.score(action_feats, action_coords, a)
-		logits[a] = score
+		if not choose_only:
+			logits[a] = score
 		if score > best_logit:
 			best_logit = score
 			best_idx = a

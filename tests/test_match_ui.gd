@@ -48,6 +48,7 @@ func _run() -> void:
 	await _check_tech()
 	await _check_hand()
 	await _check_board_input()
+	await _check_river_movement()
 	await _check_sector_orders()
 	await _check_wiretap()
 	await _check_combat()
@@ -192,6 +193,36 @@ func _check_board_input() -> void:
 	_check(is_equal_approx(board.zoom, fitted) and board.pan_offset.is_equal_approx(offset), "Fit restores the board")
 	await _key(KEY_ESCAPE)
 	_check(_match._pending_mode == "" and not tray._hand_cards[1].selected and board.deploy_highlights.is_empty(), "Escape clears targeting and hand highlights")
+
+
+func _check_river_movement() -> void:
+	var original := _engine.state
+	_engine.state = original.duplicate(true)
+	var st := _engine.state
+	st.armies.clear()
+	st.armies.walk = _army("walk", 0, Vector2i(2, 4), "riv_grunts", "riv_hero_colonel")
+	st.armies.walk.hero = {}
+	st.armies.walk.committed_to = ""
+	var hq := str(st.players[0].hq_key)
+	st.map.tiles[hq].facility = _engine._instantiate_entity(CardDB.get_card("riv_hq"), 0)
+	for k in ["2,4", "3,4", "4,4"]:
+		st.map.tiles[k].terrain = "river" if k == "3,4" else "clearing"
+		st.map.tiles[k].enclave = {}
+	_engine._refresh_explored(0)
+	for mastery in [true, false]:
+		if not mastery:
+			st.map.tiles[hq].facility.abilities = []
+		NetworkManager._push_views_to_all()
+		await _settle()
+		_match._clear_selection()
+		_match._highlight_army_moves("walk")
+		_check(_engine.get_valid_move_hexes(0, "walk").has("4,4") == mastery
+			and _match._board.move_highlights.has("4,4") == mastery,
+			"Movement preview and host agree across a river with River Mastery %s" % mastery)
+	_match._clear_selection()
+	_engine.state = original
+	NetworkManager._push_views_to_all()
+	await _settle()
 
 
 func _check_tech() -> void:

@@ -72,7 +72,7 @@ static func _build_grid(engine: MatchEngine, view: Dictionary, player_idx: int) 
 	var height := int(view["map"]["height"])
 	var tiles: Dictionary = view["map"]["tiles"]
 	var enemy_idx := 1 - player_idx
-	var supplied := engine.compute_supplied_hexes(player_idx)
+	var supplied := engine.compute_supplied_hexes(player_idx, view)
 	var me: Dictionary = view["players"][player_idx]
 	var my_hq_key := str(me.get("hq_key", ""))
 	var nominal_enemy_hq := HexMath.key(Vector2i(width - 2, height / 2) if player_idx == 0 else Vector2i(1, height / 2))
@@ -378,8 +378,9 @@ static func _build_critic(engine: MatchEngine, player_idx: int) -> PackedFloat32
 	var me: Dictionary = st["players"][player_idx]
 	var opp: Dictionary = st["players"][enemy_idx]
 
-	var sup0 := MatchEngine.compute_supplied_hexes_for_state(st, 0)
-	var sup1 := MatchEngine.compute_supplied_hexes_for_state(st, 1)
+	var coverage := MatchEngine.supply_by_player(st)
+	var sup0 := coverage[0]
+	var sup1 := coverage[1]
 	var opp_inc: Dictionary = MatchEngine.compute_player_income_breakdown(st, enemy_idx, sup0, sup1)["total"]
 
 	var my_res_sum := 0

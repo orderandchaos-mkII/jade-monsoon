@@ -111,8 +111,12 @@ func _sweep(args: Dictionary) -> bool:
 	return games == 4 * ((pairs - 1 - shard) / shards + 1)
 
 
+func _match_engine() -> MatchEngine:
+	return MatchEngine.new()
+
+
 func _play(preset: String, game_seed: int, left: int, right: int, seat: int) -> Dictionary:
-	var eng := MatchEngine.new()
+	var eng := _match_engine()
 	var init := eng.init_match({
 		"map_preset": preset, "seed": game_seed, "decks": [_decks[left], _decks[right]],
 		"player_names": ["P0", "P1"],

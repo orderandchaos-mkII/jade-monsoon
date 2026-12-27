@@ -946,10 +946,6 @@ func _handle_move_army(player_idx: int, action: Dictionary) -> Dictionary:
 
 	var enemy_idx := 1 - player_idx
 	var tile: Dictionary = state["map"]["tiles"][target_key]
-	var is_hostile: bool = (_find_army_at(target_key, enemy_idx) != "") or (not tile.get("facility", {}).is_empty() and int(tile["facility"].get("owner", -1)) == enemy_idx) or (not tile.get("enclave", {}).is_empty())
-
-	if is_hostile:
-		return {"ok": false, "error": "Choose an open destination during Operations."}
 
 	if str(army.get("committed_to", "")) != "":
 		return {"ok": false, "error": "Unit is already committed to attacking [%s]." % str(army["committed_to"])}
@@ -958,6 +954,7 @@ func _handle_move_army(player_idx: int, action: Dictionary) -> Dictionary:
 	if bool(army.get("moved_this_round", false)):
 		return {"ok": false, "error": "This unit already moved this round."}
 
+	# A rejected destination must not disclose an unseen occupant.
 	var reachable := get_valid_move_hexes(player_idx, army_id)
 	if not reachable.has(target_key):
 		return {"ok": false, "error": "Target hex is out of movement range, blocked, or occupied."}
@@ -1772,8 +1769,9 @@ func _handle_continue_combat() -> Dictionary:
 # ------------------------------------------------------------------------------
 
 func _advance_round() -> void:
-	var sup0 := compute_supplied_hexes(0)
-	var sup1 := compute_supplied_hexes(1)
+	var coverage := supply_by_player(state)
+	var sup0 := coverage[0]
+	var sup1 := coverage[1]
 	var inc_before := [
 		compute_player_income_breakdown(state, 0, sup0, sup1),
 		compute_player_income_breakdown(state, 1, sup0, sup1),
@@ -1832,6 +1830,8 @@ func _advance_round() -> void:
 	elif grove_scores[0] > 0 and grove_scores[0] == grove_scores[1]:
 		_log("EXTRACTION DEADLOCK: Groves tied %d-%d -> 0 VP scored (contest Center or break a flank!)." % [grove_scores[0], grove_scores[1]])
 
+	# Repaired facilities can supply regeneration this round.
+	coverage = supply_by_player(state)
 	for i in range(2):
 		state["players"][i]["market_used_this_round"] = false
 		state["players"][i]["free_covert_used"] = false
@@ -1839,7 +1839,7 @@ func _advance_round() -> void:
 		state["players"][i]["developed_this_round"] = false
 		state["players"][i]["attached_this_round"] = false
 		var has_spore_nexus: bool = _player_has_ability(i, "spore_nexus")
-		var sup := compute_supplied_hexes(i)
+		var sup := coverage[i]
 		for army in state["armies"].values():
 			if int(army["owner"]) != i:
 				continue
@@ -1950,39 +1950,43 @@ func _finish_game(winner_idx: int, reason: String, win_type: String = "") -> voi
 # HELPER QUERIES (Public for UI / AI)
 # ------------------------------------------------------------------------------
 
-func compute_supplied_hexes(player_idx: int) -> Dictionary:
+func compute_supplied_hexes(player_idx: int, view: Dictionary = {}) -> Dictionary:
+	if view.get("viewer") == player_idx and view.has("supplied_keys"):
+		return view.supplied_keys
 	return compute_supplied_hexes_for_state(state, player_idx)
 
 
 static func compute_supplied_hexes_for_state(st: Dictionary, player_idx: int) -> Dictionary:
-	var width := int(st["map"]["width"])
-	var height := int(st["map"]["height"])
-	var supplied: Dictionary = {}
+	if player_idx < 0 or player_idx > 1:
+		return {}
+	return supply_by_player(st, player_idx)[player_idx]
 
-	for k in st["map"]["tiles"].keys():
-		var fac: Dictionary = st["map"]["tiles"][k].get("facility", {})
-		if not fac.is_empty() and int(fac.get("owner", -1)) == player_idx and int(fac.get("disabled_rounds", 0)) <= 0:
-			var sr := int(fac.get("supply_range", 2))
-			for p in HexMath.hexes_in_radius(HexMath.parse_key(k), sr, width, height):
-				supplied[HexMath.key(p)] = true
 
-	for army in st["armies"].values():
-		if int(army["owner"]) != player_idx:
+static func supply_by_player(st: Dictionary, only_player: int = -1) -> Array[Dictionary]:
+	var width: int = st.map.width
+	var height: int = st.map.height
+	var supplied: Array[Dictionary] = [{}, {}]
+	var tiles: Dictionary = st.map.tiles
+	for k in tiles:
+		var fac: Dictionary = tiles[k].get("facility", {})
+		if fac.is_empty() or int(fac.get("disabled_rounds", 0)) > 0:
 			continue
-		var best_sr := 0
-		for u in army["units"]:
-			var usr := int(u.get("supply_range", 0))
-			if usr > 0:
-				best_sr = maxi(best_sr, usr)
-		if not army["hero"].is_empty():
-			var hsr := int(army["hero"].get("supply_range", 0))
-			if hsr > 0:
-				best_sr = maxi(best_sr, hsr)
-		if best_sr > 0:
-			var ap := Vector2i(int(army["x"]), int(army["y"]))
-			for p in HexMath.hexes_in_radius(ap, best_sr, width, height):
-				supplied[HexMath.key(p)] = true
+		var owner := int(fac.get("owner", -1))
+		if owner < 0 or owner > 1 or (only_player != -1 and owner != only_player):
+			continue
+		var sr := int(fac.get("supply_range", 2))
+		supplied[owner].merge(HexMath.radius_keys(HexMath.parse_key(k), sr, width, height))
 
+	for army in st.armies.values():
+		var owner := int(army.owner)
+		if owner < 0 or owner > 1 or (only_player != -1 and owner != only_player):
+			continue
+		var sr := int(army.hero.get("supply_range", 0))
+		for unit in army.units:
+			sr = maxi(sr, int(unit.get("supply_range", 0)))
+		if sr > 0:
+			var pos := Vector2i(army.x, army.y)
+			supplied[owner].merge(HexMath.radius_keys(pos, sr, width, height))
 	return supplied
 
 
@@ -2430,25 +2434,27 @@ func attack_targets(player_idx: int, army_id: String, view: Dictionary = {}) -> 
 	var armies_by_key := build_visible_armies_by_key(state["armies"], player_idx, det_armies)
 	var out: Dictionary = {}
 	for pos in HexMath.hexes_in_radius(apos, max_rng, width, height):
-		var dist := HexMath.distance(apos, pos)
-		if dist <= 0 or dist > max_rng:
+		if pos == apos:
 			continue
 		var tk := HexMath.key(pos)
 		var tile: Dictionary = state["map"]["tiles"][tk]
-		var eaid := _find_army_at(tk, enemy_idx)
-		var has_ea: bool = eaid != "" and det_armies.has(eaid)
+		var contact: Dictionary = armies_by_key.get(tk, {})
+		var has_ea: bool = contact.get("owner", -1) == enemy_idx
 		var raw_ef: Dictionary = tile.get("facility", {})
 		var has_ef: bool = (not raw_ef.is_empty()) and int(raw_ef.get("owner", -1)) == enemy_idx
+		var has_enc: bool = not tile.get("enclave", {}).is_empty() and vis_tiles.has(tk)
+		if not (has_ea or has_ef or has_enc):
+			continue
+		var dist := HexMath.distance(apos, pos)
 		if has_ef:
 			var see_ef := FogOfWar.facility_spotted(raw_ef, tk, vis_tiles)
 			if dist == 1:
 				has_ef = see_ef or (str(raw_ef.get("card_type", "")) == "hq" and bool(state["players"][player_idx]["explored"].has(tk)))
 			else:
 				has_ef = see_ef
-		var has_enc: bool = (not tile.get("enclave", {}).is_empty()) and vis_tiles.has(tk)
-		if not (has_ea or has_ef or has_enc):
-			continue
-		var tgt_army: Dictionary = state["armies"][eaid] if has_ea else {}
+			if not (has_ea or has_ef or has_enc):
+				continue
+		var tgt_army: Dictionary = contact if has_ea else {}
 		var los := check_attack_los(state["map"]["tiles"], armies_by_key, army, tk, tgt_army)
 		if not bool(los["ok"]):
 			continue
@@ -2486,16 +2492,21 @@ func get_valid_unload_hexes(player_idx: int, army_id: String) -> Array[String]:
 	return out
 
 
-func get_valid_move_hexes(player_idx: int, army_id: String) -> Dictionary:
-	if state.get("order_phase") != "operations" or not state["armies"].has(army_id):
+func get_valid_move_hexes(player_idx: int, army_id: String, supplied: Dictionary = {}) -> Dictionary:
+	return move_options(state, player_idx, army_id, supplied)
+
+
+## A preview uses the player's projected board. Validation uses all blockers.
+static func move_options(st: Dictionary, player_idx: int, army_id: String, supplied: Dictionary) -> Dictionary:
+	if st.get("order_phase") != "operations" or not st["armies"].has(army_id):
 		return {}
-	var army: Dictionary = state["armies"][army_id]
+	var army: Dictionary = st["armies"][army_id]
 	if int(army["owner"]) != player_idx:
 		return {}
 	if str(army.get("committed_to", "")) != "" or bool(army.get("moved_this_round", false)) or bool(army.get("unloaded_this_round", false)):
 		return {}
-	var width := int(state["map"]["width"])
-	var height := int(state["map"]["height"])
+	var width := int(st["map"]["width"])
+	var height := int(st["map"]["height"])
 	var start := Vector2i(int(army["x"]), int(army["y"]))
 
 	var min_move := 99
@@ -2523,20 +2534,22 @@ func get_valid_move_hexes(player_idx: int, army_id: String) -> Dictionary:
 	if min_move >= 3:
 		has_spearhead = true
 
-	var squall_grounded: bool = str(state.get("weather", "")) == "monsoon_squall"
+	var squall_grounded: bool = str(st.get("weather", "")) == "monsoon_squall"
 	var all_air: bool = (not squall_grounded) and is_flying_army(army)
 	var enemy_idx := 1 - player_idx
 	var enemy_armies_by_key: Dictionary = {}
 	var no_pass_keys: Dictionary = {}
 	var no_stop_keys: Dictionary = {}
+	var friends: Dictionary = {}
 
 	# Gather enemy hexes (never stop on enemy hexes — attack from adjacent! Air flies over non-air/non-AA enemies!)
-	for a in state["armies"].values():
+	for a in st["armies"].values():
 		var ak := HexMath.key(Vector2i(int(a["x"]), int(a["y"])))
 		if int(a["owner"]) == enemy_idx:
 			enemy_armies_by_key[ak] = a
 			no_stop_keys[ak] = true
 		elif str(a["id"]) != army_id:
+			friends[ak] = a
 			# Friendly occupied hex: pass-through allowed, stopping ONLY allowed if embarking into APC or pairing Hero!
 			var mover_solo_h: bool = army.get("units", []).is_empty() and not army.get("hero", {}).is_empty()
 			var dest_solo_h: bool = a.get("units", []).is_empty() and not a.get("hero", {}).is_empty()
@@ -2545,8 +2558,11 @@ func get_valid_move_hexes(player_idx: int, army_id: String) -> Dictionary:
 			if not can_pair and not can_embark:
 				no_stop_keys[ak] = true
 
-	for k in state["map"]["tiles"].keys():
-		var t: Dictionary = state["map"]["tiles"][k]
+	# Every step costs at least one. Distant occupants cannot affect this move.
+	var tiles: Dictionary = st["map"]["tiles"]
+	for pos in HexMath.hexes_in_radius(start, min_move, width, height):
+		var k := HexMath.key(pos)
+		var t: Dictionary = tiles[k]
 		var has_enc: bool = not t.get("enclave", {}).is_empty()
 		var has_efac: bool = not t.get("facility", {}).is_empty() and int(t["facility"].get("owner", -1)) == enemy_idx
 		var has_ea: bool = enemy_armies_by_key.has(k)
@@ -2558,9 +2574,10 @@ func get_valid_move_hexes(player_idx: int, army_id: String) -> Dictionary:
 			else:
 				no_pass_keys[k] = true
 
-	var river_free: bool = _player_has_ability(player_idx, "river_mastery")
-	var raw := HexMath.compute_reachable(start, min_move, all_air, state["map"]["tiles"], width, height, {}, no_pass_keys, river_free, no_stop_keys)
-	var supplied := compute_supplied_hexes(player_idx)
+	var river_free: bool = _state_player_has_ability(st, player_idx, "river_mastery")
+	var raw := HexMath.compute_reachable(start, min_move, all_air, st["map"]["tiles"], width, height, {}, no_pass_keys, river_free, no_stop_keys, false)
+	if supplied.is_empty() and not all_air and not is_deep_scout:
+		supplied = compute_supplied_hexes_for_state(st, player_idx)
 	# Air & Deep Scouts (Recon/Spy/Stealth>=3) operate freely behind enemy lines; fast flankers & spearheads reach 3 hexes beyond supply!
 	var max_expedition := 3 if has_spearhead else 1
 
@@ -2569,15 +2586,14 @@ func get_valid_move_hexes(player_idx: int, army_id: String) -> Dictionary:
 		var ok_sup := all_air or is_deep_scout or supplied.has(k)
 		if not ok_sup:
 			var pos := HexMath.parse_key(k)
-			for sk in supplied.keys():
-				if HexMath.distance(pos, HexMath.parse_key(sk)) <= max_expedition:
+			for near in HexMath.hexes_in_radius(pos, max_expedition, width, height):
+				if supplied.has(HexMath.key(near)):
 					ok_sup = true
 					break
 		if ok_sup:
-			var entry: Dictionary = raw[k].duplicate(true)
-			var f_aid := _find_army_at(k, player_idx)
-			if f_aid != "" and f_aid != army_id:
-				var f_ar: Dictionary = state["armies"][f_aid]
+			var entry: Dictionary = raw[k]
+			if friends.has(k):
+				var f_ar: Dictionary = friends[k]
 				if can_army_embark_into(army, f_ar):
 					entry["embark"] = true
 				else:

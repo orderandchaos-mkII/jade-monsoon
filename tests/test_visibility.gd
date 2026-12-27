@@ -19,6 +19,9 @@ func _run() -> void:
 	_test_orders()
 	_test_battle_order()
 	_test_visibility_history()
+	_test_move_rejection()
+	_test_simulation_sight()
+	_test_supply()
 	_test_stealth_and_covert()
 	_test_battles()
 	_test_shared_rules()
@@ -222,6 +225,100 @@ func _test_visibility_history() -> void:
 	game.state.armies[aid].moved_this_round = false
 	_play(game, 1, {"type": "MOVE_ARMY", "army_id": aid, "target_key": "10,4"})
 	_check(game.get_view_for_player(0).recent_events.back().type == "move", "Revealed training actions are shared")
+
+
+func _test_move_rejection() -> void:
+	var game := _game(0)
+	var mover := _place(game, 0, "2,4", "riv_grunts")
+	var move := {"type": "MOVE_ARMY", "army_id": mover, "target_key": "9,4"}
+	var empty := game.execute_action(0, move)
+	var contact := _place(game, 1, "9,4", "riv_grunts")
+	_check(not game.get_view_for_player(0).armies.has(contact), "Distant destination is hidden")
+	var occupied := game.execute_action(0, move)
+	_check(not empty.ok and occupied == empty, "Movement errors keep unseen occupants hidden")
+	game.state.armies[contact].x = 3
+	move.target_key = "3,4"
+	_check(not game.execute_action(0, move).ok and game.state.armies[mover].x == 2,
+		"Movement cannot enter a nearby enemy position")
+
+
+func _test_simulation_sight() -> void:
+	var game := _game(0)
+	var own := game.get_view_for_player(0, false)
+	var orders := FogOfWar.project_for_player(game.state, 0, false, true)
+	_check(own.map == orders.map and own.visible_keys == orders.visible_keys and own.armies == orders.armies,
+		"The heuristic sees exactly the same board and contacts as the player")
+	_check(not orders.players[0].has("deck") and not orders.players[1].has("hand")
+		and not orders.players[1].has("resources"), "The order projection omits private player data")
+	_check(own.supplied_keys == game.compute_supplied_hexes(0), "AI supply matches a fresh calculation")
+	_check(not game.get_view_for_player(0).has("supplied_keys"), "Supply cache stays out of network views")
+	_check(game.compute_supplied_hexes(1, own) == game.compute_supplied_hexes(1), "Supply never crosses seats")
+	for tile in game.state.map.tiles.values():
+		tile.facility = {}
+	var scout := _place(game, 0, "4,4", "riv_grunts")
+	var enemy := _place(game, 1, "7,4", "riv_grunts")
+	var unit: Dictionary = game.state.armies[scout].units[0]
+	unit.recon = 4
+	unit.abilities = []
+	game.state.armies[enemy].stealthed = false
+	var baseline := game.state.duplicate()
+	game.state["_sight_cache"] = FogOfWar.SightCache.new()
+	var clear := FogOfWar.compute_visibility(game.state, 0)
+	_check(clear == FogOfWar.compute_visibility(baseline, 0) and clear.detected_armies.has(enemy),
+		"Simulations see the same contacts as normal play")
+	clear.visible.clear()
+	_check(FogOfWar.compute_visibility(game.state, 0).visible["7,4"] == 3, "Sight results are independent")
+	var blocker: Dictionary = game.state.map.tiles["5,4"]
+	blocker.smoke = {"owner": 1, "expires_round": 1}
+	_check(not FogOfWar.compute_visibility(game.state, 0).detected_armies.has(enemy), "Smoke blocks cached rays")
+	unit.abilities = ["radar_array"]
+	_check(FogOfWar.compute_visibility(game.state, 0).detected_armies.has(enemy), "Radar sees through smoke")
+	game.state.weather = "ion_storm"
+	_check(not FogOfWar.compute_visibility(game.state, 0).detected_armies.has(enemy), "Ion storms disable radar")
+	blocker.smoke = {}
+	_check(FogOfWar.compute_visibility(game.state, 0).detected_armies.has(enemy), "Cleared smoke restores sight")
+	blocker.terrain = "ridge"
+	_check(not FogOfWar.compute_visibility(game.state, 0).detected_armies.has(enemy), "New ridges block sight")
+	blocker.terrain = "clearing"
+	game.state.map.tiles["7,4"].terrain = "canopy"
+	_check(FogOfWar.compute_visibility(game.state, 0).visible["7,4"] == 2, "Canopy affects recon strength")
+	game.state.armies[enemy].stealthed = true
+	game.state.armies[enemy].units[0].stealth = 5
+	_check(not FogOfWar.compute_visibility(game.state, 0).detected_armies.has(enemy), "Detection uses live stealth")
+	game.state.armies[enemy].x = 5
+	_check(FogOfWar.compute_visibility(game.state, 0).detected_armies.has(enemy), "Close detection uses current positions")
+
+
+func _test_supply() -> void:
+	var game := _game(0)
+	var board: Dictionary = game.state.map
+	for tile in board.tiles.values():
+		tile.facility = {}
+	board.tiles["0,0"].facility = {"owner": 0, "supply_range": 2}
+	board.tiles["1,0"].facility = {"owner": 1, "supply_range": 1}
+	board.tiles["2,0"].facility = {"owner": 0, "supply_range": 2}
+	board.tiles["5,4"].facility = {"owner": 0, "supply_range": 1, "disabled_rounds": 1}
+	var carrier := _place(game, 1, "12,8", "riv_grunts")
+	var army: Dictionary = game.state.armies[carrier]
+	army.units[0].supply_range = 1
+	army.hero = {"supply_range": 2}
+	var expected: Array[Dictionary] = [{}, {}]
+	for source in [[0, "0,0", 2], [1, "1,0", 1], [0, "2,0", 2], [1, "12,8", 2]]:
+		for pos in HexMath.hexes_in_radius(HexMath.parse_key(source[1]), source[2], board.width, board.height):
+			expected[source[0]][HexMath.key(pos)] = true
+	var supplies := MatchEngine.supply_by_player(game.state)
+	for side in [0, 1]:
+		_check(supplies[side].keys() == expected[side].keys() and supplies[side] == game.compute_supplied_hexes(side),
+			"Supply overlaps preserve order for both seats, including heroes and map edges")
+	supplies[0].clear()
+	_check(supplies[1] == expected[1] and game.compute_supplied_hexes(0) == expected[0],
+		"Editing a result cannot affect shared geometry or the other seat")
+	board.tiles["5,4"].facility.disabled_rounds = 0
+	army.x = 6
+	supplies = MatchEngine.supply_by_player(game.state)
+	_check(supplies[0].has("5,4") and supplies[1].has("6,8") and not supplies[1].has("12,8"),
+		"Supply follows movement and facility repairs")
+	_check(game.compute_supplied_hexes(-1).is_empty(), "An invalid seat cannot read the second player's supply")
 
 
 func _test_stealth_and_covert() -> void:

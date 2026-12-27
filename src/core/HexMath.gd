@@ -1,7 +1,7 @@
 class_name HexMath
 extends RefCounted
 
-## Pointy-top odd-r hex grid mathematics, terrain rules, and A* pathfinding.
+## Pointy-top odd-r hex geometry, terrain rules and shortest movement paths.
 
 const SQRT3 := 1.7320508075688772
 
@@ -67,11 +67,28 @@ const TERRAIN_INFO := {
 }
 
 
+# Terrain and player information are dynamic. Only reuse immutable geometry.
+static var _names: Dictionary[Vector2i, String] = {}
+static var _positions: Dictionary[String, Vector2i] = {}
+static var _adjacent: Dictionary = {}
+static var _radii: Dictionary = {}
+static var _coverage: Dictionary = {}
+static var _rays: Dictionary = {}
+
+
 static func key(pos: Vector2i) -> String:
-	return "%d,%d" % [pos.x, pos.y]
+	if _names.has(pos):
+		return _names[pos]
+	var name := "%d,%d" % [pos.x, pos.y]
+	if _names.size() < 1024:
+		_names[pos] = name
+		_positions[name] = pos
+	return name
 
 
 static func parse_key(k: String) -> Vector2i:
+	if _positions.has(k):
+		return _positions[k]
 	var parts := k.split(",")
 	if parts.size() != 2:
 		return Vector2i(-1, -1)
@@ -91,32 +108,61 @@ static func axial_to_offset(ax: Vector2i) -> Vector2i:
 
 
 static func distance(a: Vector2i, b: Vector2i) -> int:
-	var aa := offset_to_axial(a)
-	var bb := offset_to_axial(b)
-	var dq := aa.x - bb.x
-	var dr := aa.y - bb.y
-	var ds := (-aa.x - aa.y) - (-bb.x - bb.y)
-	return maxi(absi(dq), maxi(absi(dr), absi(ds)))
+	# Offset to axial, then use the third cube coordinate s = -q - r.
+	var dq := (a.x - (a.y >> 1)) - (b.x - (b.y >> 1))
+	var dr := a.y - b.y
+	return maxi(absi(dq), maxi(absi(dr), absi(dq + dr)))
 
 
 static func neighbors(pos: Vector2i, width: int, height: int) -> Array[Vector2i]:
+	var id := Vector4i(pos.x, pos.y, width, height)
+	if _adjacent.has(id):
+		return _adjacent[id]
 	var dirs: Array = ODD_ROW_DIRS if (pos.y & 1) == 1 else EVEN_ROW_DIRS
 	var out: Array[Vector2i] = []
 	for d in dirs:
 		var n: Vector2i = pos + d
 		if n.x >= 0 and n.x < width and n.y >= 0 and n.y < height:
 			out.append(n)
+	out.make_read_only()
+	if _adjacent.size() < 1024:
+		_adjacent[id] = out
 	return out
 
 
 static func hexes_in_radius(center: Vector2i, radius: int, width: int, height: int) -> Array[Vector2i]:
+	var id := Vector4i(center.x, center.y, width, height)
+	var sizes: Dictionary = _radii.get(id, {})
+	if sizes.has(radius):
+		return sizes[radius]
 	var out: Array[Vector2i] = []
 	for y in range(maxi(0, center.y - radius), mini(height, center.y + radius + 1)):
 		for x in range(maxi(0, center.x - radius - 1), mini(width, center.x + radius + 2)):
 			var p := Vector2i(x, y)
 			if distance(center, p) <= radius:
 				out.append(p)
+	out.make_read_only()
+	if _radii.size() < 1024 and radius >= 0 and radius <= 8:
+		sizes[radius] = out
+		_radii[id] = sizes
 	return out
+
+
+# Supply is the union of these disks. Keep the same row-major order used
+# by hexes_in_radius so tie-breaking in the AI stays deterministic.
+static func radius_keys(center: Vector2i, radius: int, width: int, height: int) -> Dictionary:
+	var id := Vector4i(center.x, center.y, width, height)
+	var sizes: Dictionary = _coverage.get(id, {})
+	if sizes.has(radius):
+		return sizes[radius]
+	var keys := {}
+	for p in hexes_in_radius(center, radius, width, height):
+		keys[key(p)] = true
+	keys.make_read_only()
+	if _coverage.size() < 1024 and radius >= 0 and radius <= 8:
+		sizes[radius] = keys
+		_coverage[id] = sizes
+	return keys
 
 
 static func _cube_round_to_offset(qf: float, rf: float, sf: float) -> Vector2i:
@@ -134,6 +180,19 @@ static func _cube_round_to_offset(qf: float, rf: float, sf: float) -> Vector2i:
 
 
 static func interior_hex_lines(a: Vector2i, b: Vector2i) -> Array:
+	var id := Vector4i(a.x, a.y, b.x, b.y)
+	if _rays.has(id):
+		return _rays[id]
+	var lines := _trace_lines(a, b)
+	for line in lines:
+		line.make_read_only()
+	lines.make_read_only()
+	if _rays.size() < 16384 and distance(a, b) <= 8:
+		_rays[id] = lines
+	return lines
+
+
+static func _trace_lines(a: Vector2i, b: Vector2i) -> Array:
 	## Returns 1 or 2 candidate arrays of strictly interior hexes along the line from a to b.
 	## Dual opposite epsilon nudges make edge-skimming rays symmetric and 180-degree invariant:
 	## a shot has clear LOS if EITHER candidate line is unobstructed.
@@ -228,54 +287,59 @@ static func compute_reachable(
 	blocked_keys: Dictionary,
 	no_pass_keys: Dictionary,
 	river_free: bool = false,
-	no_stop_keys: Dictionary = {}
+	no_stop_keys: Dictionary = {},
+	include_paths := true
 ) -> Dictionary:
-	# Dijkstra flood fill returning key -> { "cost": int, "path": Array[Vector2i] }.
+	# Dijkstra flood fill. Each reachable tile has a cost and, if requested, a path.
 	# - blocked_keys: cannot enter at all.
 	# - no_pass_keys: cannot move THROUGH (for ground: all enemy hexes; for air: only enemy air/AA hexes).
 	# - no_stop_keys: can pass THROUGH (e.g. friendly hexes, or ground enemies for flying units) but cannot END on.
 	var best_cost: Dictionary = {key(start): 0}
 	var parent: Dictionary = {}
-	var frontier: Array[Vector2i] = [start]
+	# Terrain costs at least one point. Visit equal-cost tiles in discovery
+	# order, keeping the same shortest paths without rescanning the frontier.
+	var layers: Dictionary = {0: [start]}
+	for best_c in range(move_budget):
+		if layers.is_empty():
+			break
+		var layer: Array = layers.get(best_c, [])
+		layers.erase(best_c)
+		for cur: Vector2i in layer:
+			var cur_k := key(cur)
 
-	while not frontier.is_empty():
-		var best_idx := 0
-		var best_c: int = int(best_cost[key(frontier[0])])
-		for i in range(1, frontier.size()):
-			var c: int = int(best_cost[key(frontier[i])])
-			if c < best_c:
-				best_c = c
-				best_idx = i
-		var cur: Vector2i = frontier[best_idx]
-		frontier.remove_at(best_idx)
-		var cur_k := key(cur)
-
-		# Cannot expand past no_pass_keys (ground blocked by all enemies; flyers blocked by enemy Air/AA)
-		if cur != start and no_pass_keys.has(cur_k):
-			continue
-
-		for nb in neighbors(cur, width, height):
-			var nk := key(nb)
-			if blocked_keys.has(nk):
+			# Cannot expand past no_pass_keys (ground blocked by all enemies; flyers blocked by enemy Air/AA)
+			if cur != start and no_pass_keys.has(cur_k):
 				continue
-			# Never enter a hex that is BOTH un-passable AND un-stoppable (saves pointless frontier work)
-			if no_pass_keys.has(nk) and no_stop_keys.has(nk):
-				continue
-			var tile: Dictionary = tiles.get(nk, {})
-			var t_name := str(tile.get("terrain", "clearing"))
-			var step_cost := 1 if (river_free and t_name == "river") else terrain_move_cost(t_name, is_airlift)
-			if cur == start and move_budget >= 1 and step_cost > move_budget:
-				step_cost = move_budget
-			var next_cost := best_c + step_cost
-			if next_cost <= move_budget:
-				if not best_cost.has(nk) or next_cost < int(best_cost[nk]):
-					best_cost[nk] = next_cost
+
+			for nb in neighbors(cur, width, height):
+				var nk := key(nb)
+				if blocked_keys.has(nk):
+					continue
+				# This hex can neither end a path nor connect to another tile.
+				if no_pass_keys.has(nk) and no_stop_keys.has(nk):
+					continue
+				var tile: Dictionary = tiles.get(nk, {})
+				var t_name := str(tile.get("terrain", "clearing"))
+				var step_cost := 1 if (river_free and t_name == "river") else terrain_move_cost(t_name, is_airlift)
+				if cur == start and move_budget >= 1 and step_cost > move_budget:
+					step_cost = move_budget
+				var next_cost := best_c + step_cost
+				if next_cost > move_budget or next_cost >= best_cost.get(nk, move_budget + 1):
+					continue
+				best_cost[nk] = next_cost
+				if include_paths:
 					parent[nk] = cur
-					frontier.append(nb)
+				if next_cost < move_budget:
+					if not layers.has(next_cost):
+						layers[next_cost] = []
+					layers[next_cost].append(nb)
 
 	var result: Dictionary = {}
 	for k in best_cost.keys():
 		if k == key(start) or no_stop_keys.has(k):
+			continue
+		if not include_paths:
+			result[k] = {"cost": best_cost[k]}
 			continue
 		var path: Array[Vector2i] = []
 		var walk := parse_key(k)
