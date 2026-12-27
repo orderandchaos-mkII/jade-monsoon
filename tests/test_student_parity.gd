@@ -177,7 +177,7 @@ func _sample_decision(eng: MatchEngine, p: int, action: Dictionary) -> bool:
 	if count < 2:
 		return true
 	var scores := _student.score_arrays(obs.grid, obs.global_vec, choices.feats, choices.coords, count)
-	if not is_finite(scores.v_obs) or choices.actions[scores.best_idx] != action:
+	if not is_finite(scores.v_obs) or DistilledAI._select_order(eng, p, obs.view, choices.actions, scores) != action:
 		return false
 	_sampled[phase] = true
 	_dump.store_32(count)

@@ -215,10 +215,34 @@ func choose_action(engine: MatchEngine, player_idx: int) -> Dictionary:
 	var obs: Dictionary = ObsBuilder.build_observation(engine, player_idx, false, view)
 	var en: Dictionary = ActionEnum.encode(engine, player_idx, view, actions)
 	var res := score_arrays(obs["grid"], obs["global_vec"], en["feats"], en["coords"], actions.size(), true)
-	var best_idx: int = int(res["best_idx"])
-	if best_idx < 0 or best_idx >= actions.size():
+	return _select_order(engine, player_idx, view, actions, res)
+
+
+static func _is_smoke_shell(action: Dictionary) -> bool:
+	return action.type == "SMOKE_HEX" and action.has("army_id")
+
+
+# Spending the battery on smoke costs its shot this round. Keep the model's
+# ranking and prefer the next order outside that group if the top battery can
+# already engage a visible enemy. Smoke cards and neutral camps are unaffected.
+static func _select_order(
+	engine: MatchEngine, player_idx: int, view: Dictionary, actions: Array, scores: Dictionary
+) -> Dictionary:
+	var best: int = scores.best_idx
+	if best < 0 or best >= actions.size():
 		return {}
-	return actions[best_idx]
+	var pick: Dictionary = actions[best]
+	if _is_smoke_shell(pick):
+		for target in engine.attack_targets(player_idx, pick.army_id, view):
+			if not view.map.tiles[target].enclave.is_empty():
+				continue
+			var value := -INF
+			for i in range(actions.size()):
+				if not _is_smoke_shell(actions[i]) and scores.logits[i] > value:
+					pick = actions[i]
+					value = scores.logits[i]
+			break
+	return pick
 
 
 # Mirror ml/model.py's range_features. Use only the visible grid the student
@@ -305,7 +329,7 @@ func score_arrays(
 	action_feats: PackedFloat32Array,
 	action_coords: PackedInt32Array,
 	n_actions: int,
-	choose_only := false
+	skip_value := false
 ) -> Dictionary:
 	var gc: int = ObsBuilder.GRID_C
 	var gh: int = ObsBuilder.GRID_H
@@ -340,7 +364,7 @@ func score_arrays(
 
 	# State encoding and value estimate.
 	var s := _state_2.apply(_state_1.apply(Dense.pack(state_in)))
-	var v_obs := 0.0 if choose_only else tanh(_readout(_value.apply(s), _value_out, _value_bias))
+	var v_obs := 0.0 if skip_value else tanh(_readout(_value.apply(s), _value_out, _value_bias))
 
 	# Pool the candidate encodings across all legal actions.
 	var h_all: Array[PackedVector4Array] = []
@@ -390,8 +414,7 @@ func score_arrays(
 	if not _range_weights.is_empty() and global_vec[1] > 0.5:
 		ranges = Ranges.new(grid, _range_weights)
 	var logits := PackedFloat32Array()
-	if not choose_only:
-		logits.resize(n_actions)
+	logits.resize(n_actions)
 	var best_idx := 0
 	var best_logit := -INF
 	var combined := PackedVector4Array()
@@ -403,8 +426,7 @@ func score_arrays(
 		var score := _readout(_head.apply(combined), _head_out, _head_bias)
 		if ranges != null:
 			score += ranges.score(action_feats, action_coords, a)
-		if not choose_only:
-			logits[a] = score
+		logits[a] = score
 		if score > best_logit:
 			best_logit = score
 			best_idx = a

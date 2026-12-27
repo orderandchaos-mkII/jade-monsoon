@@ -26,8 +26,10 @@ func _run() -> void:
 	_test_battles()
 	_test_shared_rules()
 	_test_deployment()
+	_test_forward_deployments()
 	_test_silo_and_stealth()
 	_test_ai_policy()
+	_test_artillery_choice()
 	_test_hero_abilities()
 	_test_combat_cards()
 	_test_recovery()
@@ -414,6 +416,36 @@ func _test_shared_rules() -> void:
 	_check(not MatchEngine.has_tactic_doctrine(game.state, 0), "Disabled doctrine source does not count")
 
 
+func _test_forward_deployments() -> void:
+	var card: Dictionary = _db.get_card("riv_grunts")
+	for seat in [0, 1]:
+		var game := _game(seat)
+		var hq_key: String = game.state.players[seat].hq_key
+		var hq := HexMath.parse_key(hq_key)
+		var forward := Vector2i.RIGHT if seat == 0 else Vector2i.LEFT
+		_place(game, seat, hq_key, "riv_grunts")
+		var supply := game.compute_supplied_hexes(seat)
+		var bases := MatchEngine.base_spawn_hexes(game.state, seat, supply)
+		var chosen := SkirmishAI._choose_spawn_hex_for_card(
+			game, seat, card, hq_key, hq, supply, bases, game.get_view_for_player(seat, false)
+		)
+		_check(chosen == HexMath.key(hq + forward), "A full HQ deploys toward the front for seat %d" % seat)
+
+		# On an odd row the upper forward hex has a different column offset for each seat.
+		var outpost := Vector2i(hq.x + 2 * forward.x, 3)
+		var key := HexMath.key(outpost)
+		game.state.map.tiles[key].facility = game._instantiate_entity(_db.get_card("riv_outpost"), seat)
+		_place(game, seat, key, "riv_grunts")
+		_place(game, seat, HexMath.key(outpost + forward), "riv_grunts")
+		supply = game.compute_supplied_hexes(seat)
+		bases = MatchEngine.base_spawn_hexes(game.state, seat, supply)
+		chosen = SkirmishAI._choose_spawn_hex_for_card(
+			game, seat, card, key, hq, supply, bases, game.get_view_for_player(seat, false)
+		)
+		var diagonal := outpost + Vector2i(1 - seat, -1)
+		_check(chosen == HexMath.key(diagonal), "A blocked approach mirrors the diagonal for seat %d" % seat)
+
+
 func _test_deployment() -> void:
 	var game := _game(0)
 	var tiles: Dictionary = game.state.map.tiles
@@ -518,6 +550,38 @@ func _test_silo_and_stealth() -> void:
 	_check(MatchEngine.effective_bribe_cost(game.get_view_for_player(0), 0, cost) == cost, "Offline base cannot discount a bribe")
 
 
+func _test_artillery_choice() -> void:
+	var game := _game(0)
+	game.state.players[0].hand = [_db.get_card("merc_event_smoke")]
+	var gun := _place(game, 0, "4,4", "sol_howitzer")
+	game.state.armies[gun].units[0].recon = 1
+	var enemy := _place(game, 1, "8,4", "riv_grunts")
+	var shell := {"type": "SMOKE_HEX", "army_id": gun, "target_key": "6,4"}
+	var cover := {"type": "SMOKE_HEX", "card_index": 0, "target_key": "4,4"}
+	var orders := [shell, {"type": "PASS"}, cover]
+	var scores := {"best_idx": 0, "logits": PackedFloat32Array([4.0, 2.0, 3.0])}
+	var view := game.get_view_for_player(0, false)
+	_check(not view.armies.has(enemy) and DistilledNeuralAI._select_order(game, 0, view, orders, scores) == shell,
+		"A hidden unit cannot change the student's smoke choice")
+	_place(game, 0, "7,4", "riv_grunts")
+	view = game.get_view_for_player(0, false)
+	_check(game.attack_targets(0, gun, view).has("8,4"), "Spotter opens a legal artillery shot")
+	_check(DistilledNeuralAI._select_order(game, 0, view, orders, scores) == cover,
+		"The student keeps the gun available and can use a smoke card instead")
+	var choices: Array[Dictionary] = []
+	OrderOptions.collect(game, view, 0, choices, true)
+	_check(choices.has(shell) and choices.has(cover), "Both smoke orders remain available to the player")
+	_play(game, 0, shell)
+	_check(game.state.armies[gun].smoked_this_round, "The player can always spend the shot on smoke")
+	game.state.armies[gun].smoked_this_round = false
+	game.state.map.tiles[shell.target_key].smoke = {}
+	game.state.armies.erase(enemy)
+	game.state.map.tiles["8,4"].enclave = MapGenerator.NEUTRAL_ENCLAVES[0].duplicate(true)
+	view = game.get_view_for_player(0, false)
+	_check(game.attack_targets(0, gun, view).has("8,4") and DistilledNeuralAI._select_order(game, 0, view, orders, scores) == shell,
+		"An optional shot at an enclave does not preempt smoke")
+
+
 func _test_ai_policy() -> void:
 	var game := _game()
 	var me: Dictionary = game.state.players[0]
@@ -525,6 +589,28 @@ func _test_ai_policy() -> void:
 	me.resources = me.hand[0].cost.duplicate()
 	_play(game, 0, SkirmishAI.choose_initiative_bid(game, 0))
 	_check(game.state.initiative.bids[0].total_spent == 0, "AI preserves the only affordable opening unit when bidding")
+
+	game = _game()
+	me = game.state.players[0]
+	me.hand = [_db.get_card("riv_spooky"), _db.get_card("riv_spooky")]
+	me.resources = {"manpower": 4, "alloy": 6, "juice": 6, "resin": 2}
+	var reserve: Dictionary = SkirmishAI.choose_initiative_bid(game, 0)
+	_check(reserve.bid == {"manpower": 0, "alloy": 0, "juice": 0, "resin": 0},
+		"The AI budgets for every card in hand, including duplicate costs")
+	me.resources.juice += 2
+	me.resources.alloy += 1
+	var before_bid: Dictionary = me.resources.duplicate()
+	var offer := SkirmishAI.choose_initiative_bid(game, 0)
+	_check(offer.bid == {"manpower": 0, "alloy": 0, "juice": 1, "resin": 0} and me.resources == before_bid,
+		"Only the largest surplus pays for one die and selecting a bid spends nothing")
+	_play(game, 0, offer)
+	_check(game.state.initiative.bids[0].total_spent == 1, "The extra die is a legal initiative bid")
+	var other: Dictionary = game.state.players[1]
+	other.hand.clear()
+	other.resources = {"manpower": 2, "alloy": 2, "juice": 2, "resin": 2}
+	_play(game, 1, SkirmishAI.choose_initiative_bid(game, 1))
+	_check(game.state.initiative.bids[1].total_spent == 0,
+		"The AI keeps two of each resource even with no cards in hand")
 
 	game = _game(0)
 	me = game.state.players[0]

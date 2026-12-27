@@ -14,6 +14,27 @@ Players alternate single orders. The bid winner opens Operations. Two consecutiv
 
 Observation version 2 encodes the active order phase, the initiative winner, the opponent’s pass and smoke. The layout changed even though the tensor sizes stayed the same. Generate new demonstration shards and retrain both networks. The worker, inference server and embedded model loader reject incompatible data.
 
+## v0.10.3 decisions
+
+Desktop and WebAssembly use the same weights as v0.10.2. The embedded AI now checks its highest-ranked order before firing an artillery smoke shell. If that battery can already hit a visible enemy player’s force, the AI takes its highest-ranked order outside artillery smoke. Smoke cards remain available. This preserves the option to fire during Attacks. The check uses the player's view of the board and leaves the model scores unchanged.
+
+SkirmishAI buys at most one initiative die from its largest surplus. For each resource it keeps enough for the cards in hand, with a minimum reserve of two. When choosing between fallback deployment hexes it tries the forward hex first from either side of the map.
+
+### Match results
+
+Both neural policies faced the updated SkirmishAI on identical deals. Each of 91 deck pairs played four games per map, covering both decks in both seats. The [game records](https://github.com/orderandchaos-mkII/jade-monsoon/releases/download/v0.10.3/benchmarks.json) also include results against the earlier heuristic, a separate bidding test and a direct comparison between neural policies.
+
+| Map | Previous neural wins | Updated neural wins | Updated win rate (95% interval) |
+| --- | ---: | ---: | ---: |
+| Blitz Delta | 237/364 | 253/364 | 69.5% (65.1–73.9%) |
+| Monsoon Sector | 193/364 | 207/364 | 56.9% (52.5–61.3%) |
+| Deep Canopy | 187/364 | 198/364 | 54.4% (49.7–59.1%) |
+| **All maps** | **617/1,092** | **658/1,092** | **60.3% (57.4–63.1%)** |
+
+The updated neural AI turned 57 losses into wins and lost 16 games it previously won. The paired gain was 3.8 percentage points (95% interval +2.0 to +5.6). Intervals use 20,000 bootstrap samples of whole deck pairs with all seats and maps kept together. Against the previous neural policy it won 592 of 1,092 games (54.2%). The base seeds were `94260217` against SkirmishAI and `95476152` for the direct comparison.
+
+In the default solo matchup, Verdant Bloom faced a heuristic playing 7th Air-Cav on Monsoon Sector. On 128 fresh seeds, Verdant Bloom won 62 games with the updated neural AI, 51 with the previous neural policy and 52 with the updated heuristic. Results depend on the decks and map. These tests measure AI play only.
+
 ## v0.10.2 model
 
 The embedded model runs on desktop and WebAssembly. It has 118,414 parameters and occupies 236,992 bytes as scaled int16 weights. It estimates how moving, deploying or unloading changes firing opportunities and coverage near HQ, using the armies the player can see. It still chooses from the game's legal orders.

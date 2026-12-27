@@ -5,58 +5,26 @@ extends RefCounted
 
 
 static func choose_initiative_bid(engine: MatchEngine, ai_idx: int) -> Dictionary:
-	var p: Dictionary = engine.state["players"][ai_idx]
-	var res: Dictionary = p["resources"]
-	var total_res := int(res["manpower"]) + int(res["alloy"]) + int(res["juice"]) + int(res["resin"])
+	# Alternating orders give both players regular opportunities to respond.
+	# Buy at most one die from the largest surplus. Reserve the hand's
+	# total cost in each resource, with a minimum reserve of two.
+	var player: Dictionary = engine.state.players[ai_idx]
+	var need := {"manpower": 0, "alloy": 0, "juice": 0, "resin": 0}
+	for card in player.hand:
+		var cost: Dictionary = card.get("cost", {})
+		for key in need:
+			need[key] += int(cost.get(key, 0))
 
-	# Measure how much each resource is actually needed by current hand cards
-	var hand_need := {"manpower": 0, "alloy": 0, "juice": 0, "resin": 0}
-	for c in p["hand"]:
-		var cc: Dictionary = c.get("cost", {})
-		for rk in ["manpower", "alloy", "juice", "resin"]:
-			hand_need[rk] = int(hand_need[rk]) + int(cc.get(rk, 0))
-
-	# Count genuine surplus above deployment needs so tighter economy creates real bid trade-offs
-	var surplus_total := 0
-	for rk in ["manpower", "alloy", "juice", "resin"]:
-		var spare: int = maxi(0, int(res[rk]) - maxi(2, int(hand_need[rk])))
-		surplus_total += spare
-
-	# Alternating orders make the first move worth at most one early die
-	# and two later on. Each of those dice costs exactly one resource.
-	var round_num := int(engine.state["round"])
-	var target_spend := 1 if total_res >= 7 or surplus_total >= 2 else 0
-	if round_num > 2:
-		var doc := _detect_doctrine(engine, ai_idx)
-		var fast_opening := round_num <= 5 and (bool(doc["is_drop_tempo"]) or bool(doc["is_air_blitz"]))
-		var multi_faction: bool = p["factions"].size() > 1
-		if surplus_total >= 2 or total_res >= 11 or (multi_faction and total_res >= 9) or (fast_opening and total_res >= 10):
-			target_spend = 2
 	var bid := {"manpower": 0, "alloy": 0, "juice": 0, "resin": 0}
-	var keep_unit := _needs_deployment(engine.state, ai_idx)
-	var remaining := res.duplicate()
-	for _i in range(target_spend):
-		var best_k := ""
-		var best_score := -999
-		for rk in ["manpower", "alloy", "juice", "resin"]:
-			var avail := int(remaining[rk])
-			if avail <= 1:
-				continue
-			if keep_unit:
-				remaining[rk] = avail - 1
-				var still_playable := _can_field_unit(p, remaining)
-				remaining[rk] = avail
-				if not still_playable:
-					continue
-			var sc := avail * 3 - int(hand_need[rk]) * 2 - (3 if rk == "resin" else 0)
-			if sc > best_score:
-				best_score = sc
-				best_k = rk
-		if best_k != "":
-			bid[best_k] += 1
-			remaining[best_k] -= 1
-		else:
-			break
+	var best := ""
+	var spare := 0
+	for key in need:
+		var available := int(player.resources[key]) - maxi(2, need[key])
+		if available > spare:
+			best = key
+			spare = available
+	if best != "":
+		bid[best] = 1
 	return {"type": "BID_INITIATIVE", "bid": bid}
 
 
@@ -836,9 +804,13 @@ static func _choose_spawn_hex_for_card(
 				if supplied.has(key) and not candidates.has(key):
 					candidates.push_front(key)
 	candidates.append(HexMath.key(hq_pos))
-	for origin in [HexMath.parse_key(base_spawn_hex), hq_pos]:
-		for nb in HexMath.neighbors(origin, width, height):
-			candidates.append(HexMath.key(nb))
+	# Try the hex facing the front first on either side. Reflect east/west
+	# only, preserving the same preference for the upper row in a tie.
+	var order := [3, 2, 1, 0, 5, 4] if hq_pos.x > width / 2 else [0, 1, 2, 3, 4, 5]
+	for origin: Vector2i in [HexMath.parse_key(base_spawn_hex), hq_pos]:
+		var dirs: Array = HexMath.ODD_ROW_DIRS if origin.y & 1 else HexMath.EVEN_ROW_DIRS
+		for direction in order:
+			candidates.append(HexMath.key(origin + dirs[direction]))
 	for key in candidates:
 		if modes.has(key):
 			return key
