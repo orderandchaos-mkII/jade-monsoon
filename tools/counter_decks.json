@@ -1,0 +1,296 @@
+[
+  {
+    "faction": "solari",
+    "hq": "sol_hq_helios",
+    "support": {
+      "sol_collector": 3, "sol_outpost": 1, "sol_firebase": 1, "sol_college": 1,
+      "sol_hero_kestrel": 1, "sol_hero_valerius": 1, "sol_tech_shield": 1, "sol_tech_thrusters": 1,
+      "sol_event_supply": 1, "sol_event_shield": 1, "sol_event_guard_drop": 1, "sol_event_jam_beam": 1,
+      "sol_tactic_phalanx": 1, "sol_tactic_salvo": 1
+    },
+    "decks": [
+      {
+        "name": "Aurelia Guard", "style": "Balanced",
+        "units": {
+          "sol_fusiliers": 2, "sol_pioneers": 2, "sol_outriders": 2, "sol_drop_lancers": 2,
+          "sol_flak_skiff": 2, "sol_shield_guard": 2, "sol_mortar_team": 2, "sol_howitzer": 1,
+          "sol_scout_drone": 1, "sol_solar_suppressor": 1, "sol_cataphract": 1, "sol_breacher_apc": 1,
+          "sol_rail_car": 1
+        }
+      },
+      {
+        "name": "Sunburst Line", "style": "Battery",
+        "units": {
+          "sol_mortar_team": 3, "sol_howitzer": 3, "sol_inquisitor_squad": 2, "sol_scout_drone": 2,
+          "sol_outriders": 2, "sol_shield_guard": 2, "sol_flak_skiff": 2, "sol_pioneers": 2,
+          "sol_fusiliers": 2
+        }
+      },
+      {
+        "name": "Gilded Charge", "style": "Grove rush",
+        "units": {
+          "sol_outriders": 3, "sol_lancer_cav": 3, "sol_scout_drone": 3, "sol_rail_car": 3,
+          "sol_drop_lancers": 2, "sol_valkyrie_drop": 2, "sol_pioneers": 2, "sol_shield_guard": 1,
+          "sol_solar_suppressor": 1
+        }
+      },
+      {
+        "name": "Podfall", "style": "Flank",
+        "units": {
+          "sol_drop_lancers": 3, "sol_pioneers": 3, "sol_fusiliers": 3, "sol_shield_guard": 3,
+          "sol_lancer_cav": 3, "sol_scout_drone": 2, "sol_valkyrie_drop": 2, "sol_breacher_apc": 1
+        }
+      },
+      {
+        "name": "Crown Watch", "style": "Blockade",
+        "units": {
+          "sol_flak_skiff": 3, "sol_scout_drone": 3, "sol_rail_car": 3, "sol_shield_guard": 3,
+          "sol_solar_suppressor": 2, "sol_mortar_team": 2, "sol_vanguard_tank": 2, "sol_fusiliers": 2
+        }
+      },
+      {
+        "name": "Sun Gate", "style": "Siege",
+        "units": {
+          "sol_breacher_apc": 3, "sol_pioneers": 3, "sol_cataphract": 3, "sol_drop_lancers": 3,
+          "sol_shield_guard": 2, "sol_fusiliers": 2, "sol_outriders": 2, "sol_scout_drone": 1,
+          "sol_titan_seraph": 1
+        }
+      }
+    ]
+  },
+  {
+    "faction": "riverine",
+    "hq": "riv_hq_delta",
+    "support": {
+      "riv_collector": 3, "riv_outpost": 1, "riv_firebase": 1, "riv_airbase": 1,
+      "riv_hero_colonel": 1, "riv_hero_nguyen": 1, "riv_tech_radio": 1, "riv_tech_chaff_rack": 1,
+      "riv_event_airdrop": 1, "riv_event_dustoff": 1, "riv_event_slick_drop": 1, "riv_event_radar_chaff": 1,
+      "riv_tactic_evasive": 1, "riv_tactic_suppressive": 1
+    },
+    "decks": [
+      {
+        "name": "Delta Patrol", "style": "Balanced",
+        "units": {
+          "riv_grunts": 2, "riv_pathfinders": 2, "riv_tunnel_rats": 2, "riv_huey": 2,
+          "riv_flak_jeep": 2, "riv_puff_mortar": 2, "riv_howitzer_barge": 1, "riv_river_monitor": 1,
+          "riv_recon_chopper": 1, "riv_pbr_skiff": 1, "riv_lrrp": 1, "riv_amtrac_apc": 1,
+          "riv_cobras": 1, "riv_gunboat": 1
+        }
+      },
+      {
+        "name": "Floating Battery", "style": "Battery",
+        "units": {
+          "riv_puff_mortar": 3, "riv_howitzer_barge": 3, "riv_lrrp": 3, "riv_pathfinders": 2,
+          "riv_grunts": 2, "riv_flak_jeep": 2, "riv_tunnel_rats": 2, "riv_pbr_skiff": 2,
+          "riv_recon_chopper": 1
+        }
+      },
+      {
+        "name": "River Dash", "style": "Grove rush",
+        "units": {
+          "riv_pathfinders": 3, "riv_pbr_skiff": 3, "riv_lrrp": 3, "riv_cobras": 3,
+          "riv_recon_chopper": 2, "riv_huey": 2, "riv_grunts": 2, "riv_tunnel_rats": 2
+        }
+      },
+      {
+        "name": "Hot Landing", "style": "Flank",
+        "units": {
+          "riv_pathfinders": 3, "riv_cobras": 3, "riv_recon_chopper": 2, "riv_tunnel_rats": 2,
+          "riv_sapper_platoon": 2, "riv_chinook_lift": 2, "riv_grunts": 2, "riv_pbr_skiff": 1,
+          "riv_napalm": 2, "riv_spooky": 1
+        }
+      },
+      {
+        "name": "Duster Screen", "style": "Blockade",
+        "units": {
+          "riv_flak_jeep": 3, "riv_quad_guntruck": 3, "riv_recon_chopper": 2, "riv_pathfinders": 3,
+          "riv_puff_mortar": 2, "riv_river_monitor": 2, "riv_grunts": 2, "riv_lrrp": 2,
+          "riv_pbr_skiff": 1
+        }
+      },
+      {
+        "name": "Bridge Breakers", "style": "Siege",
+        "units": {
+          "riv_tunnel_rats": 3, "riv_sapper_platoon": 3, "riv_river_monitor": 3, "riv_amtrac_apc": 2,
+          "riv_grunts": 2, "riv_pathfinders": 2, "riv_pbr_skiff": 2, "riv_flak_jeep": 2,
+          "riv_spooky": 1
+        }
+      }
+    ]
+  },
+  {
+    "faction": "mycelial",
+    "hq": "myc_hq_heart",
+    "support": {
+      "myc_collector": 3, "myc_outpost": 1, "myc_firebase": 1, "myc_rootgate": 1,
+      "myc_hero_singer": 1, "myc_hero_vesper": 1, "myc_tech_carapace": 1, "myc_tech_nectar_gland": 1,
+      "myc_event_nutrients": 1, "myc_event_overgrowth": 1, "myc_event_mire": 1, "myc_event_pollen_static": 1,
+      "myc_tactic_spore_surge": 1, "myc_tactic_mycelial_mend": 1
+    },
+    "decks": [
+      {
+        "name": "Mother Frond", "style": "Balanced",
+        "units": {
+          "myc_moth": 2, "myc_stalker": 2, "myc_burrow_grub": 2, "myc_drones": 2,
+          "myc_spine_hydra": 2, "myc_tendril_pack": 2, "myc_root_breaker": 1, "myc_brood_carrier": 1,
+          "myc_canopy_lurker": 1, "myc_thorn_bastion": 1, "myc_acid_spitter": 1, "myc_mortar": 1,
+          "myc_pollen_mortar": 1, "myc_blight_hulk": 1
+        }
+      },
+      {
+        "name": "Choir Barrage", "style": "Battery",
+        "units": {
+          "myc_mortar": 3, "myc_pollen_mortar": 3, "myc_acid_spitter": 3, "myc_moth": 2,
+          "myc_tendril_pack": 2, "myc_spine_hydra": 2, "myc_drones": 2, "myc_burrow_grub": 2,
+          "myc_glow_gnats": 1
+        }
+      },
+      {
+        "name": "Vine Race", "style": "Grove rush",
+        "units": {
+          "myc_moth": 3, "myc_tendril_pack": 3, "myc_glow_gnats": 3, "myc_canopy_lurker": 3,
+          "myc_wasp": 2, "myc_spore_glider": 2, "myc_stalker": 2, "myc_burrow_grub": 2
+        }
+      },
+      {
+        "name": "Hollow Roots", "style": "Flank",
+        "units": {
+          "myc_stalker": 3, "myc_canopy_lurker": 3, "myc_tendril_pack": 3, "myc_burrow_grub": 3,
+          "myc_glow_gnats": 2, "myc_brood_carrier": 2, "myc_spore_glider": 2, "myc_moth": 2
+        }
+      },
+      {
+        "name": "Thorn Wall", "style": "Blockade",
+        "units": {
+          "myc_thorn_bastion": 3, "myc_spine_hydra": 3, "myc_drones": 3, "myc_moth": 3,
+          "myc_glow_gnats": 2, "myc_canopy_lurker": 2, "myc_blight_hulk": 2, "myc_acid_spitter": 2
+        }
+      },
+      {
+        "name": "Strangler Host", "style": "Siege",
+        "units": {
+          "myc_root_breaker": 3, "myc_burrow_grub": 3, "myc_brood_carrier": 3, "myc_drones": 3,
+          "myc_tendril_pack": 2, "myc_spore_belcher": 2, "myc_canopy_lurker": 2, "myc_goliath": 1,
+          "myc_elder_behemoth": 1
+        }
+      }
+    ]
+  },
+  {
+    "faction": "kuronoir",
+    "hq": "kur_hq_penthouse",
+    "support": {
+      "kur_collector": 3, "kur_outpost": 1, "kur_firebase": 1, "kur_market": 1,
+      "kur_hero_rei": 1, "kur_hero_jin": 1, "kur_tech_holo_decoy": 1, "kur_tech_scrambler": 1,
+      "kur_event_dead_drop": 1, "kur_event_proxy_spoof": 1, "kur_event_hijack": 1, "kur_event_hit_squad": 1,
+      "kur_tactic_double_cross": 1, "kur_tactic_alley_ambush": 1
+    },
+    "decks": [
+      {
+        "name": "Blue Note", "style": "Balanced",
+        "units": {
+          "kur_ghost": 2, "kur_fixers": 2, "kur_neon_enforcers": 2, "kur_black_sapper": 2,
+          "kur_flak_trike": 2, "kur_alley_sniper": 2, "kur_blade": 1, "kur_smuggler_van": 1,
+          "kur_wetwork_team": 1, "kur_phantom_coupe": 1, "kur_static_van": 1, "kur_specter": 1,
+          "kur_skimmer": 1, "kur_silenced_gunship": 1
+        }
+      },
+      {
+        "name": "Neon Crossfire", "style": "Battery",
+        "units": {
+          "kur_specter": 3, "kur_obsidian_wraith": 1, "kur_alley_sniper": 3, "kur_blade": 2,
+          "kur_ghost": 2, "kur_neon_enforcers": 3, "kur_fixers": 2, "kur_flak_trike": 2,
+          "kur_street_runners": 2
+        }
+      },
+      {
+        "name": "Night Traffic", "style": "Grove rush",
+        "units": {
+          "kur_ghost": 3, "kur_wiretap_drone": 3, "kur_smuggler_van": 3, "kur_phantom_coupe": 3,
+          "kur_silenced_gunship": 2, "kur_skimmer": 2, "kur_wetwork_team": 2, "kur_fixers": 2
+        }
+      },
+      {
+        "name": "Velvet Knives", "style": "Flank",
+        "units": {
+          "kur_ghost": 3, "kur_wetwork_team": 3, "kur_blade": 2, "kur_black_sapper": 2,
+          "kur_silenced_gunship": 2, "kur_fixers": 2, "kur_smuggler_van": 2, "kur_wiretap_drone": 2,
+          "kur_neon_enforcers": 2
+        }
+      },
+      {
+        "name": "Signal Cut", "style": "Blockade",
+        "units": {
+          "kur_jammer": 3, "kur_flak_trike": 3, "kur_static_van": 3, "kur_neon_enforcers": 3,
+          "kur_alley_sniper": 2, "kur_ghost": 2, "kur_phantom_coupe": 2, "kur_ledger_raiders": 2
+        }
+      },
+      {
+        "name": "Vault Breach", "style": "Siege",
+        "units": {
+          "kur_black_sapper": 3, "kur_vault_crusher": 3, "kur_smuggler_van": 3, "kur_debt_collectors": 2,
+          "kur_ledger_raiders": 2, "kur_street_runners": 2, "kur_ghost": 2, "kur_neon_enforcers": 2,
+          "kur_wetwork_team": 1
+        }
+      }
+    ]
+  },
+  {
+    "faction": "rusted",
+    "hq": "rus_hq_kiln",
+    "support": {
+      "rus_collector": 3, "rus_outpost": 1, "rus_firebase": 1, "rus_lab": 1,
+      "rus_hero_kilnmaster": 1, "rus_hero_vex": 1, "rus_tech_plating": 1, "rus_tech_flakcore": 1,
+      "rus_event_salvage": 1, "rus_event_scrap_pod": 1, "rus_event_arc_intercept": 1, "rus_event_weld": 1,
+      "rus_tactic_iron_wall": 1, "rus_tactic_overclock": 1
+    },
+    "decks": [
+      {
+        "name": "Iron Chorus", "style": "Balanced",
+        "units": {
+          "rus_chassis": 2, "rus_rivet_guard": 2, "rus_seeker": 2, "rus_scrap_hounds": 2,
+          "rus_demolisher": 2, "rus_flak_walker": 2, "rus_slag_mortar": 2, "rus_rail": 1,
+          "rus_static_jammer": 1, "rus_foundry_crawler": 1, "rus_arc_driller": 1, "rus_crusher": 1,
+          "rus_hover_crane": 1
+        }
+      },
+      {
+        "name": "Relay Battery", "style": "Battery",
+        "units": {
+          "rus_rail": 3, "rus_slag_mortar": 3, "rus_monolith_strider": 1, "rus_static_jammer": 2,
+          "rus_seeker": 2, "rus_scrap_hounds": 2, "rus_flak_walker": 2, "rus_chassis": 2,
+          "rus_rivet_guard": 2, "rus_demolisher": 1
+        }
+      },
+      {
+        "name": "Seeker Swarm", "style": "Grove rush",
+        "units": {
+          "rus_seeker": 3, "rus_scrap_hounds": 3, "rus_hover_crane": 3, "rus_beacon_bot": 3,
+          "rus_demolisher": 2, "rus_rivet_guard": 2, "rus_carrier": 2, "rus_static_jammer": 2
+        }
+      },
+      {
+        "name": "Hound Pack", "style": "Flank",
+        "units": {
+          "rus_scrap_hounds": 3, "rus_seeker": 3, "rus_hover_crane": 3, "rus_demolisher": 3,
+          "rus_foundry_crawler": 2, "rus_rivet_guard": 2, "rus_static_jammer": 2, "rus_arc_driller": 2
+        }
+      },
+      {
+        "name": "Radar Fence", "style": "Blockade",
+        "units": {
+          "rus_flak_walker": 3, "rus_chaff_turret": 3, "rus_static_jammer": 3, "rus_seeker": 3,
+          "rus_rivet_guard": 2, "rus_slag_mortar": 2, "rus_chassis": 2, "rus_scrap_hounds": 2
+        }
+      },
+      {
+        "name": "Kiln Column", "style": "Siege",
+        "units": {
+          "rus_demolisher": 3, "rus_arc_driller": 3, "rus_crusher": 3, "rus_foundry_crawler": 2,
+          "rus_rivet_guard": 2, "rus_scrap_hounds": 2, "rus_seeker": 2, "rus_chassis": 2,
+          "rus_dread_kiln": 1
+        }
+      }
+    ]
+  }
+]
