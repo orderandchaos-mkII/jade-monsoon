@@ -647,10 +647,6 @@ func _build_ui() -> void:
 	add_child(_scan_timer)
 
 	var chrome := GraphicChrome.new()
-	chrome.accent_color = ThemePalette.SIGNAL_VOLT
-	chrome.secondary_accent = ThemePalette.SIGNAL_VOLT
-	chrome.show_bottom_ruler = false
-	chrome.sector_code = "VESPERA-IV"
 	add_child(chrome)
 	_set_mode_tab("solo")
 

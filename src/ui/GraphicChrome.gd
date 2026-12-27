@@ -10,10 +10,7 @@ extends Control
 ##   - Mechanical split-flap odometer counters, vertical-slat battery gauges & diagonal-hatch bars
 ##   - Inverted full-width telemetry ribbons & dot-matrix chevron arrays
 
-var accent_color: Color = Color("#F3EFE8")
-var secondary_accent: Color = Color("#C8FF2E")
-var sector_code: String = "VESPERA-IV // SEC.04"
-var show_bottom_ruler: bool = false
+var sector_code := ""
 
 
 func _ready() -> void:
@@ -29,7 +26,7 @@ func _draw() -> void:
 
 	var line_col := Color(1.0, 1.0, 1.0, 0.08)
 	var tick_col := Color(0.86, 0.87, 0.85, 0.24)
-	var orange_col := secondary_accent * Color(1, 1, 1, 0.40)
+	var accent := ThemePalette.SIGNAL_VOLT * Color(1, 1, 1, 0.40)
 	var font := ThemePalette.font_mono if ThemePalette.font_mono != null else ThemeDB.fallback_font
 
 	# Outer 7px architectural margin crop marks (L-brackets)
@@ -49,8 +46,8 @@ func _draw() -> void:
 
 	# Precision Registration Crosshairs (+) along vertical & horizontal midpoints
 	for cp in [Vector2(m + 3.0, h * 0.5), Vector2(w - m - 3.0, h * 0.5)]:
-		draw_line(cp - Vector2(4, 0), cp + Vector2(4, 0), orange_col, 1.1)
-		draw_line(cp - Vector2(0, 4), cp + Vector2(0, 4), orange_col, 1.1)
+		draw_line(cp - Vector2(4, 0), cp + Vector2(4, 0), accent, 1.1)
+		draw_line(cp - Vector2(0, 4), cp + Vector2(0, 4), accent, 1.1)
 
 	# Micro Swiss Ruler Ticks along left & right vertical seams
 	var y := 64.0
@@ -61,12 +58,11 @@ func _draw() -> void:
 		draw_line(Vector2(w - m - tlen, y), Vector2(w - m, y), line_col, 1.0)
 		y += 16.0
 
-	# Bottom architectural gutter stamp (placed cleanly inside bottom gutter with flanking orange fiducials!)
-	if show_bottom_ruler:
+	if not sector_code.is_empty():
 		draw_line(Vector2(m + 22.0, h - m), Vector2(w * 0.5 - 134.0, h - m), line_col, 1.0)
 		draw_line(Vector2(w * 0.5 + 134.0, h - m), Vector2(w - m - 22.0, h - m), line_col, 1.0)
-		draw_rect(Rect2(w * 0.5 - 130.0, h - m - 2.0, 4.0, 4.0), orange_col, true)
-		draw_rect(Rect2(w * 0.5 + 126.0, h - m - 2.0, 4.0, 4.0), orange_col, true)
+		draw_rect(Rect2(w * 0.5 - 130.0, h - m - 2.0, 4.0, 4.0), accent, true)
+		draw_rect(Rect2(w * 0.5 + 126.0, h - m - 2.0, 4.0, 4.0), accent, true)
 		draw_string(font, Vector2(w * 0.5 - 120.0, h - 3.5), sector_code, HORIZONTAL_ALIGNMENT_CENTER, 240, 8, Color(1, 1, 1, 0.20))
 
 

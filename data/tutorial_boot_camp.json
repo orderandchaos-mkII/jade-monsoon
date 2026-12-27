@@ -3,6 +3,7 @@
   "pill_prefix": "BOOTCAMP",
   "title": "FIELD BOOTCAMP // VESPERA-IV",
   "enemy_name": "DRILL OPFOR — MYCELIAL",
+  "completion_reason": "FIELD BOOTCAMP COMPLETE — COLLECTOR ONLINE, SUPPLY DROP CALLED, +1 VP SCORED FROM GROVE [3,2]!",
   "map": {
     "preset": "tutorial",
     "seed": 2026,
@@ -224,7 +225,7 @@
       "headline": "COMPARE DICE POOLS & ROLL!",
       "body": "Card stats equal literal dice: Barge (3) + Halvorsen (2) = 5 ATK dice vs Striders (2) + Ruins Cover (2) = 4 DEF dice. Click [ROLL DICE ▶]!",
       "allowed": { "type": "COMBAT_RESPONSE", "choice": "pass" },
-      "reject_hint": "Click [ROLL DICE ▶] at bottom-right of the Battle Arena (click any card to inspect)."
+      "reject_hint": "Select [ROLL DICE ▶] at the bottom right of the Battle Arena. Right-click or hold a card to inspect it."
     },
     {
       "id": "c_spend_fate",
@@ -264,7 +265,7 @@
       "headline": "RESIN GROVE [3,2] CAPTURED (+1 VP/R)!",
       "body": "Hero Fate dealt 4 lethal DMG — your army holds [3,2] (+1 Majority VP/R). Try [05 ADVANCED OPS] next for Mercenaries, Flying Raids, FOBs & HQ Destruction! Click [CONTINUE MATCH ▶].",
       "allowed": { "type": "CONTINUE_COMBAT" },
-      "reject_hint": "Click [CONTINUE MATCH ▶] at bottom-right to finish Field Bootcamp and claim +150 Scrip + 1 Free Drop!"
+      "reject_hint": "Select [CONTINUE MATCH ▶] to finish Field Bootcamp. Your first victory earns 150 Scrip and one free Supply Drop."
     }
   ]
 }

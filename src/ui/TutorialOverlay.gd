@@ -75,12 +75,10 @@ func _build_ui() -> void:
 	top_hb.add_child(step_p)
 
 	_step_pill_lbl = Label.new()
-	_step_pill_lbl.text = "BOOTCAMP 01/14"
 	ThemePalette.style_mono_label(_step_pill_lbl, 10, ThemePalette.BG_CARBON, true)
 	step_p.add_child(_step_pill_lbl)
 
 	_tag_lbl = Label.new()
-	_tag_lbl.text = "01 // INITIATIVE BID"
 	_tag_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_tag_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	ThemePalette.style_mono_label(_tag_lbl, 10, ThemePalette.TEXT_MUTED, true)
@@ -157,7 +155,7 @@ func apply_directive(directive: Dictionary, target_ctrl: Control, phase: String,
 	_target_ctrl = target_ctrl
 
 	var snum := int(directive.get("step_num", 1))
-	var stot := int(directive.get("step_total", 14))
+	var stot := int(directive["step_total"])
 	var pref := str(directive.get("pill_prefix", "BOOTCAMP"))
 	_step_pill_lbl.text = "%s %02d/%02d" % [pref, snum, stot]
 	_tag_lbl.text = str(directive.get("tag", "")).trim_prefix("%02d // " % snum)

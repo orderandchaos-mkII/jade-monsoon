@@ -116,9 +116,10 @@ def build() -> None:
         render_showcase(index)
         fonts = site / "fonts"
         fonts.mkdir()
-        for source in (site / "styles.css", ROOT / "tools/web_shell.html"):
-            for filename in FONT_URL.findall(source.read_text(encoding="utf-8")):
-                shutil.copyfile(ROOT / "assets/fonts" / filename, fonts / filename)
+        sources = (site / "styles.css", ROOT / "tools/web_shell.html")
+        names = {name for src in sources for name in FONT_URL.findall(src.read_text(encoding="utf-8"))}
+        for filename in sorted(names):
+            shutil.copyfile(ROOT / "assets/fonts" / filename, fonts / filename)
         (site / "play").mkdir()
         export = subprocess.run(
             [os.environ.get("GODOT_BIN", "godot"), "--headless", "--path", str(ROOT),

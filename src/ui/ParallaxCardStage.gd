@@ -150,7 +150,7 @@ func is_flipping() -> bool:
 	return _flipping
 
 
-func flip_face_up_tiered(combo_idx: int = 0) -> void:
+func flip_face_up_tiered() -> void:
 	if not face_down or _flipping:
 		return
 	_flipping = true

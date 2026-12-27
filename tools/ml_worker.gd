@@ -353,7 +353,7 @@ func _run_dump_bc(num_games: int, preset: String, deck_mode: String, out_path: S
 			chunk.put_32(int(rec["n_actions"]))
 			chunk.put_32(int(rec["chosen_idx"]))
 			chunk.put_32(p_rec)
-			chunk.put_32(1) # Expert label in the v1 shard format.
+			chunk.put_32(1) # Expert label.
 			chunk.put_float(outcome)
 			chunk.put_data((rec["grid"] as PackedFloat32Array).to_byte_array())
 			chunk.put_data((rec["global_vec"] as PackedFloat32Array).to_byte_array())

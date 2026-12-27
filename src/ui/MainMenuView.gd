@@ -102,9 +102,6 @@ func _build_ui() -> void:
 	add_child(scrim)
 
 	var chrome := GraphicChrome.new()
-	chrome.accent_color = ThemePalette.SIGNAL_VOLT
-	chrome.secondary_accent = ThemePalette.SIGNAL_VOLT
-	chrome.sector_code = "SYS.VESPERA-IV // BUILD 0.9"
 	add_child(chrome)
 
 	# 4. Left Monumental Editorial Column (426px wide)

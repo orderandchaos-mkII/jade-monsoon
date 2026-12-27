@@ -188,7 +188,7 @@ func on_action_executed(engine: MatchEngine, player_idx: int, action: Dictionary
 		engine.state["phase"] = "game_over"
 		engine.state["winner"] = 0
 		engine.state["win_type"] = "tutorial"
-		engine.state["win_reason"] = str(script_data.get("completion_reason", "FIELD BOOTCAMP COMPLETE — COLLECTOR ONLINE, SUPPLY DROP CALLED, +1 VP SCORED FROM GROVE [3,2]!"))
+		engine.state["win_reason"] = str(script_data["completion_reason"])
 		return
 
 	# Advance cleanly when player 0 completes the exact required step action

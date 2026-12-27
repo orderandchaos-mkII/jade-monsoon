@@ -468,9 +468,6 @@ func _build_ui() -> void:
 		_comp_lbls[str(spec[0])] = cv
 
 	var chrome := GraphicChrome.new()
-	chrome.accent_color = ThemePalette.SIGNAL_VOLT
-	chrome.secondary_accent = ThemePalette.SIGNAL_VOLT
-	chrome.show_bottom_ruler = true
 	chrome.sector_code = "ARCHITECT // 1-3 FACTION COALITION"
 	add_child(chrome)
 

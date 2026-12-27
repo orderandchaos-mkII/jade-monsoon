@@ -3,7 +3,6 @@
   "pill_prefix": "ADV OPS",
   "title": "ADVANCED OPS // MERCENARIES, AIR, FOBS & HQ KILL",
   "enemy_name": "DRILL OPFOR — MYCELIAL",
-  "completion_reason": "ADVANCED OPS COMPLETE — MERCENARIES RECRUITED, AIR RAID EXECUTED, FOB BUILT & ENEMY HQ OBLITERATED!",
   "start_resources": [
     { "manpower": 5, "alloy": 6, "juice": 5, "resin": 2 },
     { "manpower": 3, "alloy": 3, "juice": 3, "resin": 2 }

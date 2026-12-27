@@ -66,7 +66,7 @@ static func enumerate(engine: MatchEngine, player_idx: int, view: Dictionary = {
 	coords.resize(n * COORD_DIM)
 	coords.fill(-1)
 
-	var ctx := _build_featurize_context(engine, v, player_idx)
+	var ctx := _build_featurize_context(v, player_idx)
 	for i in range(n):
 		_featurize_action(engine, v, player_idx, ctx, actions[i], feats, i * ACTION_DIM, coords, i * COORD_DIM)
 
@@ -232,7 +232,7 @@ static func _enum_combat_priority(state: Dictionary, player_idx: int, out: Array
 # CANDIDATE-ACTION FEATURIZATION (Shared Teacher + Browser Student!)
 # ------------------------------------------------------------------------------
 
-static func _build_featurize_context(engine: MatchEngine, view: Dictionary, player_idx: int) -> Dictionary:
+static func _build_featurize_context(view: Dictionary, player_idx: int) -> Dictionary:
 	var width := int(view["map"]["width"])
 	var height := int(view["map"]["height"])
 	var enemy_idx := 1 - player_idx

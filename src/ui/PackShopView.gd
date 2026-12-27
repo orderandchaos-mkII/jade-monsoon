@@ -51,7 +51,6 @@ var _pack_btns: Dictionary = {}
 
 var _revealed_widgets: Array[ParallaxCardStage] = []
 var _pulled_items: Array = []
-var _flip_combo: int = 0
 var _flipped_count: int = 0
 var _batch_foil_hits: int = 0
 var _batch_epic_hits: int = 0
@@ -525,9 +524,6 @@ func _build_ui() -> void:
 	add_child(_flash_rect)
 
 	var chrome := GraphicChrome.new()
-	chrome.accent_color = ThemePalette.SIGNAL_VOLT
-	chrome.secondary_accent = ThemePalette.SIGNAL_VOLT
-	chrome.show_bottom_ruler = true
 	chrome.sector_code = "REQ.CHAMBER // DROP_09 · VESPERA-IV"
 	add_child(chrome)
 
@@ -720,7 +716,7 @@ func _on_pack_tear_completed() -> void:
 		_open_pack(_selected_pack_id, _selected_pack_id == _free_pack_id(), true)
 	elif _mode == StageMode.UNSEALING and not _pending_pack_res.is_empty():
 		var tier := _pack_tier()
-		_spawn_pack_burst_vfx(tier["max"], tier["foil"], Color(str(_pending_pack_res["pack"]["accent"])))
+		_spawn_pack_burst_vfx(tier["max"], tier["foil"])
 		var tw := create_tween()
 		tw.tween_interval(0.18)
 		tw.tween_callback(_deal_pending_pack_cards)
@@ -749,7 +745,7 @@ func _on_pack_slammed() -> void:
 		})
 
 
-func _spawn_pack_burst_vfx(max_tier: int, has_foil: bool, _pack_accent: Color) -> void:
+func _spawn_pack_burst_vfx(max_tier: int, has_foil: bool) -> void:
 	var center := _stage_area.size * 0.5
 	var burst_col := Color("#D9383A") if (has_foil or max_tier >= 3) else (Color("#DF9328") if max_tier >= 2 else Color("#B89242"))
 	# Cold monsoon lightning flicker across rain instead of bright candy flash!
@@ -790,7 +786,6 @@ func _deal_pending_pack_cards() -> void:
 	_pending_pack_res = {}
 	_pulled_items = res["pulled"]
 	_mode = StageMode.REVEALING
-	_flip_combo = 0
 	_flipped_count = 0
 	_batch_foil_hits = 0
 	_batch_epic_hits = 0
@@ -848,10 +843,7 @@ func _deal_pending_pack_cards() -> void:
 		var cap_item := item
 		stage.card_clicked.connect(func(cd, _idx):
 			if stage.face_down:
-				if not stage.is_flipping():
-					var c_idx := _flip_combo
-					_flip_combo += 1
-					stage.flip_face_up_tiered(c_idx)
+				stage.flip_face_up_tiered()
 			else:
 				_inspect_modal.show_card(cd, is_f, true)
 		)
@@ -1038,19 +1030,16 @@ func _flip_all_cards() -> void:
 		return
 	_action_btn.visible = false
 	var delay := 0.0
-	for i in range(_revealed_widgets.size()):
-		var cw := _revealed_widgets[i]
+	for cw in _revealed_widgets:
 		if cw.face_down and not cw.is_flipping():
 			if DisplayServer.get_name() == "headless":
-				cw.flip_face_up_tiered(i)
+				cw.flip_face_up_tiered()
 			else:
-				var c_idx := _flip_combo
-				_flip_combo += 1
 				var tw := create_tween()
 				tw.tween_interval(delay)
 				tw.tween_callback(func():
 					if is_instance_valid(cw) and cw.face_down:
-						cw.flip_face_up_tiered(c_idx)
+						cw.flip_face_up_tiered()
 				)
 				# Smart pacing: brisk 0.11s cascade across Commons/Uncommons, savor pause on Rare/Epic/Foil!
 				var tier := cw.get_reveal_tier()

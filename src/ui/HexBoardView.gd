@@ -729,7 +729,6 @@ func _draw_vector_arrow(from_pt: Vector2, to_pt: Vector2, col: Color, width: flo
 
 	# Animated energy pulse chevrons traveling down the assault/move vector
 	if animate_flow:
-		var seg_len := (tip - start).length()
 		var phase := fmod(_pulse_time * 1.4, 1.0)
 		for k in range(2):
 			var t := fmod(phase + float(k) * 0.5, 1.0)
