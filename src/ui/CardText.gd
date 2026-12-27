@@ -3,8 +3,8 @@ extends RefCounted
 
 ## The catalog, hand, pack reveal and dossier all describe the same rules.
 const ABILITIES := {
-	"airlift": "Fly past ground forces and beyond supply. Enemy aircraft and Anti-Air can block the route.",
-	"anti_air": "Block enemy overflight and score one extra hit against a force with Airlift.",
+	"airlift": "Fly past ground forces and beyond supply. Indirect artillery cannot target aircraft. Enemy aircraft and Anti-Air can block the route.",
+	"anti_air": "Block overflight. Against Airlift, add one hit when attacking or one counter when able to return fire.",
 	"artillery_barrage": "Gain one attack die and activate Surge. Barrage also pierces Heavy Armor.",
 	"assassinate": "Target an enemy hero within two hexes. A successful roll deals 2 damage plus the margin of success.",
 	"auto_foundry": "Your HQ produces an extra Alloy instead of a second Juice each round.",
@@ -77,6 +77,16 @@ static func subheader(card: Dictionary) -> String:
 
 static func label(keyword: String) -> String:
 	return "HAND +1" if keyword == "hand_plus_1" else keyword.replace("_", " ").to_upper()
+
+
+static func equipment(entity: Dictionary) -> String:
+	var counts := {}
+	for item in entity.get("attached_tech", []):
+		counts[item] = int(counts.get(item, 0)) + 1
+	var names: PackedStringArray = []
+	for item in counts:
+		names.append("%s ×%d" % [item, counts[item]] if counts[item] > 1 else str(item))
+	return " · ".join(names)
 
 
 static func facility_rule(card: Dictionary, detailed := false) -> String:

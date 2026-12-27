@@ -11,6 +11,7 @@ func reset() -> void:
 
 func render(combat: Dictionary, stage: String, you_are_att: bool, you_are_def: bool) -> void:
 	Chrome.clear(self)
+	var limit := CombatResolver.counter_fire_limit(combat)
 
 	var hdr := HBoxContainer.new()
 	hdr.add_theme_constant_override("separation", 6)
@@ -35,6 +36,8 @@ func render(combat: Dictionary, stage: String, you_are_att: bool, you_are_def: b
 	help_pill.add_theme_stylebox_override("panel", hpsb)
 	help_pill.mouse_filter = Control.MOUSE_FILTER_STOP
 	help_pill.tooltip_text = "ATK DIE: ✦ CRIT (pierces Shields) · ✕ HIT (1 dmg) · ◆ SURGE (+1 hit with Hero)\nDEF DIE: FRT (blocks Crit + 1 Counter) · SHD (blocks Hit) · ⚡ CTR (+1 counter-fire)"
+	if not limit.is_empty():
+		help_pill.tooltip_text += "\nNO RETURN FIRE · " + limit + ". Fortify and Shield still block."
 	var help_l := Label.new()
 	help_l.text = "? SYMBOLS"
 	ThemePalette.style_mono_label(help_l, 10, ThemePalette.TEXT_MUTED, true)
@@ -51,7 +54,7 @@ func render(combat: Dictionary, stage: String, you_are_att: bool, you_are_def: b
 		var a_cnt := int(att_stats.get("atk_dice", 1))
 		var d_cnt := int(def_stats.get("def_dice", 1))
 		add_child(_make_dice_pool_row("ATT (%s)" % ("YOU" if you_are_att else "FOE"), a_cnt, [], [], true, surge_on, att_col, "%02d ATK" % a_cnt, false, 0))
-		add_child(_make_dice_pool_row("DEF (%s)" % ("YOU" if you_are_def else "FOE"), d_cnt, [], [], false, false, def_col, "%02d DEF" % d_cnt, false, 0))
+		add_child(_make_dice_pool_row("DEF (%s)" % ("YOU" if you_are_def else "FOE"), d_cnt, [], [], false, false, def_col, "%02d DEF" % d_cnt, false, 0, limit))
 
 		var rule_box := PanelContainer.new()
 		rule_box.add_theme_stylebox_override("panel", ThemePalette.make_panel_style(ThemePalette.BG_VOID, ThemePalette.LINE_FAINT, 1, 0, 5))
@@ -68,10 +71,12 @@ func render(combat: Dictionary, stage: String, you_are_att: bool, you_are_def: b
 		rvb.add_child(rl1)
 		var rl2 := Label.new()
 		rl2.text = "DEF   FRT GUARDS + COUNTERS  ·  SHD BLOCKS HIT  ·  ⚡ COUNTER"
+		if not limit.is_empty():
+			rl2.text = "DEF   NO RETURN FIRE  ·  " + limit
 		rl2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		rl2.clip_text = true
 		rl2.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		ThemePalette.style_mono_label(rl2, 10, ThemePalette.TEXT_MUTED, true)
+		ThemePalette.style_mono_label(rl2, 10, ThemePalette.TEXT_MUTED if limit.is_empty() else ThemePalette.SIGNAL_AMBER, true)
 		rvb.add_child(rl2)
 		return
 
@@ -92,7 +97,7 @@ func render(combat: Dictionary, stage: String, you_are_att: bool, you_are_def: b
 	var def_fort := int(bd.get("def_fortifies", int(def_roll.get("fortifies", 0))))
 	var def_shd := int(bd.get("def_shields", int(def_roll.get("shields", 0))))
 	var def_blk := def_fort + def_shd
-	var def_ctr := int(bd.get("def_counters", int(def_roll.get("total_counters", 0))))
+	var def_ctr := int(bd.get("def_counters", def_roll.get("total_counters", 0))) if limit.is_empty() else 0
 
 	var att_sum_parts: Array[String] = []
 	if att_crits > 0:
@@ -106,7 +111,7 @@ func render(combat: Dictionary, stage: String, you_are_att: bool, you_are_def: b
 		def_sum_parts.append("%d⚡" % def_ctr)
 
 	add_child(_make_dice_pool_row("ATT (%s)" % ("YOU" if you_are_att else "FOE"), att_rolls.size(), att_rolls, att_rr, true, surge_on, att_col, " ".join(att_sum_parts), animate_dice, 0))
-	add_child(_make_dice_pool_row("DEF (%s)" % ("YOU" if you_are_def else "FOE"), def_rolls.size(), def_rolls, def_rr, false, false, def_col, " ".join(def_sum_parts), animate_dice, att_rolls.size()))
+	add_child(_make_dice_pool_row("DEF (%s)" % ("YOU" if you_are_def else "FOE"), def_rolls.size(), def_rolls, def_rr, false, false, def_col, " ".join(def_sum_parts), animate_dice, att_rolls.size(), limit))
 
 	var dmg_to_def := int(combat.get("tentative_att_damage", 0))
 	var dmg_to_att := int(combat.get("tentative_def_damage", 0))
@@ -129,10 +134,9 @@ func render(combat: Dictionary, stage: String, you_are_att: bool, you_are_def: b
 	if def_cancel > 0:
 		def_eq += " −%d WARD" % def_cancel
 
-	var def_outranged := bool(bd.get("def_outranged", combat.get("def_outranged", false)))
 	var att_eq := ""
-	if def_outranged:
-		att_eq = "OUTRANGED (R%d > DEF R%d) · 0 COUNTER" % [int(bd.get("min_att_dist", combat.get("min_att_dist", 2))), int(bd.get("def_max_range", combat.get("def_max_range", 1)))]
+	if not limit.is_empty():
+		att_eq = limit + " · NO RETURN FIRE"
 	else:
 		att_eq = ("%d⚡ COUNTER-FIRE" % def_ctr) if def_ctr > 0 else "0⚡ COUNTER-FIRE"
 		if att_sup > 0:
@@ -169,7 +173,8 @@ func _make_dice_pool_row(
 	accent: Color,
 	right_sum: String,
 	animate: bool,
-	stagger_offset: int
+	stagger_offset: int,
+	limit: String = ""
 ) -> HBoxContainer:
 	var hb := HBoxContainer.new()
 	hb.add_theme_constant_override("separation", 6)
@@ -197,7 +202,7 @@ func _make_dice_pool_row(
 	for i in range(n):
 		var face := int(rolls[i]) if i < rolls.size() else 0
 		var is_rr := rerolled_idxs.has(i)
-		var tile := _make_symbol_die_tile(face, is_attack_die, surge_active, is_rr, tile_w, tile_h)
+		var tile := _make_symbol_die_tile(face, is_attack_die, surge_active, is_rr, tile_w, tile_h, limit)
 		dice_row.add_child(tile)
 		if animate and face > 0:
 			tile.pivot_offset = Vector2(tile_w * 0.5, tile_h * 0.5)
@@ -215,7 +220,7 @@ func _make_dice_pool_row(
 	return hb
 
 
-func _make_symbol_die_tile(face: int, is_attack_die: bool, surge_active: bool, is_rerolled: bool, w: int, h: int) -> Control:
+func _make_symbol_die_tile(face: int, is_attack_die: bool, surge_active: bool, is_rerolled: bool, w: int, h: int, limit: String) -> Control:
 	var c := Control.new()
 	c.custom_minimum_size = Vector2(w, h)
 	var kind := "unrolled"
@@ -241,6 +246,16 @@ func _make_symbol_die_tile(face: int, is_attack_die: bool, surge_active: bool, i
 			c.tooltip_text = "⚡ COUNTER-FIRE — Deals 1 Return Damage to Attacker's Front Row!%s" % (" · Hero Fate Reroll" if is_rerolled else "")
 		_:
 			c.tooltip_text = "— BLANK — 0 Block, 0 Counter (rerollable with ★ Hero Fate)%s" % (" · Hero Fate Reroll" if is_rerolled else "")
+
+	if not limit.is_empty():
+		match kind:
+			"unrolled":
+				c.tooltip_text = "Fortify and Shield can block. No return fire. " + limit
+			"fortify":
+				c.tooltip_text = "Fortify blocks one Crit or Hit. No return fire. " + limit
+			"counter":
+				c.tooltip_text = "Counter deals no damage. " + limit
+				c.modulate.a = 0.55
 
 	c.draw.connect(func():
 		var rect := Rect2(Vector2.ZERO, c.size)

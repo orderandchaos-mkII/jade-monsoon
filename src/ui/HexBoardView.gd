@@ -309,15 +309,6 @@ func _draw() -> void:
 		if attack_highlights.has(k):
 			draw_colored_polygon(poly, ThemePalette.SIGNAL_RED * Color(1, 1, 1, 0.22))
 			_draw_closed_hex(poly, ThemePalette.SIGNAL_RED * Color(1, 1, 1, 0.92), 2.2)
-			var a_info = attack_highlights[k]
-			if a_info is Dictionary and int(a_info.get("distance", 1)) >= 2:
-				var is_safe := bool(a_info.get("outranged", false))
-				var apw := (48.0 if is_safe else 34.0) * zoom
-				var aph := 12.0 * zoom
-				var ar := Rect2(Vector2(c.x - apw * 0.5, c.y - r * 0.84), Vector2(apw, aph))
-				draw_rect(ar, ThemePalette.SIGNAL_CYAN if is_safe else ThemePalette.SIGNAL_RED, true)
-				var albl := ("SAFE R%d" % int(a_info["distance"])) if is_safe else ("RNG %d" % int(a_info["distance"]))
-				draw_string(font_mono, ar.position + Vector2(0, aph - 2.2 * zoom), albl, HORIZONTAL_ALIGNMENT_CENTER, int(apw), int(maxf(7, 8 * zoom)), ThemePalette.BG_CARBON if is_safe else ThemePalette.BONE_WHITE)
 		if embark_highlights.has(k):
 			draw_colored_polygon(poly, ThemePalette.SIGNAL_AMBER * Color(1, 1, 1, 0.24))
 			_draw_closed_hex(poly, ThemePalette.SIGNAL_AMBER, 2.2)
@@ -395,8 +386,34 @@ func _draw() -> void:
 			draw_line(v0, v0.lerp(v_prev, 0.28), ThemePalette.SIGNAL_VOLT, 3.0)
 			draw_line(v0, v0.lerp(v_next, 0.28), ThemePalette.SIGNAL_VOLT, 3.0)
 
+	# Show return-fire predictions above the tokens, including the blind spot
+	# next to an unguarded gun. Silo and tutorial highlights have no prediction.
+	for key in attack_highlights:
+		var info = attack_highlights[key]
+		if info is Dictionary and tiles.has(key):
+			var center := HexMath.hex_to_pixel(HexMath.parse_key(key), hex_radius) * zoom + pan_offset
+			_draw_target_range(center, info)
+
 	# PASS 6: High-Contrast Pure SL24 Tutorial Move Beacon & Trajectory Arrow
 	_draw_tutorial_guides(tiles, r, font_mono)
+
+
+func _draw_target_range(center: Vector2, info: Dictionary) -> void:
+	var safe := bool(info.get("outranged", false))
+	var distance := int(info.get("distance", 1))
+	if not safe and distance < 2:
+		return
+	var label := ("SAFE R%d" if safe else "RNG %d") % distance
+	var font := ThemePalette.font_card_title if ThemePalette.font_card_title != null else ThemeDB.fallback_font
+	var font_size := maxi(10, roundi(12 * zoom))
+	var width := ceilf(font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x) + 6
+	var height := float(font_size + 2)
+	# Keep the label inside the target, below AIR / AA and above its HP bar.
+	var pos := Vector2(center.x - width * 0.5, center.y - height * 0.58).round()
+	var rect := Rect2(pos, Vector2(width, height))
+	draw_rect(rect.grow(1), ThemePalette.BG_CARBON)
+	draw_rect(rect, ThemePalette.SIGNAL_CYAN if safe else ThemePalette.SIGNAL_RED)
+	draw_string(font, pos + Vector2(0, height - 2), label, HORIZONTAL_ALIGNMENT_CENTER, int(width), font_size, ThemePalette.BG_CARBON if safe else ThemePalette.BONE_WHITE)
 
 
 func _draw_boundary(tiles: Dictionary, area: Dictionary, radius: float, color: Color) -> void:
@@ -672,12 +689,20 @@ func _draw_army_token(c: Vector2, r: float, army: Dictionary, viewer: int, font_
 
 	var sum_hp := 0
 	var max_hp := 0
+	var equipped: bool = not hero.get("attached_tech", []).is_empty()
 	for u in units:
 		sum_hp += int(u.get("hp", 1))
 		max_hp += int(u.get("max_hp", 1))
+		equipped = equipped or not u.get("attached_tech", []).is_empty()
 	if has_hero:
 		sum_hp += int(hero.get("hp", 1))
 		max_hp += int(hero.get("max_hp", 1))
+	if equipped:
+		# Hex nut opposite the squad count, below the AIR / AA label.
+		var marker := tc + Vector2(-tr * 0.65, -tr * 0.26)
+		draw_circle(marker, br, ThemePalette.BG_CARBON)
+		draw_colored_polygon(HexMath.hex_polygon(marker, br * 0.77), ThemePalette.SIGNAL_CYAN)
+		draw_circle(marker, br * 0.36, ThemePalette.BG_CARBON)
 	var ratio := clampf(float(sum_hp) / maxf(1.0, float(max_hp)), 0.0, 1.0)
 	var bar_w := tr * 1.32
 	var bar_h := maxf(4.0, 5.0 * zoom)

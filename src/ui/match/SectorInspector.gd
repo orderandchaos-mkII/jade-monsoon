@@ -327,13 +327,15 @@ func refresh(view: Dictionary, tile_key: String, is_sup: bool) -> void:
 			ThemePalette.style_mono_label(st_l, 10, ThemePalette.BG_CARBON if stl else (ThemePalette.AMBER_LIGHT if moved_flag else ThemePalette.SIGNAL_VOLT), true)
 			st_pill.add_child(st_l)
 
-			var has_hero_card: bool = not a["hero"].is_empty()
-			if has_hero_card:
-				_force_box.add_child(_make_hero_dossier_card(a["hero"], acol))
-
 			var units_arr: Array = a.get("units", [])
-			for ui in range(units_arr.size()):
-				_force_box.add_child(_make_unit_strip_card(units_arr[ui], acol))
+			# Tech targets the troop under a leader. Keep that recipient in view.
+			var troop_equipped: bool = not units_arr.is_empty() and not units_arr[0].get("attached_tech", []).is_empty()
+			if not a.hero.is_empty() and not troop_equipped:
+				_force_box.add_child(_make_hero_dossier_card(a.hero, acol))
+			for unit in units_arr:
+				_force_box.add_child(_make_unit_strip_card(unit, acol))
+			if not a.hero.is_empty() and troop_equipped:
+				_force_box.add_child(_make_hero_dossier_card(a.hero, acol))
 
 			var cargo_arr: Array = a.get("cargo", [])
 			var cap_t := MatchEngine.get_transport_capacity(a)
@@ -570,7 +572,19 @@ func _make_hero_dossier_card(hero: Dictionary, accent: Color) -> PanelContainer:
 		ThemePalette.style_mono_label(cl, 10, pair[2], true)
 		cell.add_child(cl)
 
+	_add_equipment(rvb, hero)
 	return p
+
+
+func _add_equipment(box: VBoxContainer, entity: Dictionary) -> void:
+	var gear := CardText.equipment(entity)
+	if gear.is_empty():
+		return
+	var line := Label.new()
+	line.text = "TECH  " + gear
+	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ThemePalette.style_mono_label(line, 10, ThemePalette.SIGNAL_CYAN, true)
+	box.add_child(line)
 
 
 func _make_unit_strip_card(u: Dictionary, accent: Color) -> PanelContainer:
@@ -640,6 +654,7 @@ func _make_unit_strip_card(u: Dictionary, accent: Color) -> PanelContainer:
 	hpl.text = "%d/%d" % [int(u.get("hp", 0)), int(u.get("max_hp", 1))]
 	ThemePalette.style_mono_label(hpl, 10, accent, true)
 	hp_hb.add_child(hpl)
+	_add_equipment(rvb, u)
 
 	return p
 

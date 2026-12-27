@@ -35,6 +35,8 @@ The updated neural AI turned 57 losses into wins and lost 16 games it previously
 
 In the default solo matchup, Verdant Bloom faced a heuristic playing 7th Air-Cav on Monsoon Sector. On 128 fresh seeds, Verdant Bloom won 62 games with the updated neural AI, 51 with the previous neural policy and 52 with the updated heuristic. Results depend on the decks and map. These tests measure AI play only.
 
+Across 12 more games, WebAssembly and desktop Godot returned identical scores for all 32,453 candidates. Both agreed with PyTorch on the highest scoring order for all 1,547 decisions before the smoke check. A separate end-to-end comparison on all three maps matched all 919 game steps across desktop and web, including eight changes to the model's first choice under the new smoke check.
+
 ## v0.10.2 model
 
 The embedded model runs on desktop and WebAssembly. It has 118,414 parameters and occupies 236,992 bytes as scaled int16 weights. It estimates how moving, deploying or unloading changes firing opportunities and coverage near HQ, using the armies the player can see. It still chooses from the game's legal orders.

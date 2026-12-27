@@ -323,9 +323,9 @@ func _refresh_showcase() -> void:
 	spec_frame.add_child(spec_grid)
 	spec_grid.add_child(_make_spec_cell("01", "WARDECK", "HQ" if ctype == "hq" else "%02d PTS" % pts, accent, 0.95, accent))
 	spec_grid.add_child(_make_vrule())
-	spec_grid.add_child(_make_spec_cell("02", "DEPLOY COST", CardDB.format_cost(_card_data.get("cost", {})), ThemePalette.BONE_WHITE, 1.55, accent))
+	spec_grid.add_child(_make_spec_cell("02", "DEPLOY COST", CardDB.format_cost(_card_data.get("cost", {})), ThemePalette.BONE_WHITE, 1.25, accent))
 	spec_grid.add_child(_make_vrule())
-	spec_grid.add_child(_make_spec_cell("03", "TIMING", CardText.action_label(_card_data), ThemePalette.BONE_WHITE, 0.85, accent))
+	spec_grid.add_child(_make_spec_cell("03", "TIMING", CardText.action_label(_card_data), ThemePalette.BONE_WHITE, 1.15, accent))
 	spec_grid.add_child(_make_vrule())
 	spec_grid.add_child(_make_spec_cell("04", "ARCHIVE", "%d/%d · ★%d" % [owned, max_c, foils], ThemePalette.TEXT_MUTED, 1.0, accent))
 
@@ -337,10 +337,11 @@ func _refresh_showcase() -> void:
 		var stat_hb := HBoxContainer.new()
 		stat_hb.add_theme_constant_override("separation", 0)
 		stat_frame.add_child(stat_hb)
+		var hp_label := "HP / %d" % int(_card_data.max_hp) if _card_data.has("max_hp") else "HP"
 		var specs := [
 			["A1", "ATK DICE", int(_card_data.get("attack", 0)), 5.0, ThemePalette.SIGNAL_RED],
 			["A2", "DEF DICE", int(_card_data.get("defense", 0)), 5.0, ThemePalette.SIGNAL_CYAN],
-			["A3", "HP", int(_card_data.get("hp", 0)), 8.0, ThemePalette.SIGNAL_VOLT],
+			["A3", hp_label, int(_card_data.get("hp", 0)), 8.0, ThemePalette.SIGNAL_VOLT],
 			["A4", "RNG", int(_card_data.get("range", 1)), 6.0, ThemePalette.SIGNAL_AMBER],
 			["A5", "MOV", int(_card_data.get("move", 0)), 4.0, ThemePalette.BONE_WHITE],
 		]
@@ -527,6 +528,11 @@ func _make_big_stat_cell(idx: String, tag: String, val: int, max_ref: float, acc
 
 func _add_rules(accent: Color) -> void:
 	var rules := {}
+	var gear := CardText.equipment(_card_data)
+	if not gear.is_empty():
+		rules["EQUIPPED"] = gear
+	if MatchEngine.is_indirect_artillery_unit(_card_data):
+		rules["INDIRECT FIRE"] = "Fire over cover at spotted ground targets %d–%d hexes away. Cannot hit aircraft or adjacent units. Firing smoke uses this round’s attack." % [MatchEngine.ARTILLERY_MIN_RANGE, int(_card_data.range)]
 	var capacity := int(_card_data.get("transport_capacity", 0))
 	if capacity > 0:
 		rules["CARRIER · %d" % capacity] = "Carry up to %d troop%s. Move adjacent troops aboard or deploy them directly into a supplied carrier." % [capacity, "" if capacity == 1 else "s"]
@@ -536,7 +542,7 @@ func _add_rules(accent: Color) -> void:
 	var abilities: Array = _card_data.get("abilities", [])
 	if _card_data.get("card_type") == "tech":
 		abilities = _card_data.get("bonuses", {}).get("abilities", [])
-		rules["ATTACHMENT"] = "Attach to a friendly army. A Lab or Scientist lets you attach more than one Tech per round."
+		rules["ATTACHMENT"] = "Select a friendly army to equip its unit immediately. A lone hero can equip it too. A Lab or Scientist allows extra Tech orders."
 	for keyword in abilities:
 		if keyword == "tactic_supply" and _card_data.get("facility_kind") == "college":
 			continue

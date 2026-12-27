@@ -185,7 +185,7 @@
       code: 'FACTION 02 // 05  ·  7TH RIVERINE',
       name: '7TH RIVERINE',
       doctrine: 'AIR-CAV MOBILITY · NAPALM BARRAGE · MEDEVAC EXTRACTION',
-      copy: 'Fly past a ground screen, unload troops beside a grove and bring in reinforcements from a mobile APC. Riverine crews cross rivers without the usual movement penalty.',
+      copy: 'Send a gunship after exposed artillery. Indirect guns can’t fire back at aircraft. If flak covers the approach, land troops beside a grove and reinforce them from a mobile APC.',
       chips: ['AIRLIFT', 'MOBILE SPAWN APC', 'DEFOLIATE', 'SUPPLY DROPS', 'HOT-LZ REINFORCE'],
     },
     mycelial: {
@@ -206,7 +206,7 @@
       code: 'FACTION 05 // 05  ·  RUSTED CHORUS',
       name: 'RUSTED CHORUS',
       doctrine: 'AUTO-FOUNDRY · SIEGE ARTILLERY · SCRAP RECLAIM',
-      copy: 'Automated foundries feed armored walkers. Use radar to expose ambushes and ballistic silos to bombard ground targets two to six hexes away. Scrap Reclaim recovers Alloy after a loss.',
+      copy: 'Bombard ground targets two to six hexes away with ballistic silos. Screen your guns with flak to punish aircraft and hold the adjacent hexes where artillery can’t fire.',
       chips: ['HEAVY ARMOR', 'SIEGE (+2 VS FAC)', 'SCRAP RECLAIM', 'RAIL-ARTILLERY SILO', 'ANTI-AIR FLAK'],
     }
   };

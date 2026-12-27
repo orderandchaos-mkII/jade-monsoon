@@ -1107,6 +1107,7 @@ func _test_1upt_transports_and_air_overflight(card_db: Node) -> void:
 	rng_cr.seed = 99
 	var c_standoff := CombatResolver.start_combat(eng_rng.state, 0, 1, ["arty_p0"], "5,3", {"arty_p0": "1,3"}, rng_cr)
 	_assert(bool(c_standoff["def_outranged"]) and int(c_standoff["min_att_dist"]) == 4 and int(c_standoff["def_max_range"]) == 2, "Range-5 Artillery shelling Range-2 Infantry at dist 4 flags def_outranged=true")
+	_assert(CombatResolver.counter_fire_limit(c_standoff) == "OUT OF RANGE (R4 > R2)", "Only a reach gap displays a greater-than comparison")
 	c_standoff["stage"] = "post_roll"
 	c_standoff["att_roll"] = {"rolls": [6, 6, 5, 5]} # 4 lethal hits
 	c_standoff["def_roll"] = {"rolls": [3, 3, 6]}    # 3 counter bolts!
@@ -1232,8 +1233,12 @@ func _test_1upt_transports_and_air_overflight(card_db: Node) -> void:
 	rng_los.seed = 77
 	var c_deadzone := CombatResolver.start_combat(eng_los.state, 1, 0, ["adj_enemy"], "1,4", {"adj_enemy": "2,4"}, rng_los)
 	_assert(bool(c_deadzone["def_outranged"]), "Adjacent melee rushing inside Artillery min range (dist 1) triggers 0 counter-fire (def_outranged=true)")
+	_assert(CombatResolver.counter_fire_limit(c_deadzone) == "TOO CLOSE FOR ARTILLERY", "The artillery dead zone is explained at point blank range")
 	var c_air_raid := CombatResolver.start_combat(eng_los.state, 1, 0, ["tgt_air"], "1,4", {"tgt_air": "4,4"}, rng_los)
 	_assert(bool(c_air_raid["def_outranged"]), "Aircraft raiding unguarded Artillery triggers 0 counter-fire (Artillery cannot shoot Aircraft)")
+	_assert(CombatResolver.counter_fire_limit(c_air_raid) == "ARTILLERY CANNOT TARGET AIR", "Air immunity has its own explanation")
+	CombatResolver.roll_engagement_volleys(eng_los.state, c_air_raid, rng_los)
+	_assert(c_air_raid.phase_log.has("NO RETURN FIRE · ARTILLERY CANNOT TARGET AIR"), "The log explains the missing return fire")
 	# 8. Fog-of-War regressions caught by 100-game Round-Robin audit:
 	#    (a) COVERT_OP spy/sabotage cannot peek past a Ridge shadow into an unseen enemy facility
 	#    (b) STAGE_ATTACK at dist 1 does NOT leak an undetected ultra-stealthed enemy (Canopy + Smoke)

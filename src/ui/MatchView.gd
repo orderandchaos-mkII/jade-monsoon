@@ -1275,7 +1275,7 @@ func _on_hand_card_clicked(card: Dictionary, idx: int) -> void:
 			var a: Dictionary = view["armies"][aid]
 			if int(a["owner"]) == viewer:
 				_board.deploy_highlights[HexMath.key(Vector2i(int(a["x"]), int(a["y"])))] = true
-		_show_toast("Select a highlighted army to attach [%s]." % card["name"])
+		_show_toast("Choose a highlighted army to equip %s." % card["name"])
 	else:
 		_pending_mode = "deploy"
 		_highlight_deploy_hexes(card)
@@ -1747,7 +1747,9 @@ func _inspect_combat_entity(ent: Dictionary) -> void:
 		return
 	var cid := str(ent.get("id", ent.get("card_id", "")))
 	var full_c := CardDB.get_card(cid) if cid != "" else {}
-	var card_to_show := full_c if not full_c.is_empty() else ent.duplicate(true)
+	# A field unit can have different stats and abilities from the printed card.
+	# Use only the entity supplied by the viewer's projection.
+	var card_to_show := full_c.merged(ent, true)
 	if str(card_to_show.get("id", "")) == "" and cid != "":
 		card_to_show["id"] = cid
 	_inspect_modal.show_card(card_to_show, bool(ent.get("is_foil", false)), false)
@@ -1816,4 +1818,4 @@ func _format_telemetry_line(raw: String) -> String:
 		body_col = "#D6DDE2"
 
 	var prefix := ("[color=#6E808C]%s[/color] " % rnd_tag.replace("[", "[lb]")) if rnd_tag != "" else ""
-	return "%s[color=%s]■[/color] [color=%s]%s[/color]" % [prefix, dot_col, body_col, body.replace("[", "[lb]")]
+	return "%s[color=%s]•[/color] [color=%s]%s[/color]" % [prefix, dot_col, body_col, body.replace("[", "[lb]")]

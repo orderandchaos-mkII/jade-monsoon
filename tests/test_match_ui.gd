@@ -51,6 +51,7 @@ func _run() -> void:
 	await _check_river_movement()
 	await _check_sector_orders()
 	await _check_wiretap()
+	await _check_return_fire()
 	await _check_combat()
 	await _check_exit()
 	await _check_new_session()
@@ -251,7 +252,42 @@ func _check_tech() -> void:
 	_engine._refresh_explored(0)
 	NetworkManager._push_views_to_all()
 	await _settle()
-	_check(tray._hand_cards[0].play_state == "ready" and _engine.execute_action(0, action).ok and _engine.state.active_player == 1, "An active Lab permits the second attachment in the hand and engine")
+	var printed := CardDB.get_card("riv_grunts").duplicate(true)
+	var gear: String = me.hand[0].name
+	_check(tray._hand_cards[0].play_state == "ready", "An active Lab permits the second attachment")
+	await _click(tray._hand_cards[0])
+	_check(_match._pending_mode == "tech" and _match._board.deploy_highlights.has("7,4"), "Choosing Tech highlights its recipient")
+	_check(tray._tray_status_lbl.text.ends_with("CHOOSE A FRIENDLY ARMY"), "Tech targeting names the required recipient")
+	_match._on_hex_clicked("7,4", MOUSE_BUTTON_LEFT)
+	await _settle()
+	_check(_engine.state.active_player == 1 and me.hand.is_empty() and squad.units[0].attached_tech == [gear],
+		"Choosing the unit equips Tech immediately in one order")
+	_match._refresh_inspector("7,4")
+	await _settle()
+	var labels := _match._inspector.find_children("*", "Label", true, false)
+	_check(labels.any(func(line): return line.text == "TECH  " + gear), "The sector lists the unit's equipment")
+	_match._inspect_combat_entity(_match.view.armies.squad.units[0])
+	await _settle()
+	var dossier := _match._inspect_modal
+	var live: Dictionary = dossier._card_data
+	_check(live.defense == printed.defense + 2 and live.hp == printed.hp + 1 and live.abilities.has("heavy_armor"),
+		"The field dossier shows the upgraded stats and ability")
+	_check(dossier.find_children("*", "Label", true, false).any(func(line): return line.text == gear),
+		"The dossier identifies the equipped Tech")
+	_check(CardDB.get_card("riv_grunts") == printed, "Inspection leaves the printed unit unchanged")
+	_check(CardText.equipment({"attached_tech": [gear, gear]}) == gear + " ×2", "Stacked copies share a label")
+	dossier.close()
+	_engine.execute_action(1, {"type": "PASS"})
+	squad.units = []
+	squad.hero = _engine._instantiate_entity(CardDB.get_card("sol_hero_sable"), 0)
+	me.hand = [CardDB.get_card("sol_tech_shield")]
+	_check(_engine.execute_action(0, action).ok and squad.hero.attached_tech == [gear], "A lone hero receives Tech directly")
+	NetworkManager._push_views_to_all()
+	await _settle()
+	_match._refresh_inspector("7,4")
+	await _settle()
+	labels = _match._inspector.find_children("*", "Label", true, false)
+	_check(labels.any(func(line): return line.text == "TECH  " + gear), "The sector shows a lone hero's equipment")
 	_engine.execute_action(1, {"type": "PASS"})
 	tile.facility = original
 	me.resources = saved
@@ -371,6 +407,37 @@ func _check_wiretap() -> void:
 	me.spy_intel_rounds = 0
 	NetworkManager._push_views_to_all()
 	_check(not _match._inspect_modal.visible and not button.visible and not intel.visible and intel._cards.get_child_count() == 0, "Expiring intel closes its dossier and clears rows")
+
+
+func _check_return_fire() -> void:
+	var st := _engine.state.duplicate(true)
+	st.map.tiles["4,4"].facility = {}
+	st.armies = {
+		"air": _army("air", 0, Vector2i(2, 4), "riv_huey", ""),
+		"gun": _army("gun", 1, Vector2i(4, 4), "sol_howitzer", ""),
+	}
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 522
+	var battle := CombatResolver.start_combat(st, 0, 1, ["air"], "4,4", {"air": "2,4"}, rng)
+	var dice := _match._combat_modal._combat_dice_box
+	for stage in ["pre_combat", "post_roll"]:
+		if stage == "post_roll":
+			st.scripted_rolls = {"combat_def": [[3, 6, 3, 6]]}
+			CombatResolver.roll_engagement_volleys(st, battle, rng)
+		dice.render(battle, stage, true, false)
+		await _settle()
+		var labels := dice.find_children("*", "Label", true, false)
+		_check(labels.any(func(line): return "ARTILLERY CANNOT TARGET AIR" in line.text and "NO RETURN FIRE" in line.text),
+			"The battle explains why aircraft avoid artillery in %s" % stage)
+	_check(dice.find_children("*", "Control", true, false).any(func(c): return "Counter deals no damage" in c.tooltip_text),
+		"A rolled counter cannot promise damage against aircraft beyond the gun's capabilities")
+	st.armies.gun = _army("gun", 1, Vector2i(4, 4), "sol_flak_skiff", "")
+	battle = CombatResolver.start_combat(st, 0, 1, ["air"], "4,4", {"air": "2,4"}, rng)
+	var defenders := _match._combat_modal._combat_def_panel_box
+	defenders.render(battle, false, "Opponent", false, {})
+	await _settle()
+	_check(CombatResolver.counter_fire_limit(battle).is_empty() and defenders.find_children("*", "Label", true, false).any(
+		func(line): return "FLAK +1" in line.text), "Anti-air in range shows its return-fire bonus")
 
 
 func _check_combat() -> void:

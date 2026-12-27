@@ -522,6 +522,8 @@ func show_selection(view: Dictionary, selection: int) -> void:
 			var sc: Dictionary = hand[_selected_hand_idx]
 			var confirm: bool = sc.get("card_type") == "event" and sc.get("timing") in ["action_or_pre", "action_op"]
 			var instruction := "SELECT AGAIN OR CHOOSE HQ" if confirm else "CHOOSE HIGHLIGHTED HEX"
+			if sc.get("card_type") == "tech":
+				instruction = "CHOOSE A FRIENDLY ARMY"
 			_tray_status_lbl.text = "%s  /  %s" % [str(sc.get("name", "")).to_upper(), instruction]
 			_tray_status_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_VOLT)
 		elif phase == "initiative_bid":

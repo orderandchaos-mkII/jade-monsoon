@@ -16,6 +16,7 @@ func render(combat: Dictionary, is_attacker: bool, commander_name: String, is_yo
 	var dmg_taking := int(combat["tentative_def_damage" if is_attacker else "tentative_att_damage"])
 	var stage := str(combat.get("stage", "pre_combat"))
 	var stats: Dictionary = combat.get(side + "_stats", {})
+	var can_fire := is_attacker or not bool(combat.get("def_outranged", false))
 	Chrome.clear(self)
 
 	var side_col := ThemePalette.SIGNAL_VOLT if is_you else ThemePalette.SIGNAL_RED
@@ -81,7 +82,7 @@ func render(combat: Dictionary, is_attacker: bool, commander_name: String, is_yo
 			pool_l.text = "  ·  ".join(parts_a)
 		else:
 			var bl := int(roll.get("total_blocks", 0))
-			var ct := int(roll.get("total_counters", 0))
+			var ct := int(roll.get("total_counters", 0)) if can_fire else 0
 			var parts_d: Array[String] = []
 			if bl > 0 or ct == 0:
 				parts_d.append("%d SHD" % bl)
@@ -112,7 +113,7 @@ func render(combat: Dictionary, is_attacker: bool, commander_name: String, is_yo
 			rule_p.text = "◆ SURGE: ON" if bool(stats.get("surge_active", false)) else "✦ CRIT · ✕ HIT"
 			ThemePalette.style_mono_label(rule_p, 10, ThemePalette.SIGNAL_AMBER if bool(stats.get("surge_active", false)) else ThemePalette.TEXT_MUTED, true)
 		else:
-			rule_p.text = "SHD · ⚡ CTR"
+			rule_p.text = "SHD · ⚡ CTR" if can_fire else "BLOCK ONLY"
 			ThemePalette.style_mono_label(rule_p, 10, ThemePalette.TEXT_MUTED, true)
 		sb_hb.add_child(rule_p)
 
@@ -135,7 +136,9 @@ func render(combat: Dictionary, is_attacker: bool, commander_name: String, is_yo
 	var meta_parts: Array[String] = ["★ FATE %d" % fate]
 	if is_attacker and bool(stats.get("surge_active", false)):
 		meta_parts.append("◆ %s" % str(stats.get("surge_reason", "SURGE")))
-	if int(stats.get("apex_hits", 0)) > 0:
+	if can_fire and int(stats.get("aa_hits", 0)) > 0:
+		meta_parts.append("FLAK +1 ✕" if is_attacker else "FLAK +1 ⚡")
+	if can_fire and int(stats.get("apex_hits", 0)) > 0:
 		meta_parts.append("APEX +%d %s" % [int(stats["apex_hits"]), "✦" if is_attacker else "⚡"])
 	if int(stats.get("siege_hits", 0)) > 0:
 		meta_parts.append("SIEGE +%d ✦" % int(stats["siege_hits"]))

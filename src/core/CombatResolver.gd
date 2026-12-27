@@ -577,6 +577,22 @@ static func _compute_side_power(
 	}
 
 
+## Explain the existing return-fire check. Inside maximum range, only an
+## indirect weapon can have reach but no valid shot at this engagement.
+static func counter_fire_limit(combat: Dictionary) -> String:
+	if not combat.get("def_outranged", false):
+		return ""
+	var distance := int(combat.get("min_att_dist", 1))
+	var reach := int(combat.get("def_max_range", 0))
+	if reach <= 0:
+		return "NO DEFENDING WEAPON"
+	if distance > reach:
+		return "OUT OF RANGE (R%d > R%d)" % [distance, reach]
+	if distance < MatchEngine.ARTILLERY_MIN_RANGE:
+		return "TOO CLOSE FOR ARTILLERY"
+	return "ARTILLERY CANNOT TARGET AIR"
+
+
 static func roll_engagement_volleys(state: Dictionary, combat: Dictionary, rng: RandomNumberGenerator) -> void:
 	_recompute_preview_stats(state, combat)
 	var att_stats: Dictionary = combat["att_stats"]
@@ -598,17 +614,20 @@ static func roll_engagement_volleys(state: Dictionary, combat: Dictionary, rng: 
 		combat["phase_log"].append("BARRAGE: Artillery support adds +%d Attack Die!" % int(att_stats["barrage_bonus"]))
 	if int(att_stats.get("apex_hits", 0)) > 0:
 		combat["phase_log"].append("APEX FIREPOWER: Attacker Tier III locks +%d ✦ CRIT!" % int(att_stats["apex_hits"]))
-	if int(def_stats.get("apex_hits", 0)) > 0:
+	var limit := counter_fire_limit(combat)
+	if not limit.is_empty():
+		combat["phase_log"].append("NO RETURN FIRE · " + limit)
+	elif int(def_stats.get("apex_hits", 0)) > 0:
 		combat["phase_log"].append("APEX FIREPOWER: Defender Tier III locks +%d ⚡ COUNTER!" % int(def_stats["apex_hits"]))
 	if int(att_stats.get("aa_hits", 0)) > 0:
 		combat["phase_log"].append("FLAK BARRAGE: Attacker Anti-Air locks +1 ✕ HIT vs Airlift!")
-	if int(def_stats.get("aa_hits", 0)) > 0:
+	if limit.is_empty() and int(def_stats.get("aa_hits", 0)) > 0:
 		combat["phase_log"].append("FLAK BARRAGE: Defender Anti-Air locks +1 ⚡ COUNTER vs Airlift!")
 	if int(att_stats.get("siege_hits", 0)) > 0:
 		combat["phase_log"].append("BUNKER-BUSTER: Siege locks +2 ✦ CRIT vs Fortification!")
 	if int(att_stats.get("ap_hits", 0)) > 0:
 		combat["phase_log"].append("ARMOR-PIERCING: Breacher/Barrage locks +%d ✦ CRIT vs Heavy Armor!" % int(att_stats["ap_hits"]))
-	if int(def_stats.get("ap_hits", 0)) > 0:
+	if limit.is_empty() and int(def_stats.get("ap_hits", 0)) > 0:
 		combat["phase_log"].append("ARMOR-PIERCING: Defender locks +%d ⚡ COUNTER vs Heavy Armor!" % int(def_stats["ap_hits"]))
 	if int(att_stats.get("flank_dice", 0)) > 0:
 		combat["phase_log"].append("PINCER FLANK: Converging armies add +%d Attack Dice!" % int(att_stats["flank_dice"]))

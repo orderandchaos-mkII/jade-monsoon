@@ -37,9 +37,13 @@ Each round starts with a sealed bid. Spend Manpower, Alloy, Juice or Resin for e
 
 During **Operations**, deploy cards, move, unload troops, lay smoke or use abilities. Each player can draw one extra card and develop one tactic per round. A Lab or Scientist allows more than one Tech attachment. During **Attacks**, commit armies to assaults or fire silos. A unit that moved can still attack. A unit that fired smoke or entered stealth must wait until next round.
 
+Select a **Tech** card and click a highlighted friendly army. Its unit equips the item immediately. If a hero is alone, the hero gets it. A cyan hex nut marks equipped forces. Select the hex to see who carries each item, then open the unit's dossier for its current stats and abilities.
+
 Press **P** to pass once. If your opponent acts after you pass, you can act again. If they have already passed, the button changes to **End Operations** or **End Attacks**. Its second line tells you what happens next. Two consecutive passes close the phase. The first passer opens Attacks or gets the first battle pick. Players alternate battle picks when there are multiple engagements. Only participants can choose private battles.
 
 Under **Auto Pass**, select **All** (**A**) to pass every turn or **If No Orders** (**N**) to pass only when you have no legal orders. An empty hand can still leave you with a move, ability, draw or attack. Select the active button or press its key again to switch it off. Both modes reset at each phase change. Neither skips bidding or combat responses. Practise both in round two of Field Bootcamp.
+
+During Attacks, a cyan **SAFE** marker means the visible defenders cannot return fire against the selected army. An unguarded artillery unit cannot fire at an adjacent attacker or at aircraft. A hero, facility or second attacking army can change that calculation. Check the battle panel for the reason before rolling. Defenders can still block damage and play cards.
 
 During a battle, click or tap a highlighted card in your hand to play it. Dimmed cards are unavailable in the current window. You can still inspect them with a right-click or long press. Check your hand again after the dice roll, when new responses and Hero Fate become available. The last response on the stack resolves first.
 
@@ -153,6 +157,24 @@ Use `--pairs` to cap a sweep at any size, for example `--sweep full --pairs 300`
 - **Inspect results** in `summary.json` and `matches.jsonl`. Each game records the map, seed, deck indices in `decks.json` (`decks.json.gz` for sweeps), winner (0 for left, 1 for right), ending and combat statistics. Clears count attacker victories against another player. Advances count those victories where the attacking side occupies the target afterwards, including reinforcements. Sieges count battles with Siege in the attacking force.
 - **Compare strategies** in `summary.json`. For example, `matchups.blitz.heuristic.Range.Siege` counts how often the heuristic played Range against Siege on Blitz, its wins, left seats, battles, clears and advances. Both seats contribute to the table. Divide wins by games to compare success, and advances by battles to compare ground taken. Decks outside the six styles appear as `Other`.
 - **Audit card use** with `--record-cards`. The larger log includes opening hands, each player's plays in order and cards left in the draw pile. The summary counts player-games with each non-HQ card listed, in the opening hand, drawn from the deck or played. Draws include final upkeep. Plays include recovered cards and cards subsequently countered, so a card can be played without being drawn from that deck.
+
+### Testing counters
+
+The [counterplay test](tools/counterplay.py) runs 30 single-faction decks through the same league. Each faction has six plans in [counter_decks.json](tools/counter_decks.json). Balanced includes mobility, long range, anti-air and Siege. Battery concentrates fire from a distance. Grove rush races to score. Flank tries to reach the back line. Blockade protects objectives. Siege attacks fortifications. Each faction keeps its HQ and 16 support cards fixed while changing 20 units.
+
+```sh
+python3 tools/counterplay.py ml/runs/field --players heuristic --sets 1 --workers 4
+python3 tools/counterplay.py ml/runs/field --players heuristic --sets 3 --holdout 2 --workers 4
+python3 tools/counterplay.py ml/runs/check --players neural --sets 3 --holdout 2 --workers 4 --seed 83000000
+```
+
+One set plays all 435 distinct pairs on all three maps, swapping seats on each deal for 2,610 games. Increase `--sets` to add fresh deals. Repeat a command to resume. Pass `--roster` with an edited copy of the generated `roster.json` to try new lists in a fresh folder. Use an even number of distinct decks with unique names and a `style` for each.
+
+1. In `counterplay.json`, find the strategies winning most often against other styles. Inspect individual deck matchups under `opponents`.
+2. For each faction, look under `against` for a deck that beats the leader but loses ground `elsewhere`. Test that deck against the rest of the field. A deck that dominates everything becomes the next target.
+3. Check each `Balanced` deck by opening hand. The `two_orders` group can afford two troops (units or heroes), or a troop plus a collector. The `collector_and_reserve` group can afford a troop plus a collector and has a second troop in hand. These groups are exclusive, with the latter taking precedence. All other hands are `limited`. This measures options before bidding, supply events or extra draws.
+4. Reserve fresh deals with `--holdout`. The second command reuses the first set to choose challengers and tests them in two new sets. For each strategy and deck, `confirmation` chooses the best performer from each faction using a different style. Ties favour the deck with fewer wins elsewhere. Compare its `held_out` wins against the target with its `elsewhere` wins in the same new sets. A challenger can still lose to the target. One set gives only three independent map seeds per deck pair.
+5. Keep the split fixed while interpreting results. The top-level tables pool all sets. Use the separate confirmation figures for decisions, repeat with the other AI and try any changes in a fresh folder.
 
 ## Build the website
 
