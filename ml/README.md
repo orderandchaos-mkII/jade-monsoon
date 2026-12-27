@@ -151,6 +151,8 @@ python ml/distill_student.py --godot "$GODOT" --project . --workers 6 \
 
 To continue training a student, replace `--hidden-dim 128` with `--init-ckpt path/to/student.pt` or `--init-ckpt data/neural_student.jmnet`. The checkpoint supplies the width. Choose new output paths to preserve the original model.
 
+By default the student with the most validation moves in common with the teacher is exported. Use `--keep-epochs 2 5` to save additional checkpoints after those epochs and compare their actual match wins. The three SkirmishAI evaluations now use the same seeds as PPO's 84-game development run.
+
 ### 4. Train the compact policy on game outcomes
 
 PPO trains against current and earlier policies and the live heuristic. It keeps the best mirrored win rate, including the initial policy, and exports `neural_student.jmnet` next to `student_best.pt`. Start with the distilled student. For a separate imitation baseline, `train_bc.py --student` can also learn directly from the demonstration shards.

@@ -12,7 +12,7 @@ from unittest.mock import Mock, patch
 import numpy as np
 import torch
 
-from distill_student import collect_teacher_rollouts, initial_student
+from distill_student import collect_teacher_rollouts, epoch_paths, initial_student
 import eval_arena
 import train_ppo
 from generate_bc_data import shard_ranges
@@ -47,6 +47,15 @@ class DeviceTests(unittest.TestCase):
 
 
 class DatasetTests(unittest.TestCase):
+    def test_distillation_keeps_only_selected_epochs_alongside_the_best_student(self):
+        out = Path("runs/warm.pt")
+        self.assertEqual(epoch_paths(out, [], 5), {})
+        self.assertEqual(epoch_paths(out, [2, 5], 5),
+                         {2: Path("runs/warm_epoch_002.pt"), 5: Path("runs/warm_epoch_005.pt")})
+        for invalid in [0, -1, 6]:
+            with self.assertRaisesRegex(ValueError, "saved epoch"):
+                epoch_paths(out, [invalid], 5)
+
     def test_distillation_resumes_both_student_formats_at_their_original_width(self):
         device = torch.device("cpu")
         student = initial_student(device, None, 16)

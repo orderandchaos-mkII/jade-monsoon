@@ -235,6 +235,13 @@ def initial_student(device: torch.device, checkpoint: str | None, hidden_dim: in
     return student
 
 
+def epoch_paths(output: Path, keep: list[int], epochs: int) -> dict[int, Path]:
+    """Retain only requested epochs for game tests independent of teacher agreement."""
+    if any(not 1 <= ep <= epochs for ep in keep):
+        raise ValueError("Each saved epoch must be between 1 and --epochs")
+    return {ep: output.with_name(f"{output.stem}_epoch_{ep:03d}.pt") for ep in keep}
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--teacher", type=str, required=True)
@@ -252,6 +259,7 @@ def main() -> None:
     start.add_argument("--init-ckpt", help="Continue distilling into an existing student .pt or .jmnet")
     p.add_argument("--out-pt", type=str, default="checkpoints/student_best.pt")
     p.add_argument("--out-jmnet", type=str, default="checkpoints/neural_student.jmnet")
+    p.add_argument("--keep-epochs", type=int, nargs="+", default=[], help="Additional student snapshots for match tests")
     p.add_argument("--seed", type=int, default=7777)
     args = p.parse_args()
     if min(args.epochs, args.batch_size, args.workers) < 1 or args.steps < 2 or args.hidden_dim < 2:
@@ -260,9 +268,14 @@ def main() -> None:
         p.error("--temp must be positive and finite")
     if not math.isfinite(args.lr) or args.lr <= 0:
         p.error("--lr must be positive and finite")
-    paths = [Path(name).resolve() for name in (args.teacher, args.init_ckpt, args.out_pt, args.out_jmnet) if name]
+    try:
+        snapshots = epoch_paths(Path(args.out_pt), args.keep_epochs, args.epochs)
+    except ValueError as exc:
+        p.error(str(exc))
+    names = (args.teacher, args.init_ckpt, args.out_pt, args.out_jmnet, *snapshots.values())
+    paths = [Path(name).resolve() for name in names if name]
     if len(set(paths)) != len(paths):
-        p.error("Keep teacher, starting student and both output files in separate paths")
+        p.error("Use distinct paths for all inputs and outputs")
 
     random.seed(args.seed)
     np.random.seed(args.seed)
@@ -401,19 +414,20 @@ def main() -> None:
                 f"val kl={v_kl_sum/v_tot:.3f} agree1={acc1:5.1f}% agree3={acc3:5.1f}% vmse={v_mse_sum/v_tot:.4f}",
                 flush=True,
             )
-            if acc1 > best_agree:
-                best_agree = acc1
-                torch.save(
-                    {
-                        "model_state": student.state_dict(),
-                        "protocol_version": PROTOCOL_VERSION,
-                        "hidden_dim": student.hidden_dim,
-                        "epoch": ep,
-                        "val_agree1": acc1,
-                        "val_agree3": acc3,
-                    },
-                    args.out_pt,
-                )
+            if acc1 > best_agree or ep in snapshots:
+                checkpoint = {
+                    "model_state": student.state_dict(),
+                    "protocol_version": PROTOCOL_VERSION,
+                    "hidden_dim": student.hidden_dim,
+                    "epoch": ep,
+                    "val_agree1": acc1,
+                    "val_agree3": acc3,
+                }
+                if acc1 > best_agree:
+                    best_agree = acc1
+                    torch.save(checkpoint, args.out_pt)
+                if ep in snapshots:
+                    torch.save(checkpoint, snapshots[ep])
 
         # Reload best student & export compact int16 .jmnet binary!
         best_ckpt = torch.load(args.out_pt, map_location=device, weights_only=True)
@@ -427,8 +441,9 @@ def main() -> None:
         # Evaluate the actual quantized weights rather than the uncompressed checkpoint.
         student = load_student(Path(args.out_jmnet)).to(device)
         pairs = env.num_decks
-        for preset in ("blitz", "standard", "campaign"):
-            res = eval_vs_skirmish(student, env, device, num_pairs=pairs, preset=preset, base_seed=92000)
+        # Use the same mirrored games as PPO's three-map development suite.
+        for index, preset in enumerate(("blitz", "standard", "campaign")):
+            res = eval_vs_skirmish(student, env, device, num_pairs=pairs, preset=preset, base_seed=91000 + index * 500)
             require_complete_eval(res, pairs)
             print(
                 f"[STUDENT vs SkirmishAI {preset}] {res['wins']}/{res['games']} ({res['win_rate']:.1f}%) | "
