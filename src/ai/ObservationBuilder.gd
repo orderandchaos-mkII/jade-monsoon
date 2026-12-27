@@ -3,7 +3,10 @@ extends RefCounted
 
 ## Builds Fog-of-War-compliant Actor observations (Canonical Hex Grid + Global Vector)
 ## and optional Privileged Critic features (training only, zeroed at inference).
-## Shared by Desktop Teacher (grid + global) and future Browser Student (global + action_feats).
+## Shared by the desktop teacher and the embedded student.
+
+# Version 2 encodes Operations, Attacks, passes and smoke in the former AP slots.
+const PROTOCOL_VERSION := 2
 
 const GRID_H := 11
 const GRID_W := 16
@@ -41,7 +44,7 @@ static func build_observation(engine: MatchEngine, player_idx: int, include_crit
 	##   "global_vec": PackedFloat32Array (len = GLOBAL_DIM),
 	##   "critic_vec": PackedFloat32Array (len = CRITIC_DIM),
 	## }
-	var v: Dictionary = view if not view.is_empty() else engine.get_view_for_player(player_idx)
+	var v: Dictionary = view if not view.is_empty() else engine.get_view_for_player(player_idx, false)
 	var grid := _build_grid(engine, v, player_idx)
 	var gvec := _build_global(v, player_idx)
 	var cvec := _build_critic(engine, player_idx) if include_critic else _zero_vec(CRITIC_DIM)
@@ -237,11 +240,11 @@ static func _build_global(view: Dictionary, player_idx: int) -> PackedFloat32Arr
 	g[8] = float(int(me.get("vp_per_round", 0))) / 5.0
 	g[9] = float(int(opp.get("vp_per_round", 0))) / 5.0
 
-	g[10] = float(int(me.get("ap", 0))) / 10.0
-	g[11] = float(int(me.get("max_ap", 10))) / 10.0
-	var to: Array = view.get("turn_order", [0, 1])
-	g[12] = 1.0 if (not to.is_empty() and int(to[0]) == player_idx) else 0.0
-	g[13] = float(int(view.get("turn_order_pos", 0)))
+	# Keep the vector width stable for the desktop and bundled networks.
+	g[10] = 1.0 if view.get("order_phase") == "operations" else 0.0
+	g[11] = 1.0 if view.get("order_phase") == "attacks" else 0.0
+	g[12] = 1.0 if phase != "initiative_bid" and view.get("initiative", {}).get("winner") == player_idx else 0.0
+	g[13] = 1.0 if view.get("last_passer", -1) == enemy_idx else 0.0
 
 	var my_res: Dictionary = me.get("resources", {})
 	var my_inc: Dictionary = me.get("income", {}).get("total", {})

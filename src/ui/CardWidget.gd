@@ -16,11 +16,10 @@ var selected: bool = false
 var badge_text: String = ""
 var is_foil: bool = false
 var in_hand_tray: bool = false
-var effective_ap_cost := -1
 var base_tray_y: float = 0.0
 var tray_rest_scale := Vector2.ONE
 var base_z_idx: int = 0
-var play_state: String = "" # "", "ready", "unaffordable", "combat", "combat_counter_ready", "combat_play_ready", "combat_wait_enemy", "combat_locked"
+var play_state: String = "" # "", "ready", "combat", "combat_counter_ready", "combat_play_ready", "combat_wait_enemy", "combat_locked"
 var combat_badge_text: String = ""
 var missing_res: Dictionary = {}
 
@@ -42,6 +41,7 @@ var _hovered: bool = false
 var _hover_boost: float = 0.0
 var _hover_tw: Tween = null
 var _frame_overlay: Control = null
+var _shade: ColorRect
 var _time_seed: float = 0.0
 var _touch_started := -1
 var _touch_origin := Vector2.ZERO
@@ -104,6 +104,40 @@ func is_combat_dimmed() -> bool:
 	return in_hand_tray and play_state in ["combat_locked", "combat_wait_enemy"]
 
 
+## Keep the same hit area and art when initiative changes. Rebuild a foil's
+## layers only when crossing the boundary between animated and static art.
+func update_hand_state(is_selected: bool, state: String, badge: String, missing: Dictionary) -> bool:
+	if selected == is_selected and play_state == state and combat_badge_text == badge and missing_res == missing:
+		return false
+	var was_dimmed := is_combat_dimmed()
+	selected = is_selected
+	play_state = state
+	combat_badge_text = badge
+	missing_res = missing
+	_touch_started = -1
+	if _hover_tw != null and _hover_tw.is_valid():
+		_hover_tw.kill()
+	_hovered = false
+	_target_tilt = Vector2.ZERO
+	_target_ptr = Vector2(0.5, 0.5)
+	if was_dimmed != is_combat_dimmed() and _foil_shader_tier() > 0.01:
+		_rebuild_ui()
+		set_process(_art_holo_mat != null or _frame_holo_mat != null)
+	else:
+		_sync_hand_state()
+		_frame_overlay.queue_redraw()
+	return true
+
+
+func _sync_hand_state() -> void:
+	_shade.visible = is_combat_dimmed()
+	if _frame_holo_mat != null:
+		_frame_holo_mat.set_shader_parameter("accent_color", _rarity_border_color())
+	focus_mode = Control.FOCUS_ALL if is_combat_ready() else Control.FOCUS_NONE
+	accessibility_name = ("Play " if is_combat_ready() else "") + str(card_data.get("name", "card"))
+	tooltip_text = CombatResolver.describe_card_effect(card_data) if is_combat_ready() else ""
+
+
 func _foil_shader_tier() -> float:
 	if is_foil:
 		if _rarity == "epic":
@@ -119,7 +153,10 @@ func _foil_shader_tier() -> float:
 
 
 func _rebuild_ui() -> void:
+	# queue_free runs at the end of the frame. Detach old drawing layers
+	# before a second priority update can assign a new overlay.
 	for ch in get_children():
+		remove_child(ch)
 		ch.queue_free()
 	_art_holo_mat = null
 	_art_fg_holo_mat = null
@@ -336,16 +373,13 @@ func _rebuild_ui() -> void:
 		add_child(frame_holo)
 
 	# Cover text and trim as well as art, leaving inspection available.
-	if dimmed:
-		var shade := ColorRect.new()
-		shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		shade.color = Color(0.01, 0.02, 0.03, 0.60)
-		add_child(shade)
-	if is_combat_ready():
-		focus_mode = Control.FOCUS_ALL
-		accessibility_name = "Play " + str(card_data.get("name", "card"))
-		tooltip_text = CombatResolver.describe_card_effect(card_data)
+	if in_hand_tray:
+		_shade = ColorRect.new()
+		_shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_shade.color = Color(0.01, 0.02, 0.03, 0.60)
+		add_child(_shade)
+		_sync_hand_state()
 
 
 func _rarity_border_color() -> Color:
@@ -356,7 +390,7 @@ func _rarity_border_color() -> Color:
 			return ThemePalette.SIGNAL_RED
 		if play_state == "combat_play_ready":
 			return ThemePalette.SIGNAL_VOLT
-		if play_state == "unaffordable" or play_state == "combat_locked":
+		if play_state == "combat_locked":
 			return ThemePalette.LINE_CRISP
 	return ThemePalette.card_border(_rarity, _accent)
 
@@ -374,8 +408,6 @@ func _draw_card_graphics() -> void:
 	var font_m: Font = ThemePalette.font_mono_bold if ThemePalette.font_mono_bold != null else ThemeDB.fallback_font
 
 	# 1. Clean Smoked Carbon Gradient Fade blending Full-Bleed Art into Lower Plate
-	if play_state == "unaffordable" and not selected:
-		c.draw_rect(Rect2(3, 3, w - 6, h - 6), Color(0.02, 0.03, 0.04, 0.50), true)
 	var fade_top := h * 0.42
 	var fade_bot := h * 0.67
 	for i in range(12):
@@ -523,8 +555,8 @@ func _draw_card_graphics() -> void:
 		c.draw_rect(bar_r, Color(0.05, 0.07, 0.09, 0.95), true)
 		c.draw_rect(Rect2(bar_r.position.x, bar_r.position.y, bar_r.size.x, 2.2), b_accent, true)
 		c.draw_rect(bar_r, b_accent * Color(1, 1, 1, 0.65), false, 1.0)
-		var ap_txt := CardText.action_label(card_data, effective_ap_cost)
-		c.draw_string(font_m, Vector2(bar_r.position.x, bar_r.position.y + bar_r.size.y * 0.72), ap_txt, HORIZONTAL_ALIGNMENT_CENTER, int(bar_r.size.x), 8, b_accent.lightened(0.15))
+		var timing_text := CardText.action_label(card_data)
+		c.draw_string(font_m, Vector2(bar_r.position.x, bar_r.position.y + bar_r.size.y * 0.72), timing_text, HORIZONTAL_ALIGNMENT_CENTER, int(bar_r.size.x), 8, b_accent.lightened(0.15))
 
 
 func _has_point(point: Vector2) -> bool:

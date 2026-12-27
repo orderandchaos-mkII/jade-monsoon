@@ -867,8 +867,8 @@ func _draw_floating_plates() -> void:
 		var bar_r := Rect2(10, by + 2, w - 20, bh - 2)
 		c.draw_rect(bar_r, Color(0.05, 0.07, 0.09, 0.95), true)
 		c.draw_rect(bar_r, trim, false, 1.0)
-		var ap_txt := CardText.action_label(card_data)
-		c.draw_string(font_m, Vector2(bar_r.position.x, bar_r.position.y + bar_r.size.y * 0.72), ap_txt, HORIZONTAL_ALIGNMENT_CENTER, int(bar_r.size.x), 11 if showcase_mode else 9, trim)
+		var timing_text := CardText.action_label(card_data)
+		c.draw_string(font_m, Vector2(bar_r.position.x, bar_r.position.y + bar_r.size.y * 0.72), timing_text, HORIZONTAL_ALIGNMENT_CENTER, int(bar_r.size.x), 11 if showcase_mode else 9, trim)
 
 
 func _gui_input(event: InputEvent) -> void:

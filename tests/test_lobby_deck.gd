@@ -249,6 +249,10 @@ func _test_lobby(shared: Dictionary) -> void:
 	ui._on_net_status("Disconnected from Host.")
 	_check(not ui._ready_pending and not ui._player_deck_opt.disabled and ui._ready_btn.disabled,
 		"Leaving a pending table restores deck selection without enabling READY")
+	NetworkManager.mode = NetworkManager.Mode.CLIENT
+	NetworkManager._rpc_sync_lobby({"players": {}})
+	_check(NetworkManager.mode == NetworkManager.Mode.NONE and ui._status_lbl.text.contains("VERSION MISMATCH"),
+		"Direct IP rejects a legacy host before showing a table with incompatible rules")
 
 	# Directly inject JSON-shaped LAN advertisements. No socket is opened here.
 	var room := {"ip": "127.0.0.1", "port": 4555.0, "players": 1.0}

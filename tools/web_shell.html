@@ -181,7 +181,15 @@ $GODOT_HEAD_INCLUDE
   }
 
   let state = 'loading';
-  let readyTimer;
+  let startupTimeout;
+  function menuReady() {
+    if (state !== 'loading') return;
+    clearTimeout(startupTimeout);
+    state = 'ready';
+    statusEl.classList.add('hidden');
+    orientation.hidden = false;
+    notifyParent('jade-ready');
+  }
   function engineError(event) {
     const error = event.reason || event.error;
     // Once playing, unrelated JavaScript errors must not interrupt a match.
@@ -193,7 +201,8 @@ $GODOT_HEAD_INCLUDE
     if (state === 'failed') return;
     const inGame = state === 'ready';
     state = 'failed';
-    clearTimeout(readyTimer);
+    clearTimeout(startupTimeout);
+    window.removeEventListener('jade-menu-ready', menuReady);
     window.removeEventListener('error', engineError);
     window.removeEventListener('unhandledrejection', engineError);
     statusEl.classList.remove('hidden');
@@ -236,6 +245,7 @@ $GODOT_HEAD_INCLUDE
   }
 
   const engine = new Engine(GODOT_CONFIG);
+  window.addEventListener('jade-menu-ready', menuReady, { once: true });
   engine.startGame({
     // A damaged pack can resolve startGame() and then exit with status zero.
     onExit: function () {
@@ -258,12 +268,10 @@ $GODOT_HEAD_INCLUDE
     if (state !== 'loading') return;
     barEl.style.width = '100%';
     txtEl.textContent = 'SIGNAL LOCKED // ENTERING VESPERA-IV';
-    readyTimer = setTimeout(function () {
-      state = 'ready';
-      statusEl.classList.add('hidden');
-      orientation.hidden = false;
-      notifyParent('jade-ready');
-    }, 220);
+    // Only MainController can confirm that the first menu frame was drawn.
+    startupTimeout = setTimeout(function () {
+      showErr('The game did not finish loading its main menu.');
+    }, 90000);
   }, showErr);
 })();
 </script>

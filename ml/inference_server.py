@@ -1,8 +1,9 @@
 """Lightweight localhost binary TCP inference server for Desktop Jade Monsoon.
 
 Protocol (little-endian):
-  Request:  [u32 payload_len][i32 n_actions][f32 * GRID_SIZE][f32 * GLOBAL_DIM][f32 * n_actions * ACTION_DIM][i32 * n_actions * 4]
-  Response: [u32 payload_len=8][i32 best_action_idx][f32 win_prob_0_to_1]
+  Request:  [u32 payload_len][i32 version][i32 n_actions][f32 * GRID_SIZE][f32 * GLOBAL_DIM][f32 * n_actions * ACTION_DIM][i32 * n_actions * 4]
+  Response: [u32 payload_len=8][i32 best_action_idx][f32 v_obs]
+The signed value estimate is uncalibrated and only used for diagnostics.
 """
 
 from __future__ import annotations
@@ -13,9 +14,9 @@ import struct
 import time
 
 if __package__:
-    from .protocol import MAX_FRAME_BYTES, observation_bytes, recv_exact, unpack_observation
+    from .protocol import MAX_FRAME_BYTES, PROTOCOL_VERSION, observation_bytes, recv_exact, unpack_observation
 else:
-    from protocol import MAX_FRAME_BYTES, observation_bytes, recv_exact, unpack_observation
+    from protocol import MAX_FRAME_BYTES, PROTOCOL_VERSION, observation_bytes, recv_exact, unpack_observation
 
 
 def _predict(model, device, temperature: float, data: bytes, n_act: int) -> tuple[int, float]:
@@ -37,7 +38,7 @@ def _predict(model, device, temperature: float, data: bytes, n_act: int) -> tupl
             chosen = int(logits.argmax(dim=-1).item())
         else:
             chosen = int(Categorical(logits=logits / temperature).sample().item())
-        return chosen, 0.5 * (float(out["v_obs"].float().item()) + 1.0)
+        return chosen, float(out["v_obs"].float().item())
 
 
 def handle_client(conn: socket.socket, model, device, temperature: float) -> None:
@@ -51,30 +52,30 @@ def handle_client(conn: socket.socket, model, device, temperature: float) -> Non
         try:
             # Allow time for a human turn. A frame already in transit has a shorter budget.
             (length,) = struct.unpack("<I", recv_exact(conn, 4, time.monotonic() + 120.0))
-            if not 4 <= length <= MAX_FRAME_BYTES:
+            if not 8 <= length <= MAX_FRAME_BYTES:
                 return
             deadline = time.monotonic() + 5.0
-            (n_act,) = struct.unpack("<i", recv_exact(conn, 4, deadline))
-            if n_act <= 0 or length != 4 + observation_bytes(n_act, critic=False):
+            version, n_act = struct.unpack("<ii", recv_exact(conn, 8, deadline))
+            if version != PROTOCOL_VERSION or n_act <= 0 or length != 8 + observation_bytes(n_act, critic=False):
                 return
-            data = recv_exact(conn, length - 4, deadline)
+            data = recv_exact(conn, length - 8, deadline)
         except OSError:
             return
 
         t0 = time.perf_counter()
-        chosen, win_prob = _predict(model, device, temperature, data, n_act)
+        chosen, value = _predict(model, device, temperature, data, n_act)
         ms = (time.perf_counter() - t0) * 1000.0
         try:
             conn.settimeout(5.0)
-            conn.sendall(struct.pack("<Iif", 8, chosen, win_prob))
+            conn.sendall(struct.pack("<Iif", 8, chosen, value))
         except OSError:
             return
-        print(f"  [infer] n_act={n_act:3d} -> idx={chosen:3d} | win_prob={win_prob*100:4.1f}% | {ms:.1f}ms", flush=True)
+        print(f"  [infer] n_act={n_act:3d} -> idx={chosen:3d} | value={value:+.3f} | {ms:.1f}ms", flush=True)
 
 
 def main() -> None:
     p = argparse.ArgumentParser()
-    p.add_argument("--ckpt", type=str, default="ml/checkpoints/ppo_best.pt")
+    p.add_argument("--ckpt", type=str, default="ml/checkpoints/alternating/ppo_best.pt")
     p.add_argument("--host", type=str, default="127.0.0.1")
     p.add_argument("--port", type=int, default=5577)
     p.add_argument("--temp", type=float, default=0.05)

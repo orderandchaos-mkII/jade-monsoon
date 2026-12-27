@@ -32,7 +32,9 @@ class ColabTests(unittest.TestCase):
                 with patch("os.cpu_count", return_value=8), redirect_stdout(StringIO()) as output:
                     ppo.main([name, "--dry-run"])
                 self.assertIn(f"--updates {updates}", output.getvalue())
-                self.assertEqual(output.getvalue().count("eval_arena.py"), 2 if name == "detached" else 0)
+                self.assertIn("--preset all", output.getvalue())
+                self.assertIn("--eval-mode all", output.getvalue())
+                self.assertEqual(output.getvalue().count("eval_arena.py"), 3 if name == "detached" else 0)
             lock.assert_not_called()
 
     def test_round2_scaling_and_overrides(self):
@@ -83,6 +85,7 @@ class ColabTests(unittest.TestCase):
                 self.assertEqual(ppo.build_plan("selfplay", 4, "godot")[0][0].count(teacher), 2)
             self.assertIn(teacher, self._commands("colab_run_distill.py", {teacher})[0])
             evals = self._commands("colab_run_eval.py", {teacher, bc})
-            self.assertEqual(len(evals), 4)
+            self.assertEqual(len(evals), 6)
+            self.assertIn("campaign", evals[2])
             self.assertIn(teacher, evals[0])
             self.assertIn(bc, evals[-1])

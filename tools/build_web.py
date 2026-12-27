@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build a standalone Pages site from docs, shared fonts and a fresh Godot export."""
 
+import hashlib
 from html import escape
 import json
 import mmap
@@ -28,6 +29,10 @@ SIGNATURE_CARDS = {
 
 def render_showcase(index: Path) -> None:
     """Use live card stats for both the foil gallery and faction selector."""
+    project = (ROOT / "project.godot").read_text(encoding="utf-8")
+    version = re.search(r'^config/version="([^"]+)"$', project, re.MULTILINE)
+    if not version:
+        raise ValueError("Missing game version in project.godot")
     data = ROOT / "data"
     cards = {c["id"]: c for c in json.loads((data / "cards.json").read_text(encoding="utf-8"))["cards"]}
     factions = {f["id"]: f for f in json.loads((data / "factions.json").read_text(encoding="utf-8"))["factions"]}
@@ -46,18 +51,20 @@ def render_showcase(index: Path) -> None:
             attack=card["attack"], defense=card["defense"], hp=card["hp"],
         ))
     html = index.read_text(encoding="utf-8").replace("{{SIGNATURE_CARDS}}", "".join(gallery))
+    html = html.replace("{{GAME_VERSION}}", escape(version[1]))
     index.write_text(html.replace("{{CARD_COUNT}}", str(len(cards))), encoding="utf-8")
 
 
-def verify(site: Path) -> int:
-    """Catch partial exports, wrong templates, stale sizes and broken local links."""
+def verify_and_stamp(site: Path) -> tuple[int, str]:
+    """Check the fresh export and give the shell and game data matching cache keys."""
     site = site.resolve()
     play = site / "play"
     html = (play / "index.html").read_text(encoding="utf-8")
     config = re.search(r"const GODOT_CONFIG = (\{.*?\});", html)
     if not config or "$GODOT_" in html:
         raise ValueError("Missing Godot web shell substitutions")
-    sizes = json.loads(config[1])["fileSizes"]
+    manifest = json.loads(config[1])
+    sizes = manifest["fileSizes"]
     for filename, magic in (("index.pck", b"GDPC"), ("index.wasm", b"\0asm")):
         with (play / filename).open("rb") as stream:
             if stream.read(4) != magic or filename not in sizes:
@@ -77,6 +84,14 @@ def verify(site: Path) -> int:
     with (play / "index.pck").open("rb") as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as pack:
         if not model.startswith(b"JMNT") or pack.find(model) < 0:
             raise ValueError("Missing or stale neural_student.jmnet in index.pck")
+        revision = hashlib.sha256(pack).hexdigest()[:16]
+    # Godot uses the request URL as the size lookup key for download progress.
+    # Keep the engine filename stable while invalidating stale rules and weights.
+    url = f"index.pck?v={revision}"
+    manifest["mainPack"] = url
+    sizes[url] = sizes.pop("index.pck")
+    shell = html.replace(config[1], json.dumps(manifest, separators=(",", ":")), 1)
+    (play / "index.html").write_text(shell, encoding="utf-8")
     for source in (site / "index.html", site / "styles.css", play / "index.html"):
         for url in LOCAL_URL.findall(source.read_text(encoding="utf-8")):
             parts = urlsplit(url)
@@ -85,7 +100,7 @@ def verify(site: Path) -> int:
             target = (source.parent / parts.path).resolve()
             if site not in target.parents or not target.is_file() or not target.stat().st_size:
                 raise ValueError(f"Broken link in {source.name}: {url}")
-    return sum(sizes.values())
+    return sum(sizes.values()), revision
 
 
 def build() -> None:
@@ -114,10 +129,10 @@ def build() -> None:
         if export.returncode or re.search(r"SCRIPT ERROR:|ERROR: (?:Failed|Cannot|Could not)", export.stdout):
             print(export.stdout)
             raise RuntimeError("Godot export failed")
-        size = verify(site)
+        size, revision = verify_and_stamp(site)
         index.write_text(index.read_text(encoding="utf-8").replace(
             "{{DOWNLOAD_SIZE}}", f"{size / 1024**2:.1f} MiB"
-        ), encoding="utf-8")
+        ).replace("{{PACK_REVISION}}", revision), encoding="utf-8")
         # Keep the last working site available until the new export passes.
         previous = Path(tmp) / "previous"
         if OUTPUT.exists():

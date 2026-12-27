@@ -7,6 +7,7 @@ signal exit_to_menu
 signal exit_to_packs
 
 const Chrome = preload("res://src/ui/match/MatchChrome.gd")
+const AutoPass = preload("res://src/ui/match/AutoPass.gd")
 const HandDock = preload("res://src/ui/match/HandDock.gd")
 const SectorInspector = preload("res://src/ui/match/SectorInspector.gd")
 const InitiativeBid = preload("res://src/ui/match/InitiativeBid.gd")
@@ -42,10 +43,8 @@ var _banner_lbl: Label
 var _res_chip_lbls: Dictionary = {}
 var _res_inc_lbls: Dictionary = {}
 var _res_cell_panels: Dictionary = {}
-var _ap_rail_host: Control
-var _ap_lbl: Label
-var _ap_max_lbl: Label
-var _end_turn_btn: Button
+var _auto_pass: AutoPass
+var _pass_button: Button
 var _log_count_lbl: Label
 var _log_rtl: RichTextLabel
 var _log_frame: PanelContainer
@@ -79,7 +78,8 @@ func _ready() -> void:
 	NetworkManager.view_updated.connect(apply_view)
 	NetworkManager.action_rejected.connect(func(reason: String):
 		_combat_input_pending = false
-		_hand_dock.show_selection(view, _selected_hand_idx)
+		_auto_pass.rejected()
+		_hand_dock.show_selection(_order_view(), _selected_hand_idx)
 		_show_toast(reason)
 	)
 	NetworkManager.peer_disconnected_notice.connect(_on_peer_disconnected)
@@ -90,8 +90,8 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if _toast_timer > 0.0:
 		_toast_timer -= delta
-		if _toast_timer <= 0.0 and _toast_panel != null:
-			_toast_panel.visible = false
+		if _toast_timer <= 0.0:
+			_hide_toast()
 	if _ai_banner_timer > 0.0:
 		_ai_banner_timer -= delta
 		if _ai_banner_timer <= 0.0 and _ai_banner_panel != null:
@@ -99,18 +99,79 @@ func _process(delta: float) -> void:
 	if not view.is_empty() and view.has("players"):
 		_update_clock_display()
 
-	if not (_inspect_modal.visible or _spy_intel.visible or _forfeit_dialog.visible or _gameover_modal.visible):
+	if not _dialog_open():
 		_combat_modal.advance_summary(delta)
+		_auto_pass.advance(delta)
+
+
+func _dialog_open() -> bool:
+	return _inspect_modal.visible or _spy_intel.visible or _forfeit_dialog.visible or _gameover_modal.visible
+
+
+func _pass_turn() -> void:
+	if _pass_button.disabled or _dialog_open():
+		return
+	NoirAudio.play_sfx("click")
+	_clear_selection()
+	NetworkManager.send_match_action({"type": "PASS"})
+
+
+func _order_view() -> Dictionary:
+	# Keep inspection available during the cancel window, but block new orders.
+	if not _auto_pass.passing():
+		return view
+	var waiting := view.duplicate()
+	waiting["active_player"] = -1
+	return waiting
+
+
+func _on_auto_pass_changed() -> void:
+	if _auto_pass.passing():
+		_clear_selection()
+	_refresh_pass_button()
+	_hand_dock.refresh(_order_view(), _selected_hand_idx, int(view.get("spy_intel_rounds", 0)))
+	if _inspector.inspected_key != "":
+		_refresh_inspector(_inspector.inspected_key)
+
+
+func _refresh_pass_button() -> void:
+	var my_turn: bool = view.phase == "action" and view.active_player == view.viewer
+	_pass_button.disabled = not my_turn or _auto_pass.passing()
+	_pass_button.tooltip_text = ""
+	if _auto_pass.visible:
+		var closes: bool = int(view.last_passer) >= 0
+		_pass_button.tooltip_text = "Pass once. Two consecutive passes end %s. The first passer gets initiative." % str(view.order_phase).capitalize()
+		if _auto_pass.passing():
+			_pass_button.text = "AUTO PASSING  »"
+		elif my_turn:
+			_pass_button.text = "[P]  PASS & END" if closes else "[P]  PASS"
+		else:
+			_pass_button.text = "YOU PASSED" if closes else "STANDBY"
+	else:
+		_pass_button.text = "[P]  PASS" if my_turn else "STANDBY"
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and view.get("phase") == "action" and not _dialog_open():
+		var key: Key = event.get_keycode_with_modifiers()
+		if key == KEY_P:
+			_pass_turn()
+		elif key == KEY_A and _auto_pass.visible:
+			_auto_pass.toggle(AutoPass.Mode.ALL)
+		elif key == KEY_N and _auto_pass.visible:
+			_auto_pass.toggle(AutoPass.Mode.NO_ACTIONS)
+		else:
+			key = KEY_NONE
+		if key != KEY_NONE:
+			get_viewport().set_input_as_handled()
+			return
 	if not event.is_action_pressed("ui_cancel") or _inspect_modal.visible or _gameover_modal.visible:
 		return
 	if _spy_intel.visible:
 		_spy_intel.hide()
 	elif _pending_mode != "" or _selected_hand_idx >= 0 or _selected_army_id != "":
 		_clear_selection()
-		_hand_dock.show_selection(view, _selected_hand_idx)
+		_hand_dock.show_selection(_order_view(), _selected_hand_idx)
 	else:
 		return
 	get_viewport().set_input_as_handled()
@@ -396,40 +457,17 @@ func _build_ui() -> void:
 
 	top_left.add_child(Chrome.vertical_rule(ThemePalette.LINE_CRISP))
 
-	var ap_pad := MarginContainer.new()
-	ap_pad.add_theme_constant_override("margin_left", 10)
-	ap_pad.add_theme_constant_override("margin_right", 10)
-	ap_pad.add_theme_constant_override("margin_top", 4)
-	ap_pad.add_theme_constant_override("margin_bottom", 4)
-	top_left.add_child(ap_pad)
-	_top_bar_dim_nodes.append(ap_pad)
+	var pass_pad := MarginContainer.new()
+	pass_pad.add_theme_constant_override("margin_left", 10)
+	pass_pad.add_theme_constant_override("margin_right", 10)
+	pass_pad.add_theme_constant_override("margin_top", 4)
+	pass_pad.add_theme_constant_override("margin_bottom", 4)
+	top_left.add_child(pass_pad)
+	_top_bar_dim_nodes.append(pass_pad)
 
-	var ap_hb := HBoxContainer.new()
-	ap_hb.add_theme_constant_override("separation", 9)
-	ap_hb.alignment = BoxContainer.ALIGNMENT_CENTER
-	ap_pad.add_child(ap_hb)
-
-	var ap_read_vb := VBoxContainer.new()
-	ap_read_vb.custom_minimum_size = Vector2(44, 0)
-	ap_read_vb.alignment = BoxContainer.ALIGNMENT_CENTER
-	ap_read_vb.add_theme_constant_override("separation", -2)
-	ap_hb.add_child(ap_read_vb)
-
-	_ap_lbl = Label.new()
-	_ap_lbl.text = "00"
-	_ap_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	ThemePalette.style_title_label(_ap_lbl, 31, ThemePalette.SIGNAL_VOLT)
-	_ap_lbl.remove_theme_color_override("font_shadow_color")
-	ap_read_vb.add_child(_ap_lbl)
-
-	_ap_max_lbl = Label.new()
-	_ap_max_lbl.text = "/10 AP"
-	_ap_max_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	ThemePalette.style_mono_label(_ap_max_lbl, 8, ThemePalette.TEXT_MUTED, true)
-	ap_read_vb.add_child(_ap_max_lbl)
-
-	_ap_rail_host = CenterContainer.new()
-	ap_hb.add_child(_ap_rail_host)
+	_auto_pass = AutoPass.new()
+	_auto_pass.mode_changed.connect(_on_auto_pass_changed)
+	pass_pad.add_child(_auto_pass)
 
 	top_root.add_child(Chrome.vertical_rule(ThemePalette.LINE_BRIGHT))
 
@@ -446,18 +484,14 @@ func _build_ui() -> void:
 	tr_hb.add_theme_constant_override("separation", 6)
 	top_right.add_child(tr_hb)
 
-	_end_turn_btn = Button.new()
-	_end_turn_btn.text = "END PHASE  ▶"
-	_end_turn_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_end_turn_btn.custom_minimum_size = Vector2(0, 42)
-	ThemePalette.apply_solid_cta_button(_end_turn_btn, ThemePalette.SIGNAL_VOLT)
-	_end_turn_btn.add_theme_font_size_override("font_size", 19)
-	_end_turn_btn.pressed.connect(func():
-		NoirAudio.play_sfx("click")
-		_clear_selection()
-		NetworkManager.send_match_action({"type": "END_ACTION_PHASE"})
-	)
-	tr_hb.add_child(_end_turn_btn)
+	_pass_button = Button.new()
+	_pass_button.text = "STANDBY"
+	_pass_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_pass_button.custom_minimum_size = Vector2(0, 42)
+	ThemePalette.apply_solid_cta_button(_pass_button, ThemePalette.SIGNAL_VOLT)
+	_pass_button.add_theme_font_size_override("font_size", 19)
+	_pass_button.pressed.connect(_pass_turn)
+	tr_hb.add_child(_pass_button)
 
 	var quit_btn := Button.new()
 	quit_btn.text = "✕"
@@ -778,13 +812,18 @@ func _sync_focus() -> void:
 
 func apply_view(new_view: Dictionary) -> void:
 	var prev_round := int(view.get("round", 0))
+	var order_changed: bool = new_view.get("order_id") != view.get("order_id")
+	if view.get("phase") == "combat_priority":
+		# Card hints apply to one response window, including the other side's turn.
+		_hide_toast()
 	view = new_view
+	_auto_pass.refresh(view)
 	_combat_input_pending = false
 	var viewer := int(view["viewer"])
 	var me: Dictionary = view["players"][viewer]
 	var opp: Dictionary = view["players"][1 - viewer]
 	var phase := str(view["phase"])
-	if phase == "initiative_bid" and int(view["round"]) != prev_round:
+	if order_changed or (phase == "initiative_bid" and int(view["round"]) != prev_round):
 		_clear_selection()
 
 	_board.supplied_hexes = MatchEngine.compute_supplied_hexes_for_state(view, viewer)
@@ -817,7 +856,7 @@ func apply_view(new_view: Dictionary) -> void:
 			_vp_rate_lbl.text = "0/R"
 			_vp_rate_lbl.add_theme_color_override("font_color", ThemePalette.TEXT_FAINT)
 	if _vp_pad != null:
-		_vp_pad.tooltip_text = "MAJORITY VP EXTRACTION — First to %d VP wins!\n• You: %d VP (%d Groves held → +%d VP/round)\n• Opponent: %d VP (%d Groves held → +%d VP/round)\nMajority Rule: Only the player holding MORE ★ Resin Groves at Upkeep scores the difference (e.g. 3–2 = +1 VP, 4–1 = +3 VP, 2–2 tie = 0 VP)!" % [
+		_vp_pad.tooltip_text = "FIRST TO %d VP WINS\nYou · %d VP · %d groves · +%d VP/round\nOpponent · %d VP · %d groves · +%d VP/round\n\nAt upkeep, score 1 VP for each grove\nyou hold above your opponent’s total." % [
 			tgt_vp, my_vp, my_groves_cnt, my_vp_rate, opp_vp, opp_groves_cnt, opp_vp_rate
 		]
 	Chrome.clear(_vp_bar_host)
@@ -849,17 +888,9 @@ func apply_view(new_view: Dictionary) -> void:
 			var rpanel: PanelContainer = _res_cell_panels[rk]
 			var rname := str(rk).capitalize()
 			var dis_note := "\n• Offline Collectors: %d (sabotaged)" % dis_cols if dis_cols > 0 else ""
-			rpanel.tooltip_text = "%s: %d  (+%d / round at Upkeep)\n• HQ Base Production: +%d / round\n• Active Collectors (%d): +%d / round%s\nTip: Deploy Collector facilities on supplied resource hexes to harvest Node Yield + 1 every round, or play 0-AP Supply Drop cards for instant bursts." % [
+			rpanel.tooltip_text = "%s: %d  (+%d / round at Upkeep)\n• HQ Base Production: +%d / round\n• Active Collectors (%d): +%d / round%s\nTip: Deploy Collector facilities on supplied resource hexes to harvest Node Yield + 1 every round, or play Supply Drop cards for instant bursts." % [
 				rname.to_upper(), ramt, rrate, hq_r, act_cols, col_r, dis_note
 			]
-
-	var cur_ap: int = int(me["ap"])
-	var max_ap: int = int(me["max_ap"])
-	_ap_lbl.text = "%02d" % cur_ap
-	_ap_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_VOLT if cur_ap > 0 else ThemePalette.TEXT_FAINT)
-	_ap_max_lbl.text = "/%02d AP" % max_ap
-	Chrome.clear(_ap_rail_host)
-	_ap_rail_host.add_child(GraphicChrome.make_ap_pip_bar(cur_ap, max_ap))
 
 	# Active Phase Signal Banner
 	var my_turn: bool = phase == "action" and int(view["active_player"]) == viewer
@@ -898,35 +929,28 @@ func apply_view(new_view: Dictionary) -> void:
 		_phase_sub_lbl.text = "DEBRIEF"
 		_banner_lbl.text = "MATCH COMPLETE"
 		_banner_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_VOLT)
-	elif my_turn:
-		pp_sb.bg_color = ThemePalette.SIGNAL_VOLT
-		_phase_pill_lbl.text = "ACTIVE"
-		_phase_pill_lbl.add_theme_color_override("font_color", ThemePalette.BG_CARBON)
-		if contested_cnt > 0:
-			_phase_sub_lbl.text = "%d CONTESTED" % contested_cnt
-		else:
-			_phase_sub_lbl.text = ""
-		_banner_lbl.text = "YOUR ACTION PHASE"
-		_banner_lbl.add_theme_color_override("font_color", ThemePalette.BONE_WHITE)
 	else:
-		pp_sb.bg_color = ThemePalette.SIGNAL_AMBER
-		_phase_pill_lbl.text = "OPPONENT"
-		_phase_pill_lbl.add_theme_color_override("font_color", ThemePalette.BG_CARBON)
-		_phase_sub_lbl.text = "LIVE MOVES"
-		_banner_lbl.text = str(opp["name"]).to_upper()
-		_banner_lbl.add_theme_color_override("font_color", ThemePalette.AMBER_LIGHT)
+		pp_sb.bg_color = ThemePalette.SIGNAL_VOLT if my_turn else ThemePalette.SIGNAL_AMBER
+		_phase_pill_lbl.text = "YOUR TURN" if my_turn else "OPPONENT"
+		if int(view.last_passer) >= 0:
+			_phase_sub_lbl.text = "FOE PASSED" if my_turn else "YOU PASSED"
+		elif my_turn and not view.get("order_options", {}).get("can_act", true):
+			_phase_sub_lbl.text = "NO ACTIONS"
+		else:
+			_phase_sub_lbl.text = "ONE ORDER" if view.order_phase == "operations" else "%d CONTESTED" % contested_cnt
+		_banner_lbl.text = str(view.order_phase).to_upper()
+		_banner_lbl.add_theme_color_override("font_color", ThemePalette.BONE_WHITE if my_turn else ThemePalette.AMBER_LIGHT)
 	_banner_lbl.tooltip_text = _banner_lbl.text
 	_phase_sub_lbl.visible = (_phase_sub_lbl.text != "")
 	_phase_pill_panel.add_theme_stylebox_override("panel", pp_sb)
 
-	_end_turn_btn.disabled = not my_turn
-	_end_turn_btn.text = "END PHASE  ▶" if my_turn else "STANDBY"
+	_refresh_pass_button()
 
 	var intel_open := _spy_intel.visible
 	var intel_rounds := _spy_intel.refresh(view)
 	if intel_open and intel_rounds == 0:
 		_inspect_modal.close()
-	_hand_dock.refresh(view, _selected_hand_idx, intel_rounds)
+	_hand_dock.refresh(_order_view(), _selected_hand_idx, intel_rounds)
 
 	# Structured Telemetry Feed
 	var raw_log: Array = view.get("log", [])
@@ -960,6 +984,7 @@ func _close_dialogs() -> void:
 
 
 func _on_peer_disconnected(reason: String) -> void:
+	_auto_pass.hide()
 	_close_dialogs()
 	_gameover_modal.disconnected(reason)
 
@@ -967,7 +992,7 @@ func _on_peer_disconnected(reason: String) -> void:
 func _refresh_inspector(tile_key: String) -> void:
 	if _inspector.inspected_key != tile_key:
 		_sector_scroll.scroll_vertical = 0
-	_inspector.refresh(view, tile_key, _board.supplied_hexes.has(tile_key))
+	_inspector.refresh(_order_view(), tile_key, _board.supplied_hexes.has(tile_key))
 
 
 func _enter_silo_mode(tile_key: String) -> void:
@@ -975,28 +1000,20 @@ func _enter_silo_mode(tile_key: String) -> void:
 	var viewer := int(view["viewer"])
 	var player: Dictionary = view["players"][viewer]
 	var tiles: Dictionary = view["map"]["tiles"]
-	if int(player["ap"]) < 1 or int(player["resources"].get("juice", 0)) < 1:
-		_show_toast("Silo bombardment requires 1 AP and 1 Juice.")
+	if int(player["resources"].get("juice", 0)) < 1:
+		_show_toast("Silo bombardment requires 1 Juice.")
 		return
 	if MatchEngine.is_tile_smoked(tiles[tile_key]):
 		_show_toast("Smoke blocks this silo's targeting.")
 		return
 
 	var origin := HexMath.parse_key(tile_key)
-	var visible: Dictionary = view.get("visible_keys", {})
-	var enemy := 1 - viewer
 	for key in tiles:
 		var distance := HexMath.distance(origin, HexMath.parse_key(key))
-		if distance < MatchEngine.ARTILLERY_MIN_RANGE or distance > MatchEngine.SILO_BOMBARD_RANGE:
-			continue
-		_board.range_highlights[key] = true
-		if MatchEngine.is_tile_smoked(tiles[key]):
-			continue
-		var army_id := _find_view_army_at(key, enemy)
-		var ground := army_id != "" and not MatchEngine.is_flying_army(view["armies"][army_id])
-		var fac: Dictionary = tiles[key].get("facility", {})
-		if ground or (int(fac.get("owner", -1)) == enemy and FogOfWar.facility_spotted(fac, key, visible)):
-			_board.covert_highlights[key] = true
+		if distance >= MatchEngine.ARTILLERY_MIN_RANGE and distance <= MatchEngine.SILO_BOMBARD_RANGE:
+			_board.range_highlights[key] = true
+	for key in view.get("order_options", {}).get("silos", {}).get(tile_key, {}):
+		_board.covert_highlights[key] = true
 	if _board.covert_highlights.is_empty():
 		_board.clear_highlights()
 		_show_toast("No spotted ground targets within silo range.")
@@ -1024,9 +1041,7 @@ func _clear_selection() -> void:
 	_selected_army_id = ""
 	_pending_mode = ""
 	_board.clear_highlights()
-	if _toast_panel != null:
-		_toast_panel.visible = false
-		_toast_timer = 0.0
+	_hide_toast()
 	_refresh_tutorial_overlay()
 
 
@@ -1073,10 +1088,10 @@ func _on_hand_card_clicked(card: Dictionary, idx: int) -> void:
 			_show_toast(str(tst.get("reject_hint", "Follow the highlighted tutorial move.")))
 			return
 
+	var hand: Array = view["players"][viewer]["hand"]
+	if idx < 0 or idx >= hand.size() or hand[idx] != card:
+		return
 	if phase == "combat_priority":
-		var hand: Array = view["players"][viewer]["hand"]
-		if idx < 0 or idx >= hand.size() or hand[idx] != card:
-			return
 		var combat: Dictionary = view.get("combat", {})
 		var prio_side := str(combat.get("awaiting_priority", ""))
 		var prio_player := int(combat.get("defender_idx", -1)) if prio_side == "defender" else int(combat.get("attacker_idx", -1))
@@ -1092,9 +1107,9 @@ func _on_hand_card_clicked(card: Dictionary, idx: int) -> void:
 			return
 		# Crystal-clear explanation why this card isn't legal at this exact beat
 		if ct_c != "tactic" and ct_c != "event":
-			_show_toast("[%s] DEPLOYS DURING YOUR ACTION PHASE — ONLY EVENTS & TACTICS PLAY ON THE COMBAT STACK." % str(card.get("name", "CARD")).to_upper())
+			_show_toast("[%s] DEPLOYS DURING OPERATIONS — ONLY EVENTS & TACTICS PLAY ON THE COMBAT STACK." % str(card.get("name", "CARD")).to_upper())
 		elif timing_c == "action_op":
-			_show_toast("[%s] IS AN ACTION-PHASE OPERATION — PLAY IT DURING YOUR MAIN ACTION PHASE." % str(card.get("name", "CARD")).to_upper())
+			_show_toast("[%s] CAN ONLY BE PLAYED DURING OPERATIONS." % str(card.get("name", "CARD")).to_upper())
 		elif not MatchEngine.can_afford(my_res, card.get("cost", {})):
 			_show_toast("INSUFFICIENT RESOURCES FOR [%s] (REQUIRES %s)." % [str(card.get("name", "CARD")).to_upper(), CardDB.format_cost(card.get("cost", {}))])
 		elif timing_c == "counter":
@@ -1111,12 +1126,32 @@ func _on_hand_card_clicked(card: Dictionary, idx: int) -> void:
 			_show_toast("[%s] CANNOT BE PLAYED IN THIS COMBAT WINDOW." % str(card.get("name", "CARD")).to_upper())
 		return
 
+	if _auto_pass.passing():
+		_show_toast("Turn off Auto Pass to give an order.")
+		return
+	if view.get("order_phase") == "attacks":
+		_show_toast("Select an army or a silo to attack. Cards are available in Operations or combat.")
+		return
 	if phase != "action" or int(view.get("active_player", -1)) != viewer:
-		_show_toast("Wait for your Action Phase (or Combat Stack Priority for Events/Tactics).")
+		_show_toast("Wait for your turn or a combat response window.")
 		return
 
 	var ct := str(card.get("card_type", ""))
 	var timing := str(card.get("timing", ""))
+	if not view.get("order_options", {}).get("cards", {}).has(card.get("id", "")):
+		if ct == "tactic" or (ct == "event" and timing not in ["action_or_pre", "action_op"] and not MatchEngine.is_smoke_cover_card(card)):
+			_show_toast("Hold [%s] for a combat response window." % card.name)
+		elif not MatchEngine.can_afford(view.players[viewer].resources, card.get("cost", {})):
+			_show_toast("Insufficient resources for [%s]. Requires %s." % [card.name, CardDB.format_cost(card.get("cost", {}))])
+		elif ct == "tech" and not MatchEngine.can_attach_tech(view, viewer):
+			_show_toast("A second Tech this round needs a Lab or Scientist.")
+		elif card.get("facility_kind") == "collector":
+			_show_toast("A collector needs an open, supplied resource node.")
+		elif ct == "facility" and MatchEngine.is_fob_kind(str(card.get("facility_kind", ""))):
+			_show_toast("Build beside a friendly unit at least two hexes from HQ.")
+		else:
+			_show_toast("No legal target for [%s]." % card.name)
+		return
 	if _selected_hand_idx == idx:
 		if _pending_mode == "supply_drop":
 			NoirAudio.play_sfx("deploy")
@@ -1129,7 +1164,7 @@ func _on_hand_card_clicked(card: Dictionary, idx: int) -> void:
 			NetworkManager.send_match_action({"type": "PLAY_OPERATION", "card_index": idx})
 			return
 		_clear_selection()
-		_hand_dock.show_selection(view, _selected_hand_idx)
+		_hand_dock.show_selection(_order_view(), _selected_hand_idx)
 		return
 
 	_selected_hand_idx = idx
@@ -1141,71 +1176,34 @@ func _on_hand_card_clicked(card: Dictionary, idx: int) -> void:
 		var hq_key := str(view["players"][viewer].get("hq_key", ""))
 		if hq_key != "":
 			_board.deploy_highlights[hq_key] = true
-		_show_toast("CLICK CARD AGAIN OR CLICK HQ TO CALL SUPPLY DROP [%s] (0 AP)." % str(card["name"]))
+		_show_toast("CLICK CARD AGAIN OR CLICK HQ TO CALL SUPPLY DROP [%s]." % str(card["name"]))
 	elif ct == "event" and timing == "action_op":
 		_pending_mode = "operation"
 		var hq_key_op := str(view["players"][viewer].get("hq_key", ""))
 		if hq_key_op != "":
 			_board.deploy_highlights[hq_key_op] = true
-		_show_toast("CLICK CARD AGAIN OR CLICK HQ TO EXECUTE OPERATION [%s] (%d AP)." % [str(card["name"]), int(card.get("ap_cost", 1))])
-	elif ct == "tactic" or ct == "event":
-		if MatchEngine.is_smoke_cover_card(card):
-			_pending_mode = "smoke_card"
-			for tk_sc in view["map"]["tiles"].keys():
-				var ts_c: Dictionary = view["map"]["tiles"][tk_sc]
-				if str(ts_c.get("fog", "unexplored")) != "unexplored" and not MatchEngine.is_tile_smoked(ts_c):
-					_board.covert_highlights[tk_sc] = true
-			_show_toast("CLICK ANY HIGHLIGHTED HEX TO DROP SMOKE COVER (0AP · BLOCKS RNG 2+) — OR HOLD FOR COMBAT EXTRACTION.")
-		else:
-			_pending_mode = ""
-			var cname_up := str(card["name"]).to_upper()
-			if timing == "counter":
-				_show_toast("HOLD [%s] FOR COMBAT — LIGHTS UP AUTOMATICALLY WHEN AN ENEMY CASTS ON THE STACK (0 AP)." % cname_up)
-			elif timing == "pre_combat":
-				_show_toast("HOLD [%s] FOR COMBAT — PLAYS IN PRE-COMBAT BEFORE ENGAGEMENT DICE ROLL (0 AP)." % cname_up)
-			elif timing == "any_stack":
-				_show_toast("HOLD [%s] FOR COMBAT — PLAYS IN ANY COMBAT STACK WINDOW (0 AP)." % cname_up)
-			else:
-				_show_toast("HOLD [%s] FOR COMBAT — PLAYS AFTER ENGAGEMENT DICE ROLL TO SHIFT DAMAGE (0 AP)." % cname_up)
+		_show_toast("CLICK CARD AGAIN OR CLICK HQ TO EXECUTE OPERATION [%s]." % card["name"])
+	elif MatchEngine.is_smoke_cover_card(card):
+		_pending_mode = "smoke_card"
+		for tk_sc in view["map"]["tiles"].keys():
+			var ts_c: Dictionary = view["map"]["tiles"][tk_sc]
+			if str(ts_c.get("fog", "unexplored")) != "unexplored" and not MatchEngine.is_tile_smoked(ts_c):
+				_board.covert_highlights[tk_sc] = true
+		_show_toast("CLICK ANY HIGHLIGHTED HEX TO DROP SMOKE COVER (BLOCKS RNG 2+) — OR HOLD FOR COMBAT EXTRACTION.")
 	elif ct == "tech":
 		_pending_mode = "tech"
 		for aid in view["armies"].keys():
 			var a: Dictionary = view["armies"][aid]
 			if int(a["owner"]) == viewer:
 				_board.deploy_highlights[HexMath.key(Vector2i(int(a["x"]), int(a["y"])))] = true
-		var ap := MatchEngine.tech_ap_cost(view, viewer, card)
-		if _board.deploy_highlights.is_empty():
-			_pending_mode = ""
-			_show_toast("Deploy an army before attaching Tech.")
-		elif int(view["players"][viewer]["ap"]) < ap:
-			_pending_mode = ""
-			_board.clear_highlights()
-			var hint := " A Lab or Scientist waives the extra AP." if ap > int(card.get("ap_cost", 1)) else ""
-			_show_toast("Attaching [%s] costs %d AP." % [card["name"], ap] + hint)
-		else:
-			_show_toast("Select a highlighted army to attach [%s] (%d AP)." % [card["name"], ap])
+		_show_toast("Select a highlighted army to attach [%s]." % card["name"])
 	else:
 		_pending_mode = "deploy"
 		_highlight_deploy_hexes(card)
-		if ct == "facility" and MatchEngine.is_fob_kind(str(card.get("facility_kind", ""))):
-			if _board.deploy_highlights.is_empty():
-				_show_toast("No open site. Build beside a friendly unit at least two hexes from HQ.")
-				_pending_mode = ""
-			else:
-				_show_toast("SELECT A HIGHLIGHTED HEX (1 HEX FROM AN ADVANCED UNIT) TO BUILD [%s]." % str(card["name"]).to_upper())
-		elif _board.deploy_highlights.is_empty() and _board.embark_highlights.is_empty():
-			_pending_mode = ""
-			if card.get("facility_kind") == "collector":
-				_show_toast("A collector needs an open, supplied resource node.")
-			else:
-				_show_toast("No legal site for [%s]. Check supply and occupied hexes." % card["name"])
-		else:
-			_show_toast("Select a highlighted hex to deploy [%s]." % str(card["name"]))
+		_show_toast("Select a highlighted hex to deploy [%s]." % card["name"])
 
-	if _pending_mode == "":
-		_selected_hand_idx = -1
 	_board.queue_redraw()
-	_hand_dock.show_selection(view, _selected_hand_idx)
+	_hand_dock.show_selection(_order_view(), _selected_hand_idx)
 	_refresh_tutorial_overlay()
 
 
@@ -1250,11 +1248,11 @@ func _on_hex_clicked(tile_key: String, button_index: int) -> void:
 	if view.is_empty():
 		return
 	var viewer := int(view["viewer"])
-	var my_turn: bool = view["phase"] == "action" and int(view["active_player"]) == viewer
+	var my_turn: bool = view["phase"] == "action" and int(view["active_player"]) == viewer and not _auto_pass.passing()
 
 	if button_index == MOUSE_BUTTON_RIGHT:
 		_clear_selection()
-		_hand_dock.show_selection(view, _selected_hand_idx)
+		_hand_dock.show_selection(_order_view(), _selected_hand_idx)
 		return
 
 	if NetworkManager.is_tutorial_active() and my_turn:
@@ -1282,7 +1280,7 @@ func _on_hex_clicked(tile_key: String, button_index: int) -> void:
 				NoirAudio.play_sfx("error")
 				_show_toast(str(tst_h.get("reject_hint", "Click the highlighted Enclave hex, then click [BRIBE ENCLAVE].")))
 				return
-		elif htype == "MOVE_ARMY":
+		elif htype in ["MOVE_ARMY", "STAGE_ATTACK"]:
 			var req_fk := str(hall.get("from_key", ""))
 			var req_tk2 := str(hall.get("target_key", ""))
 			if _pending_mode == "move" and tile_key == req_tk2:
@@ -1380,11 +1378,11 @@ func _on_hex_clicked(tile_key: String, button_index: int) -> void:
 		NoirAudio.play_sfx("combat" if is_atk_click else "move")
 		var aid := _selected_army_id
 		_clear_selection()
-		var act_type := "MOVE_ARMY" if (not is_atk_click or NetworkManager.is_tutorial_active()) else "STAGE_ATTACK"
+		var act_type := "STAGE_ATTACK" if is_atk_click else "MOVE_ARMY"
 		NetworkManager.send_match_action({"type": act_type, "army_id": aid, "target_key": tile_key})
 		return
 
-	if my_turn and _pending_mode == "move" and _selected_army_id != "" and view["armies"].has(_selected_army_id):
+	if my_turn and view.get("order_phase") == "attacks" and _pending_mode == "move" and _selected_army_id != "" and view["armies"].has(_selected_army_id):
 		var sel_a: Dictionary = view["armies"][_selected_army_id]
 		var ea_blk_id := _find_view_army_at(tile_key, 1 - viewer)
 		var tb_blk: Dictionary = view["map"]["tiles"][tile_key]
@@ -1400,7 +1398,7 @@ func _on_hex_clicked(tile_key: String, button_index: int) -> void:
 				return
 
 	_clear_selection()
-	_hand_dock.show_selection(view, _selected_hand_idx)
+	_hand_dock.show_selection(_order_view(), _selected_hand_idx)
 	_refresh_inspector(tile_key)
 
 	var my_aid := _find_view_army_at(tile_key, viewer)
@@ -1408,19 +1406,17 @@ func _on_hex_clicked(tile_key: String, button_index: int) -> void:
 		_refresh_tutorial_overlay()
 	if my_turn and my_aid != "":
 		var my_army: Dictionary = view["armies"][my_aid]
-		var has_cargo: bool = not my_army.get("cargo", []).is_empty()
 		if str(my_army.get("committed_to", "")) != "":
-			if has_cargo:
-				_show_toast("ATTACKING [%s] — YOU CAN STILL UNLOAD EMBARKED TROOPS (0 AP) FROM THE INSPECTOR!" % str(my_army["committed_to"]))
-			else:
-				_show_toast("UNIT COMMITTED TO ATTACKING [%s] — RESOLVES IN COMBAT PHASE." % str(my_army["committed_to"]))
+			_show_toast("Unit committed to [%s]. The battle resolves after Attacks." % my_army["committed_to"])
 		else:
 			_selected_army_id = my_aid
 			_pending_mode = "move"
 			_highlight_army_moves(my_aid)
 			if _board.move_highlights.is_empty() and _board.embark_highlights.is_empty() and _board.attack_highlights.is_empty():
-				if bool(my_army.get("moved_this_round", false)):
-					_show_toast("ALREADY MOVED — NO ENEMIES IN ATTACK RANGE.")
+				if view.get("order_phase") == "attacks":
+					_show_toast("No eligible attack from this sector.")
+				else:
+					_show_toast("No move available. Check unit orders or wait for Attacks.")
 			if NetworkManager.is_tutorial_active():
 				var tst_m := NetworkManager.tutorial.get_current_step()
 				var req_mt := str(tst_m.get("allowed", {}).get("target_key", ""))
@@ -1448,44 +1444,26 @@ func _highlight_army_moves(army_id: String) -> void:
 	var height := int(view["map"]["height"])
 	var tiles: Dictionary = view["map"]["tiles"]
 
-	var max_rng := MatchEngine.get_army_attack_range(army)
-	var direct_rng := MatchEngine.get_army_direct_range(army)
-	var indirect_rng := MatchEngine.get_army_indirect_range(army)
-	var min_vis_rng := MatchEngine.ARTILLERY_MIN_RANGE if (direct_rng == 0 and indirect_rng > 0) else 1
-	var vis_keys_v: Dictionary = view.get("visible_keys", {})
-	var abk_v := MatchEngine.build_visible_armies_by_key(view["armies"])
-	var att_is_fly := MatchEngine.is_flying_army(army)
-	if str(army.get("committed_to", "")) == "" and not bool(army.get("smoked_this_round", false)) and not bool(army.get("cloaked_this_round", false)) and int(view["players"][viewer].get("ap", 0)) >= 1:
-		if max_rng >= 2 and min_vis_rng <= 1:
-			_board.range_highlights[HexMath.key(start)] = true
-		for pos in HexMath.hexes_in_radius(start, max_rng, width, height):
-			var dist := HexMath.distance(start, pos)
-			if dist <= 0 or dist > max_rng:
-				continue
-			var tk := HexMath.key(pos)
-			if max_rng >= 2 and dist >= min_vis_rng:
-				_board.range_highlights[tk] = true
-			var t: Dictionary = tiles[tk]
-			var ea_id := _find_view_army_at(tk, enemy)
-			var has_ea: bool = ea_id != ""
-			var has_ef: bool = not t.get("facility", {}).is_empty() and int(t["facility"].get("owner", -1)) == enemy
-			var has_enc: bool = not t.get("enclave", {}).is_empty()
-			if dist >= 2:
-				# Standoff fire requires active spotter visibility (detected army or currently visible facility/enclave)
-				has_ef = has_ef and vis_keys_v.has(tk)
-				has_enc = has_enc and vis_keys_v.has(tk)
-			if has_ea or has_ef or has_enc:
-				var tgt_a_v: Dictionary = view["armies"][ea_id] if has_ea else {}
-				var los_v := MatchEngine.check_attack_los(tiles, abk_v, army, tk, tgt_a_v)
-				if not bool(los_v["ok"]):
-					continue
-				var tgt_f_v: Dictionary = t["facility"] if has_ef else {}
-				var tgt_e_v: Dictionary = t["enclave"] if has_enc else {}
-				var is_out := MatchEngine.defender_is_outranged(tgt_a_v, tgt_f_v, tgt_e_v, dist, att_is_fly)
-				_board.attack_highlights[tk] = {"distance": dist, "outranged": is_out}
+	if view.get("order_phase") == "attacks":
+		# Draw the weapon's reach separately from the host's legal, spotted targets.
+		if not army.get("smoked_this_round", false) and not army.get("cloaked_this_round", false) and army.get("committed_to", "") == "":
+			var max_rng := MatchEngine.get_army_attack_range(army)
+			if max_rng >= 2:
+				var indirect_only := MatchEngine.get_army_direct_range(army) == 0 and MatchEngine.get_army_indirect_range(army) > 0
+				for pos in HexMath.hexes_in_radius(start, max_rng, width, height):
+					if not indirect_only or HexMath.distance(start, pos) >= MatchEngine.ARTILLERY_MIN_RANGE:
+						_board.range_highlights[HexMath.key(pos)] = true
+			var flying := MatchEngine.is_flying_army(army)
+			for key in view.get("order_options", {}).get("attacks", {}).get(army_id, {}):
+				var target: Dictionary = tiles[key]
+				var defender: Dictionary = view.armies.get(_find_view_army_at(key, enemy), {})
+				var distance := HexMath.distance(start, HexMath.parse_key(key))
+				var outranged := MatchEngine.defender_is_outranged(defender, target.facility, target.enclave, distance, flying)
+				_board.attack_highlights[key] = {"distance": distance, "outranged": outranged}
+		_board.queue_redraw()
+		return
 
-	# Movement & embark destinations
-	if bool(army.get("moved_this_round", false)) or bool(army.get("unloaded_this_round", false)) or str(army.get("committed_to", "")) != "":
+	if view.get("order_phase") != "operations" or army.get("moved_this_round", false) or army.get("unloaded_this_round", false) or army.get("committed_to", "") != "":
 		_board.queue_redraw()
 		return
 
@@ -1590,7 +1568,7 @@ func _enter_unload_mode(army_id: String, army: Dictionary, cargo_idx: int) -> vo
 		_show_toast("NO FREE ADJACENT HEX TO UNLOAD TROOPS.")
 		_clear_selection()
 	else:
-		_show_toast("CLICK ANY [▲ DROP] HEX TO UNLOAD TROOPS (0 AP — READY TO ATTACK!).")
+		_show_toast("CLICK ANY [▲ DROP] HEX TO UNLOAD TROOPS (READY TO ATTACK!).")
 	_board.queue_redraw()
 
 
@@ -1636,7 +1614,7 @@ func _enter_smoke_mode(army_id: String, army: Dictionary) -> void:
 		if p != origin and not MatchEngine.is_tile_smoked(tiles[pk]):
 			_board.covert_highlights[pk] = true
 	_board.queue_redraw()
-	_show_toast("Select any highlighted hex within range %d to fire a Smoke Shell (1AP · 0JU · blocks Range 2+ fire)." % sm_rng)
+	_show_toast("Select any highlighted hex within range %d to fire a Smoke Shell (blocks Range 2+ fire)." % sm_rng)
 
 
 func _on_board_event_visualized(ev: Dictionary) -> void:
@@ -1654,9 +1632,6 @@ func _on_board_event_visualized(ev: Dictionary) -> void:
 	elif etype == "stage_assault":
 		ab_sb.border_color = ThemePalette.SIGNAL_RED
 		_ai_banner_lbl.add_theme_color_override("font_color", Color("#FF9E96"))
-	elif etype == "reinforce":
-		ab_sb.border_color = ThemePalette.SIGNAL_CYAN
-		_ai_banner_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_CYAN)
 	else:
 		ab_sb.border_color = ThemePalette.SIGNAL_AMBER
 		_ai_banner_lbl.add_theme_color_override("font_color", ThemePalette.AMBER_LIGHT)
@@ -1737,8 +1712,8 @@ func _refresh_tutorial_overlay() -> void:
 			arrow_from = str(dir.get("from_hex", ""))
 			arrow_to = active_hex
 			beacon_txt = "ASSAULT!" if _board.attack_highlights.has(active_hex) else "MARCH HERE"
-		"end_phase":
-			target_ctrl = _end_turn_btn
+		"pass_order":
+			target_ctrl = _pass_button
 
 		"combat_fate", "combat_cta":
 			target_ctrl = _combat_modal.tutorial_target(kind)
@@ -1766,13 +1741,24 @@ func _find_view_army_at(tile_key: String, owner_idx: int) -> String:
 	return ""
 
 
+func _hide_toast() -> void:
+	_toast_timer = 0.0
+	if _toast_panel != null:
+		_toast_panel.hide()
+
+
 func _show_toast(msg: String) -> void:
-	_toast_lbl.text = msg.to_upper()
+	var message := msg.to_upper()
 	var font := _toast_lbl.get_theme_font("font")
 	var font_size := _toast_lbl.get_theme_font_size("font_size")
-	var width := font.get_string_size(_toast_lbl.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	var width := font.get_string_size(message, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 	_toast_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_toast_lbl.custom_minimum_size.x = minf(475.0, width + 2.0)
+	# Wrapping uses the label's current width. Before the first layout pass
+	# that would be zero, leaving the panel as tall as one line per letter.
+	_toast_lbl.size.x = _toast_lbl.custom_minimum_size.x
+	_toast_lbl.text = message
+	_toast_panel.show()
 	_toast_panel.reset_size()
 	var modal_open := (_combat_modal != null and _combat_modal.visible) or (_bid_modal != null and _bid_modal.visible) or (_battle_order_modal != null and _battle_order_modal.visible)
 	if modal_open and _toast_panel.get_parent() is Control:
@@ -1780,7 +1766,6 @@ func _show_toast(msg: String) -> void:
 		_toast_panel.position = Vector2(56, maxf(12.0, par_h - _toast_panel.size.y - 8.0))
 	else:
 		_toast_panel.position = Vector2(14, 12)
-	_toast_panel.visible = true
 	_toast_timer = 4.0
 
 

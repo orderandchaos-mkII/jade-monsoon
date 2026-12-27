@@ -136,7 +136,7 @@ func _build_ui() -> void:
 	ver_pill.add_theme_stylebox_override("panel", vp_sb)
 	eye_hb.add_child(ver_pill)
 	var ver_l := Label.new()
-	ver_l.text = "V.09"
+	ver_l.text = "V" + NetworkManager.game_version
 	ThemePalette.style_mono_label(ver_l, 8, ThemePalette.TEXT_MUTED, true)
 	ver_pill.add_child(ver_l)
 

@@ -86,7 +86,7 @@ func _run() -> void:
 	var w := int(eng.state["winner"])
 	print("[PASS] Full Blitz match completed in %d steps (Round %d)!" % [steps, int(eng.state["round"])])
 	print("  Winner        : %s (%s)" % [str(eng.state["players"][w]["name"]), str(eng.state["win_reason"])])
-	print("  NeuralAI turns: %d | avg end-to-end latency: %.1f ms/turn | final win_prob: %.1f%%" % [
-		neural_turns, avg_ms, NeuralClient.get_last_win_prob() * 100.0
+	print("  NeuralAI turns: %d | avg end-to-end latency: %.1f ms/turn | last value estimate: %+.3f" % [
+		neural_turns, avg_ms, NeuralClient.get_last_value()
 	])
 	quit(0)

@@ -41,6 +41,7 @@ func _run() -> void:
 	add_child(_match)
 	await _settle()
 	await _check_bid_focus()
+	await _check_hints()
 	_engine.execute_action(0, {"type": "BID_INITIATIVE", "bid": {}})
 	_engine.execute_action(1, {"type": "BID_INITIATIVE", "bid": {}})
 	_engine.state.active_player = 0
@@ -52,6 +53,7 @@ func _run() -> void:
 	await _check_combat()
 	await _check_exit()
 	await _check_new_session()
+	await _check_auto_pass()
 	NetworkManager.disconnect_session()
 	print("Match UI failures = ", _failures)
 	get_tree().quit(0 if _failures == 0 else 1)
@@ -155,6 +157,22 @@ func _check_bid_focus() -> void:
 	_check(bid.tutorial_target("bid_submit", "").get_focus_mode_with_override() != Control.FOCUS_NONE, "Closing inspection restores bid navigation")
 
 
+func _check_hints() -> void:
+	# No earlier hint has given the label a width. The first long message must
+	# wrap in the board area, even if no layout pass has run since the click.
+	var panel := _match._toast_panel
+	var board := _match._board
+	_match._show_toast("The Monsoon Gunship deploys during Operations. Only Events and Tactics can be played during combat.")
+	await _settle()
+	_check(panel.visible and panel.size.y < 60 and board.get_global_rect().encloses(panel.get_global_rect()),
+		"The first multiline hint stays compact and clear of the hand")
+	var lines := _match._toast_lbl.get_line_count()
+	_match._show_toast("Wait for priority.")
+	await _settle()
+	_check(lines > 1 and _match._toast_lbl.get_line_count() == 1 and panel.size.y < 35,
+		"A short hint shrinks after a wrapped hint")
+
+
 func _check_board_input() -> void:
 	var tray := _match._hand_dock
 	await _click(tray._hand_cards[0])
@@ -181,26 +199,29 @@ func _check_tech() -> void:
 	var saved: Dictionary = me.resources
 	me.resources = {"manpower": 4, "alloy": 4, "juice": 4, "resin": 4}
 	me.hand = [CardDB.get_card("sol_tech_shield")]
-	me.ap = 1
+	me.attached_this_round = true
 	var tray := _match._hand_dock
 	var squad := _army("squad", 0, Vector2i(7, 4), "riv_grunts", "sol_hero_sable")
 	_engine.state.armies.squad = squad
 	NetworkManager._push_views_to_all()
 	await _settle()
-	_check(tray._hand_cards[0].effective_ap_cost == 1 and tray._hand_cards[0].play_state == "ready", "A Scientist permits the printed Tech cost")
+	_check(tray._hand_cards[0].play_state == "ready", "A Scientist permits another Tech attachment")
 	squad.hero = {}
 	NetworkManager._push_views_to_all()
 	await _settle()
-	_check(tray._hand_cards[0].effective_ap_cost == 2 and tray._hand_cards[0].play_state == "unaffordable", "Tech loses its discount when the Scientist leaves")
+	_check(tray._hand_cards[0].is_combat_dimmed(), "Second Tech dims when the Scientist leaves")
+	await _click(tray._hand_cards[0])
+	_check(_match._selected_hand_idx == -1 and _match._board.deploy_highlights.is_empty(), "A dimmed Tech cannot start targeting")
 	var action := {"type": "ATTACH_TECH", "army_id": "squad", "card_index": 0}
-	_check(not _engine.execute_action(0, action).ok and me.ap == 1, "The host enforces the same Tech surcharge")
+	_check(not _engine.execute_action(0, action).ok and _engine.state.active_player == 0, "A rejected second attachment leaves initiative intact")
 	var tile: Dictionary = _engine.state.map.tiles["7,4"]
 	var original: Dictionary = tile.facility
 	tile.facility = _engine._instantiate_entity(CardDB.get_card("kur_lab"), 0)
 	_engine._refresh_explored(0)
 	NetworkManager._push_views_to_all()
 	await _settle()
-	_check(tray._hand_cards[0].effective_ap_cost == 1 and _engine.execute_action(0, action).ok and me.ap == 0, "An active Lab waives the surcharge in the hand and engine")
+	_check(tray._hand_cards[0].play_state == "ready" and _engine.execute_action(0, action).ok and _engine.state.active_player == 1, "An active Lab permits the second attachment in the hand and engine")
+	_engine.execute_action(1, {"type": "PASS"})
 	tile.facility = original
 	me.resources = saved
 
@@ -210,7 +231,6 @@ func _check_hand() -> void:
 	me.hand = []
 	for i in 8:
 		me.hand.append(CardDB.get_card("riv_grunts").duplicate(true))
-	me.ap = 7
 	_engine.state.armies["squad"] = _army("squad", 0, Vector2i(7, 4), "rus_carrier", "sol_hero_sable")
 	_engine._refresh_explored(0)
 	NetworkManager._push_views_to_all()
@@ -221,6 +241,9 @@ func _check_hand() -> void:
 	await _settle()
 	_check(is_instance_valid(first) and first == _match._hand_dock._hand_cards[0], "Unchanged cards survive hand updates")
 	_check(_match._hand_dock.count_label.text == "9/9" and _match._hand_dock.draw_button.disabled, "Draw respects the effective limit")
+	_engine.execute_action(1, {"type": "PASS"})
+	NetworkManager._push_views_to_all()
+	await _settle()
 	var tray := _match._hand_dock
 	var prev_end := 0.0
 	var fits := tray._hand_cards.size() == 9
@@ -244,7 +267,6 @@ func _check_sector_orders() -> void:
 	var st := _engine.state
 	var me: Dictionary = st.players[0]
 	me.resources = {"manpower": 4, "alloy": 4, "juice": 4, "resin": 4}
-	me.ap = 3
 	st.map.tiles[me.hq_key].facility = _engine._instantiate_entity(CardDB.get_card("kur_hq_penthouse"), 0)
 	st.map.tiles["2,4"].facility = _engine._instantiate_entity(CardDB.get_card("kur_market"), 0)
 	st.armies.scout = _army("scout", 0, Vector2i(2, 4), "riv_grunts", "kur_hero_rei")
@@ -263,7 +285,10 @@ func _check_sector_orders() -> void:
 			break
 	menu.get_parent().get_child(1).pressed.emit()
 	await _settle()
-	_check(me.resources.manpower == 5 and me.resources.resin == 2 and me.ap == 3, "Trade uses the chosen pair at zero AP")
+	_check(me.resources.manpower == 5 and me.resources.resin == 2 and st.active_player == 1, "Trade uses the chosen pair and hands over initiative")
+	_engine.execute_action(1, {"type": "PASS"})
+	NetworkManager._push_views_to_all()
+	await _settle()
 	_check(box.find_children("*", "OptionButton", true, false).is_empty(), "Exchange disappears after the once-per-round trade")
 	var spy: Button
 	for button: Button in box.find_children("*", "Button", true, false):
@@ -301,12 +326,12 @@ func _check_wiretap() -> void:
 	var rival: Dictionary = _engine.state.players[1]
 	rival.resources.juice = 19
 	NetworkManager._push_views_to_all()
-	var position_before: int = _engine.state.turn_order_pos
-	_match._end_turn_btn.grab_focus()
+	var position_before: int = _engine.state.order_id
+	_match._pass_button.grab_focus()
 	button.pressed.emit()
 	await _settle()
 	await _key(KEY_SPACE)
-	_check(_engine.state.turn_order_pos == position_before, "Spy panel blocks keyboard actions behind it")
+	_check(_engine.state.order_id == position_before, "Spy panel blocks keyboard actions behind it")
 	_check(button.visible and intel.visible and intel._cards.get_child_count() == rival.hand.size(), "Spy reveals only the projected hand")
 	var labels := intel._resources.find_children("*", "Label", true, false)
 	_check(labels.any(func(label: Label): return label.text == "19"), "Spy shows revealed resources")
@@ -354,6 +379,8 @@ func _check_combat() -> void:
 		"Battle footer contains only the primary action and Hero Fate")
 	await _click(unit)
 	_check(st.combat.stack.is_empty() and st.players[0].hand.size() == 5, "A dimmed foil cannot enter the stack")
+	_check(_match._toast_panel.visible and _match._board.get_global_rect().encloses(_match._toast_panel.get_global_rect()),
+		"The unavailable card hint leaves the hand clear")
 	await _click(unit, MOUSE_BUTTON_RIGHT)
 	_check(_match._inspect_modal.visible and _match._inspect_modal._card_data.id == "riv_spooky"
 		and _match._inspect_modal._is_foil, "A dimmed foil remains inspectable in full foil")
@@ -369,10 +396,13 @@ func _check_combat() -> void:
 	_check(st.combat.stack.is_empty() and st.players[0].hand.size() == 5, "A stale click cannot act on a newer view")
 	await _click(drop, MOUSE_BUTTON_LEFT, Vector2.ZERO, true)
 	_check(st.combat.stack.is_empty() and st.players[0].hand.size() == 5, "The second click of a double-click cannot play a new card")
+	await _click(unit)
+	_check(_match._toast_panel.visible, "A repeated click on a dimmed card explains its timing")
 	drop.grab_focus()
 	await _key(KEY_ENTER)
 	_check(st.players[0].hand.size() == 4 and st.combat.stack.size() == 1 and st.combat.stack[0].card.id == "riv_event_airdrop",
 		"Keyboard activation plays the focused event from hand")
+	_check(not _match._toast_panel.visible, "Responding clears the previous card hint")
 	_check(st.combat.awaiting_priority == "defender" and tray.playable_combat_cards == 0
 		and tray._hand_cards.all(func(c: CardWidget): return c.is_combat_dimmed()), "All cards dim while the opponent has priority")
 	CombatResolver.resolve_top_of_stack(st, st.combat, _engine.rng)
@@ -456,3 +486,76 @@ func _check_new_session() -> void:
 	NetworkManager.peer_disconnected_notice.emit("Connection lost")
 	await _settle()
 	_check(not _match._forfeit_dialog.visible and _match._gameover_modal.title_label.text == "LINK SEVERED", "Disconnection closes a pending concession")
+
+
+func _check_auto_pass() -> void:
+	_match.queue_free()
+	await _settle()
+	NetworkManager.start_solo_match(CardDB.starter_decks[0], CardDB.starter_decks[2], {"seed": 126, "solo_ai": NetworkManager.SoloAI.HEURISTIC})
+	_engine = NetworkManager.engine
+	var st := _engine.state
+	_match = MatchView.new()
+	add_child(_match)
+	_match.set_process(false) # Step the cancel window explicitly.
+	await _settle()
+	var auto := _match._auto_pass
+	await _key(KEY_A)
+	await _key(KEY_P)
+	_check(not auto.visible and not st.players[0].bid_submitted, "Pass shortcuts stay inactive during sealed bids")
+	_engine.execute_action(0, {"type": "BID_INITIATIVE", "bid": {}})
+	_engine.execute_action(1, {"type": "BID_INITIATIVE", "bid": {}})
+	st.active_player = 0
+	st.players[1].hand = [CardDB.get_card("riv_event_airdrop"), CardDB.get_card("riv_event_airdrop")]
+	st.players[1].resources.alloy = 5
+	NetworkManager._push_views_to_all()
+	await _settle()
+	_check(auto.visible and not auto.all_button.button_pressed and not auto.empty_button.button_pressed, "Auto Pass starts off in Operations")
+	_check(auto.get_global_rect().end.x < _match._pass_button.get_global_rect().position.x
+		and _match._pass_button.get_global_rect().end.x <= 1280, "Both pass controls fit beside the manual pass at 1280")
+	await _click(auto.all_button)
+	_match._process(0.1)
+	_check(auto.all_button.button_pressed and auto.passing() and st.active_player == 0, "All shows its active state before passing")
+	await _key(KEY_A)
+	_match._process(1.0)
+	_check(not auto.passing() and st.order_id == 0, "Pressing the active shortcut cancels a pending pass")
+	await _key(KEY_A)
+	_match._forfeit_dialog.open()
+	await _key(KEY_N)
+	_match._process(1.0)
+	_check(st.order_id == 0 and auto.all_button.button_pressed, "A dialog blocks automatic passing and mode hotkeys")
+	_match._forfeit_dialog.hide()
+	_match._process(1.0)
+	_match._process(1.0)
+	_check(st.active_player == 1 and st.order_id == 1 and auto.all_button.button_pressed, "All passes once and remains on while the opponent acts")
+	_engine.execute_action(1, {"type": "DRAW_CARD"})
+	NetworkManager._push_views_to_all()
+	_match._process(1.0)
+	_check(st.order_id == 3 and st.last_passer == 0, "All passes again when the opponent takes another order")
+	await _click(auto.empty_button)
+	_check(auto.empty_button.button_pressed and not auto.all_button.button_pressed, "Can change modes during the opponent's turn")
+	_engine.execute_action(1, {"type": "PLAY_SUPPLY_DROP", "card_index": 0})
+	NetworkManager._push_views_to_all()
+	_match._process(1.0)
+	_check(st.active_player == 0 and st.last_passer == -1 and not auto.passing(), "No actions keeps control when a legal draw or deployment exists")
+	await _key(KEY_P)
+	_check(st.active_player == 1 and st.last_passer == 0 and auto.empty_button.button_pressed, "P passes once without changing the selected mode")
+	st.players[0].hand.clear()
+	st.players[0].deck.clear()
+	_engine.execute_action(1, {"type": "PLAY_SUPPLY_DROP", "card_index": 0})
+	NetworkManager._push_views_to_all()
+	_check(auto.passing() and _match._phase_sub_lbl.text == "NO ACTIONS", "An empty turn shows No actions before passing")
+	_match._process(1.0)
+	_check(st.active_player == 1 and st.order_phase == "operations", "No actions passes a turn with no order")
+	_engine.execute_action(1, {"type": "PASS"})
+	NetworkManager._push_views_to_all()
+	_match._process(1.0)
+	_check(st.order_phase == "attacks" and st.active_player == 0 and not auto.empty_button.button_pressed, "Changing phase cancels Auto Pass even when the next turn is empty")
+	_check(_match._hand_dock._tray_status_lbl.text == "NO ORDERS AVAILABLE  /  [P] PASS",
+		"An empty attack turn points to Pass instead of asking for an army or silo")
+	await _key(KEY_N)
+	_match._process(1.0)
+	_check(st.active_player == 1 and auto.empty_button.button_pressed, "N activates conditional passing for Attacks only")
+	_engine.execute_action(1, {"type": "PASS"})
+	NetworkManager._push_views_to_all()
+	_match._process(1.0)
+	_check(st.round == 2 and st.phase == "initiative_bid" and not auto.visible and not auto.empty_button.button_pressed, "No setting carries through upkeep or into the new bid")

@@ -28,7 +28,7 @@ const ActionEnum = preload("res://src/ai/ActionEnumerator.gd")
 const ObsBuilder = preload("res://src/ai/ObservationBuilder.gd")
 
 const MAGIC_BC := "JMBC"
-const PROTOCOL_VERSION := 1
+const PROTOCOL_VERSION := ObsBuilder.PROTOCOL_VERSION
 const PRESET_NAMES := ["blitz", "standard", "campaign"]
 
 const CMD_RESET := 1
@@ -84,7 +84,8 @@ func _run() -> void:
 
 	if mode in ["selftest", "dump_bc"]:
 		var preset := str(args.get("preset", "blitz"))
-		if int(args.get("games", 1)) < 1 or (preset not in PRESET_NAMES and not (mode == "dump_bc" and preset == "mixed")):
+		var rotate_maps := mode == "dump_bc" and preset in ["mixed", "all"]
+		if int(args.get("games", 1)) < 1 or (preset not in PRESET_NAMES and not rotate_maps):
 			printerr("Expected a positive game count and a supported preset")
 			quit(1)
 			return
@@ -274,9 +275,10 @@ func _run_dump_bc(num_games: int, preset: String, deck_mode: String, out_path: S
 		var d0_idx := _rng.randi_range(0, n_decks - 1)
 		var d1_idx := _rng.randi_range(0, n_decks - 1)
 		var game_preset := preset
-		if preset == "mixed":
+		if preset in ["mixed", "all"]:
 			# Alternate across the entire dataset, including one-game shards.
-			game_preset = "blitz" if (game_offset + g) % 2 == 0 else "standard"
+			var map_count := 2 if preset == "mixed" else PRESET_NAMES.size()
+			game_preset = PRESET_NAMES[(game_offset + g) % map_count]
 
 		var eng := MatchEngine.new()
 		var res := eng.init_match({

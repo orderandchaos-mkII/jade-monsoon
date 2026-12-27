@@ -4,21 +4,18 @@ extends RefCounted
 ## Authoritative, headless rules engine for Jade Monsoon.
 ## Decoupled from Godot scene nodes so it runs identically on Host, Solo AI, and headless tests.
 ## Round Flow:
-##   1. "initiative_bid"  — Secret resource bidding for turn order (10 AP vs 7 AP)
-##   2. "action"          — Sequential Action Phases; moving into hostile hex stages a Contested Battle,
-##                          while moving into a friendly Contested Hex reinforces it before combat!
-##   3. "combat_order"    — When 2+ battles are contested after both turns, Initiative Winner picks order
+##   1. "initiative_bid"  — Secret resource bidding for the opening turn
+##   2. "action"          — Alternate single orders in Operations, then Attacks
+##   3. "combat_order"    — Take turns choosing contested battles
 ##   4. "combat_priority" — True two-window LIFO Combat Stack (Pre-Combat Events/Drops/Reinforcements
 ##                          -> Engagement Roll -> Post-Roll Fate/Tactics/Wards/Counters)
 ##   5. "combat_resolved" — Battle outcome review before next contested battle or Round Upkeep
 
 const MAX_INITIATIVE_DICE := 8
 const INITIATIVE_DIE_COSTS := [1, 1, 2, 2, 3] # Escalating cost per bonus die (+1..+5 dice -> 1, 2, 4, 6, 9 res)
-const WINNER_AP := 10
-const RUNNERUP_AP := 7
+const ARMY_ORDER_FLAGS := ["utility_used", "cloaked_this_round", "smoked_this_round"]
 const OPENING_HAND_SIZE := 6
 const ROUND_DRAW_COUNT := 2
-const MAX_AP_DRAWS_PER_TURN := 1
 const SILO_BOMBARD_RANGE := 6
 const ARTILLERY_MIN_RANGE := 2 # Indirect Artillery & Ballistic Silos cannot fire into adjacent (dist 1) deadzone
 
@@ -172,8 +169,6 @@ func init_match(config: Dictionary, card_db: Node) -> Dictionary:
 			"hq_alive": true,
 			"resources": start_res,
 			"vp": 0,
-			"ap": 0,
-			"max_ap": 0,
 			"hand_limit": base_hand,
 			"deck": deck_cards,
 			"hand": [],
@@ -182,7 +177,9 @@ func init_match(config: Dictionary, card_db: Node) -> Dictionary:
 			"spy_intel_rounds": 0,
 			"market_used_this_round": false,
 			"free_covert_used": false,
-			"ap_draws_this_round": 0,
+			"drew_this_round": false,
+			"developed_this_round": false,
+			"attached_this_round": false,
 			"clock_seconds": clock_sec,
 			"bid_submitted": false,
 			"stats": {
@@ -204,8 +201,10 @@ func init_match(config: Dictionary, card_db: Node) -> Dictionary:
 		"round": 1,
 		"phase": "initiative_bid", # "initiative_bid", "action", "combat_order", "combat_priority", "combat_resolved", "game_over"
 		"active_player": -1,
-		"turn_order": [0, 1],
-		"turn_order_pos": 0,
+		"order_phase": "",
+		"order_id": 0,
+		"last_passer": -1,
+		"battle_picker": 0,
 		"winner": -1,
 		"win_type": "",
 		"win_reason": "",
@@ -275,8 +274,11 @@ func init_match(config: Dictionary, card_db: Node) -> Dictionary:
 	return {"ok": true}
 
 
-func get_view_for_player(player_idx: int) -> Dictionary:
-	return FogOfWar.project_for_player(state, player_idx)
+func get_view_for_player(player_idx: int, for_ui := true) -> Dictionary:
+	var view := FogOfWar.project_for_player(state, player_idx, for_ui)
+	if for_ui and state["phase"] == "action" and state["active_player"] == player_idx:
+		view["order_options"] = OrderOptions.summary(self, view, player_idx)
+	return view
 
 
 func tick_clock(delta_sec: float) -> void:
@@ -356,45 +358,82 @@ func execute_action(player_idx: int, action: Dictionary) -> Dictionary:
 		"action":
 			if player_idx != int(state["active_player"]):
 				return {"ok": false, "error": "Not your active turn."}
-			match atype:
-				"DRAW_CARD":
-					return _handle_draw_card(player_idx)
-				"DEPLOY_CARD":
-					return _handle_deploy_card(player_idx, action)
-				"PLAY_SUPPLY_DROP":
-					return _handle_play_supply_drop(player_idx, action)
-				"PLAY_OPERATION":
-					return _handle_play_operation(player_idx, action)
-				"CONVERT_RESOURCE":
-					return _handle_convert_resource(player_idx, action)
-				"SILO_BOMBARD":
-					return _handle_silo_bombard(player_idx, action)
-				"ATTACH_TECH":
-					return _handle_attach_tech(player_idx, action)
-				"MOVE_ARMY":
-					return _handle_move_army(player_idx, action)
-				"STAGE_ATTACK":
-					return _handle_stage_attack(player_idx, action)
-				"UNLOAD_CARGO":
-					return _handle_unload_cargo(player_idx, action)
-				"TOGGLE_STEALTH":
-					return _handle_toggle_stealth(player_idx, action)
-				"COVERT_OP":
-					return _handle_covert_op(player_idx, action)
-				"BRIBE_ENCLAVE":
-					return _handle_bribe_enclave(player_idx, action)
-				"DEFOLIATE_HEX":
-					return _handle_defoliate_hex(player_idx, action)
-				"SMOKE_HEX":
-					return _handle_smoke_hex(player_idx, action)
-				"DEVELOP_TACTIC":
-					return _handle_develop_tactic(player_idx)
-				"END_ACTION_PHASE":
-					return _handle_end_action_phase(player_idx)
-				_:
-					return {"ok": false, "error": "Unknown action type: " + atype}
+			if int(action.get("order_id", state["order_id"])) != int(state["order_id"]):
+				return {"ok": false, "error": "That turn has already ended."}
+			if atype == "PASS":
+				_pass_order(player_idx)
+				return {"ok": true}
+			var attack := atype in ["STAGE_ATTACK", "SILO_BOMBARD"]
+			if attack != (state["order_phase"] == "attacks"):
+				return {"ok": false, "error": "Wait for Attacks." if attack else "That order requires Operations."}
+			var result := _execute_order(player_idx, action, atype)
+			if result["ok"] and state["phase"] == "action":
+				state["last_passer"] = -1
+				_transfer_order(player_idx)
+			return result
 
 	return {"ok": false, "error": "Unhandled match phase."}
+
+
+func _execute_order(player_idx: int, action: Dictionary, atype: String) -> Dictionary:
+	match atype:
+		"DRAW_CARD":
+			return _handle_draw_card(player_idx)
+		"DEPLOY_CARD":
+			return _handle_deploy_card(player_idx, action)
+		"PLAY_SUPPLY_DROP":
+			return _handle_play_supply_drop(player_idx, action)
+		"PLAY_OPERATION":
+			return _handle_play_operation(player_idx, action)
+		"CONVERT_RESOURCE":
+			return _handle_convert_resource(player_idx, action)
+		"SILO_BOMBARD":
+			return _handle_silo_bombard(player_idx, action)
+		"ATTACH_TECH":
+			return _handle_attach_tech(player_idx, action)
+		"MOVE_ARMY":
+			return _handle_move_army(player_idx, action)
+		"STAGE_ATTACK":
+			return _handle_stage_attack(player_idx, action)
+		"UNLOAD_CARGO":
+			return _handle_unload_cargo(player_idx, action)
+		"TOGGLE_STEALTH":
+			return _handle_toggle_stealth(player_idx, action)
+		"COVERT_OP":
+			return _handle_covert_op(player_idx, action)
+		"BRIBE_ENCLAVE":
+			return _handle_bribe_enclave(player_idx, action)
+		"DEFOLIATE_HEX":
+			return _handle_defoliate_hex(player_idx, action)
+		"SMOKE_HEX":
+			return _handle_smoke_hex(player_idx, action)
+		"DEVELOP_TACTIC":
+			return _handle_develop_tactic(player_idx)
+		_:
+			return {"ok": false, "error": "Unknown action type: " + atype}
+
+
+func _transfer_order(player_idx: int) -> void:
+	state["order_id"] += 1
+	state["active_player"] = 1 - player_idx
+
+
+func _pass_order(player_idx: int) -> void:
+	_log("%s passes." % state["players"][player_idx]["name"])
+	_transfer_order(player_idx)
+	if state["last_passer"] == -1:
+		state["last_passer"] = player_idx
+		return
+
+	# The second pass hands the next decision back to the first passer.
+	state["last_passer"] = -1
+	if state["order_phase"] == "operations":
+		state["order_phase"] = "attacks"
+		_log("ATTACKS — %s has initiative." % state["players"][state["active_player"]]["name"])
+	else:
+		state["order_phase"] = ""
+		state["battle_picker"] = state["active_player"]
+		_enter_combat_phase_or_upkeep()
 
 
 # ------------------------------------------------------------------------------
@@ -458,58 +497,50 @@ func _resolve_initiative() -> void:
 		elif int(r1["dice"]) == int(r0["dice"]):
 			winner = rng.randi_range(0, 1)
 
-	var runner_up := 1 - winner
 	state["initiative"]["last_rolls"] = {0: r0, 1: r1}
 	state["initiative"]["winner"] = winner
-	state["turn_order"] = [winner, runner_up]
-	state["turn_order_pos"] = 0
 	state["active_player"] = winner
 	state["phase"] = "action"
 	state["contested_battles"] = []
 	state["combat"] = {}
 
-	state["players"][winner]["ap"] = WINNER_AP
-	state["players"][winner]["max_ap"] = WINNER_AP
-	state["players"][runner_up]["ap"] = RUNNERUP_AP
-	state["players"][runner_up]["max_ap"] = RUNNERUP_AP
-	state["players"][0]["bid_submitted"] = false
-	state["players"][1]["bid_submitted"] = false
-	state["players"][0]["ap_draws_this_round"] = 0
-	state["players"][1]["ap_draws_this_round"] = 0
+	state["order_phase"] = "operations"
+	state["last_passer"] = -1
+	state["battle_picker"] = winner
+	for i in range(2):
+		var p: Dictionary = state["players"][i]
+		p["bid_submitted"] = false
 
 	for aid in state["armies"].keys():
 		state["armies"][aid]["moved_this_round"] = false
 		state["armies"][aid]["unloaded_this_round"] = false
-		state["armies"][aid]["smoked_this_round"] = false
-		state["armies"][aid]["cloaked_this_round"] = false
+		for flag in ARMY_ORDER_FLAGS:
+			state["armies"][aid][flag] = false
 		state["armies"][aid]["committed_to"] = ""
 
-	_log("INITIATIVE R%d: %s rolled %d/%d vs %s %d/%d -> %s goes FIRST (%d AP vs %d AP)." % [
+	_log("INITIATIVE R%d: %s rolled %d/%d vs %s %d/%d -> %s opens Operations." % [
 		int(state["round"]),
 		state["players"][0]["name"], int(r0["hits"]), int(r0["dice"]),
 		state["players"][1]["name"], int(r1["hits"]), int(r1["dice"]),
-		state["players"][winner]["name"], WINNER_AP, RUNNERUP_AP
+		state["players"][winner]["name"]
 	])
 
 
 # ------------------------------------------------------------------------------
-# ACTION PHASE HANDLERS
+# ORDER HANDLERS
 # ------------------------------------------------------------------------------
 
 func _handle_draw_card(player_idx: int) -> Dictionary:
 	var p: Dictionary = state["players"][player_idx]
-	if int(p["ap"]) < 1:
-		return {"ok": false, "error": "Need 1 AP to draw a card."}
-	if int(p.get("ap_draws_this_round", 0)) >= MAX_AP_DRAWS_PER_TURN:
-		return {"ok": false, "error": "Extra draw limit reached (%d/%d this turn)." % [int(p.get("ap_draws_this_round", 0)), MAX_AP_DRAWS_PER_TURN]}
+	if p.get("drew_this_round", false):
+		return {"ok": false, "error": "Already drew an extra card this round."}
 	if p["hand"].size() >= effective_hand_limit(state, player_idx):
 		return {"ok": false, "error": "Hand is already at limit (%d)." % effective_hand_limit(state, player_idx)}
 	if p["deck"].is_empty():
 		return {"ok": false, "error": "Wardeck is empty."}
-	p["ap"] = int(p["ap"]) - 1
-	p["ap_draws_this_round"] = int(p.get("ap_draws_this_round", 0)) + 1
+	p["drew_this_round"] = true
 	draw_cards(state, player_idx, 1)
-	_log("%s draws 1 card (1 AP, %d/%d this turn)." % [p["name"], int(p["ap_draws_this_round"]), MAX_AP_DRAWS_PER_TURN])
+	_log("%s draws 1 card." % p["name"])
 	return {"ok": true}
 
 
@@ -546,16 +577,13 @@ func _handle_play_operation(player_idx: int, action: Dictionary) -> Dictionary:
 		return {"ok": false, "error": "Invalid card index."}
 	var card: Dictionary = p["hand"][card_idx]
 	if str(card.get("card_type", "")) != "event" or str(card.get("timing", "")) != "action_op":
-		return {"ok": false, "error": "[%s] is not an Action-Phase Operation." % str(card.get("name", "Card"))}
-	var ap_need := int(card.get("ap_cost", 1))
-	if int(p["ap"]) < ap_need:
-		return {"ok": false, "error": "Need %d AP for %s." % [ap_need, str(card["name"])]}
+		return {"ok": false, "error": "[%s] cannot be played as an operation." % str(card.get("name", "Card"))}
+
 	var cost: Dictionary = card.get("cost", {})
 	if not can_afford(p["resources"], cost):
 		return {"ok": false, "error": "Insufficient resources for %s." % str(card["name"])}
 
 	_spend_resources(p, cost)
-	p["ap"] = int(p["ap"]) - ap_need
 	p["hand"].remove_at(card_idx)
 	p["discard"].append(card)
 
@@ -641,14 +669,14 @@ func _handle_convert_resource(player_idx: int, action: Dictionary) -> Dictionary
 	p["resources"][r_from] = int(p["resources"][r_from]) - 2
 	p["resources"][r_to] = int(p["resources"][r_to]) + 1
 	p["market_used_this_round"] = true
-	_log("EXCHANGE: %s converts 2 %s -> 1 %s (0 AP)." % [p["name"], r_from.to_upper(), r_to.to_upper()], player_idx)
+	_log("EXCHANGE: %s converts 2 %s -> 1 %s." % [p["name"], r_from.to_upper(), r_to.to_upper()], player_idx)
 	return {"ok": true}
 
 
 func _handle_silo_bombard(player_idx: int, action: Dictionary) -> Dictionary:
 	var p: Dictionary = state["players"][player_idx]
-	if int(p["ap"]) < 1 or int(p["resources"].get("juice", 0)) < 1:
-		return {"ok": false, "error": "Need 1 AP and 1 Juice for Silo Bombardment."}
+	if int(p["resources"].get("juice", 0)) < 1:
+		return {"ok": false, "error": "Need 1 Juice for Silo Bombardment."}
 	var from_key := str(action.get("from_key", ""))
 	var target_key := str(action.get("target_key", ""))
 	if not state["map"]["tiles"].has(from_key) or not state["map"]["tiles"].has(target_key):
@@ -682,7 +710,6 @@ func _handle_silo_bombard(player_idx: int, action: Dictionary) -> Dictionary:
 			return {"ok": false, "error": "Ballistic Silos cannot target Aircraft at [%s]." % target_key}
 		return {"ok": false, "error": "No spotted hostile ground target at %s (send Recon/Spotter to reveal target)." % target_key}
 
-	p["ap"] = int(p["ap"]) - 1
 	p["resources"]["juice"] = int(p["resources"]["juice"]) - 1
 	fac["fired_this_round"] = true
 
@@ -738,9 +765,6 @@ func _handle_deploy_card(player_idx: int, action: Dictionary) -> Dictionary:
 	if ctype not in ["unit", "hero", "facility"]:
 		return {"ok": false, "error": "Only units, heroes and facilities can be deployed."}
 
-	var ap_cost := int(card.get("ap_cost", 1))
-	if int(p["ap"]) < ap_cost:
-		return {"ok": false, "error": "Need %d AP to deploy %s." % [ap_cost, str(card["name"])]}
 	var cost: Dictionary = card.get("cost", {})
 	if not can_afford(p["resources"], cost):
 		return {"ok": false, "error": "Insufficient resources for %s." % str(card["name"])}
@@ -768,7 +792,6 @@ func _handle_deploy_card(player_idx: int, action: Dictionary) -> Dictionary:
 				return {"ok": false, "error": "Collectors must be built on a Resource Node."}
 
 		_spend_resources(p, cost)
-		p["ap"] = int(p["ap"]) - ap_cost
 		p["hand"].remove_at(card_idx)
 
 		var fac := _instantiate_entity(card, player_idx)
@@ -792,7 +815,6 @@ func _handle_deploy_card(player_idx: int, action: Dictionary) -> Dictionary:
 		return {"ok": false, "error": "Use an open friendly base, a supplied adjacent hex, a transport or a legal drop zone."}
 
 	_spend_resources(p, cost)
-	p["ap"] = int(p["ap"]) - ap_cost
 	p["hand"].remove_at(card_idx)
 	p["stats"]["units_deployed"] = int(p["stats"]["units_deployed"]) + 1
 
@@ -836,15 +858,15 @@ func _handle_deploy_card(player_idx: int, action: Dictionary) -> Dictionary:
 	if tile["is_grove"]:
 		tile["owner"] = player_idx
 	_refresh_explored(player_idx)
-	var is_reinf_hex: bool = _find_contested_battle_idx(target_key) >= 0
-	_emit_event("reinforce" if is_reinf_hex else "deploy", player_idx, "", target_key, str(card.get("id", card.get("card_id", ""))), "%s %s [%s] at [%s]" % [p["name"], "reinforces" if is_reinf_hex else "deploys", str(card.get("name", "Unit")), target_key],
+	_emit_event("deploy", player_idx, "", target_key, str(card.get("id", card.get("card_id", ""))), "%s deploys [%s] at [%s]" % [p["name"], card["name"], target_key],
 		"%s deploys [%s] to %s." % [p["name"], card["name"], target_key])
 	return {"ok": true}
 
 
-static func tech_ap_cost(st: Dictionary, player_idx: int, card: Dictionary) -> int:
-	var supported := _has_active_facility(st, player_idx, "lab") or _state_player_has_ability(st, player_idx, "scientist")
-	return int(card.get("ap_cost", 1)) + (0 if supported else 1)
+static func can_attach_tech(st: Dictionary, player_idx: int) -> bool:
+	return (not st["players"][player_idx].get("attached_this_round", false)
+		or _has_active_facility(st, player_idx, "lab")
+		or _state_player_has_ability(st, player_idx, "scientist"))
 
 
 func _handle_attach_tech(player_idx: int, action: Dictionary) -> Dictionary:
@@ -860,9 +882,8 @@ func _handle_attach_tech(player_idx: int, action: Dictionary) -> Dictionary:
 	if str(card.get("card_type", "")) != "tech":
 		return {"ok": false, "error": "Card is not a Tech attachment."}
 
-	var ap_cost := tech_ap_cost(state, player_idx, card)
-	if int(p["ap"]) < ap_cost:
-		return {"ok": false, "error": "Need %d AP to attach Tech." % ap_cost}
+	if not can_attach_tech(state, player_idx):
+		return {"ok": false, "error": "A second Tech this round requires a Lab or Scientist."}
 	var cost: Dictionary = card.get("cost", {})
 	if not can_afford(p["resources"], cost):
 		return {"ok": false, "error": "Insufficient resources for Tech upgrade."}
@@ -877,7 +898,7 @@ func _handle_attach_tech(player_idx: int, action: Dictionary) -> Dictionary:
 		return {"ok": false, "error": "No valid unit in army."}
 
 	_spend_resources(p, cost)
-	p["ap"] = int(p["ap"]) - ap_cost
+	p["attached_this_round"] = true
 	var spent_tech: Dictionary = p["hand"][card_idx]
 	p["hand"].remove_at(card_idx)
 	p["discard"].append(spent_tech)
@@ -915,8 +936,6 @@ func _handle_move_army(player_idx: int, action: Dictionary) -> Dictionary:
 	var p: Dictionary = state["players"][player_idx]
 	var army_id := str(action.get("army_id", ""))
 	var target_key := str(action.get("target_key", ""))
-	if int(p["ap"]) < 1:
-		return {"ok": false, "error": "Need 1 AP to issue an order."}
 	if not state["armies"].has(army_id):
 		return {"ok": false, "error": "Unit not found."}
 	var army: Dictionary = state["armies"][army_id]
@@ -929,23 +948,21 @@ func _handle_move_army(player_idx: int, action: Dictionary) -> Dictionary:
 	var tile: Dictionary = state["map"]["tiles"][target_key]
 	var is_hostile: bool = (_find_army_at(target_key, enemy_idx) != "") or (not tile.get("facility", {}).is_empty() and int(tile["facility"].get("owner", -1)) == enemy_idx) or (not tile.get("enclave", {}).is_empty())
 
-	# Adjacent / In-Range Attack: attacking happens FROM your tile (never moving onto the enemy's hex)!
 	if is_hostile:
-		return _handle_stage_attack(player_idx, action)
+		return {"ok": false, "error": "Choose an open destination during Operations."}
 
 	if str(army.get("committed_to", "")) != "":
 		return {"ok": false, "error": "Unit is already committed to attacking [%s]." % str(army["committed_to"])}
 	if bool(army.get("unloaded_this_round", false)):
-		return {"ok": false, "error": "Freshly unloaded troops can attack adjacent enemies this turn, but cannot march further."}
+		return {"ok": false, "error": "Freshly unloaded troops can attack later this round. They cannot march further."}
 	if bool(army.get("moved_this_round", false)):
-		return {"ok": false, "error": "This unit has already moved this round (it can still attack an adjacent enemy!)."}
+		return {"ok": false, "error": "This unit already moved this round."}
 
 	var reachable := get_valid_move_hexes(player_idx, army_id)
 	if not reachable.has(target_key):
 		return {"ok": false, "error": "Target hex is out of movement range, blocked, or occupied."}
 
 	var from_key := HexMath.key(Vector2i(int(army["x"]), int(army["y"])))
-	var existing_bat_idx: int = _find_contested_battle_idx(target_key)
 	var lead_id := _army_lead_card_id(army)
 	var lead_name := _army_lead_name(army)
 	var friendly_aid := _find_army_at(target_key, player_idx)
@@ -958,8 +975,13 @@ func _handle_move_army(player_idx: int, action: Dictionary) -> Dictionary:
 		var dest: Dictionary = state["armies"][friendly_aid]
 		var mover_is_solo_hero: bool = army.get("units", []).is_empty() and not army.get("hero", {}).is_empty()
 		var dest_is_solo_hero: bool = dest.get("units", []).is_empty() and not dest.get("hero", {}).is_empty()
-		if mover_is_solo_hero and dest.get("hero", {}).is_empty():
-			p["ap"] = int(p["ap"]) - 1
+		var joins_hero: bool = dest_is_solo_hero and army.get("hero", {}).is_empty() and army.get("units", []).size() == 1
+		var joins_unit: bool = mover_is_solo_hero and dest.get("hero", {}).is_empty()
+		if joins_unit or joins_hero:
+			for flag in ARMY_ORDER_FLAGS:
+				if army.get(flag, false):
+					dest[flag] = true
+		if joins_unit:
 			dest["hero"] = army["hero"]
 			if not bool(army["stealthed"]):
 				dest["stealthed"] = false
@@ -968,8 +990,7 @@ func _handle_move_army(player_idx: int, action: Dictionary) -> Dictionary:
 				"%s attaches Hero [%s] to [%s] at %s." % [p["name"], lead_name, _army_lead_name(dest), target_key], origin_seen)
 			_refresh_explored(player_idx)
 			return {"ok": true}
-		elif dest_is_solo_hero and army.get("hero", {}).is_empty() and army.get("units", []).size() == 1:
-			p["ap"] = int(p["ap"]) - 1
+		elif joins_hero:
 			dest["units"] = army["units"].duplicate(true)
 			if not army.get("cargo", []).is_empty():
 				dest["cargo"] = army["cargo"].duplicate(true)
@@ -982,13 +1003,16 @@ func _handle_move_army(player_idx: int, action: Dictionary) -> Dictionary:
 			_refresh_explored(player_idx)
 			return {"ok": true}
 		elif can_army_embark_into(army, dest):
-			p["ap"] = int(p["ap"]) - 1
 			if not dest.has("cargo"):
 				dest["cargo"] = []
-			for u in army.get("units", []):
-				dest["cargo"].append(u)
+			var boarding: Array = army["units"].duplicate()
 			if not army.get("hero", {}).is_empty():
-				dest["cargo"].append(army["hero"])
+				boarding.append(army["hero"])
+			for entity in boarding:
+				for flag in ARMY_ORDER_FLAGS:
+					if army.get(flag, false):
+						entity[flag] = state["round"]
+				dest["cargo"].append(entity)
 			state["armies"].erase(army_id)
 			_emit_event("embark", player_idx, from_key, target_key, lead_id, "%s embarks [%s] into [%s] at [%s]" % [p["name"], lead_name, _army_lead_name(dest), target_key],
 				"%s embarks [%s] into [%s] at %s (%d/%d cargo)." % [p["name"], lead_name, _army_lead_name(dest), target_key, dest["cargo"].size(), get_transport_capacity(dest)], origin_seen)
@@ -997,20 +1021,15 @@ func _handle_move_army(player_idx: int, action: Dictionary) -> Dictionary:
 		else:
 			return {"ok": false, "error": "Hex [%s] is occupied — only troops can board a friendly APC/Carrier with free cargo space." % target_key}
 
-	# 2. Clean movement onto an unoccupied tile (keeps committed_to == "" so unit can STILL attack an adjacent enemy this turn!)
-	p["ap"] = int(p["ap"]) - 1
+	# 2. Moving onto an open tile preserves the attack later this round.
 	army["moved_this_round"] = true
 	var tpos := HexMath.parse_key(target_key)
-	var is_reinforce: bool = existing_bat_idx >= 0 and int(state["contested_battles"][existing_bat_idx]["defender_idx"]) == player_idx
 	army["x"] = tpos.x
 	army["y"] = tpos.y
 	if tile["is_grove"]:
 		tile["owner"] = player_idx
 		_emit_event("move", player_idx, from_key, target_key, lead_id, "%s secures GROVE at [%s]!" % [p["name"], target_key],
 			"%s secures Resin Grove at %s!" % [p["name"], target_key], origin_seen)
-	elif is_reinforce:
-		_emit_event("reinforce", player_idx, from_key, target_key, lead_id, "%s REINFORCES contested [%s]!" % [p["name"], target_key],
-			"REINFORCEMENT: %s rushes [%s] to defend [%s]!" % [p["name"], lead_name, target_key], origin_seen)
 	else:
 		_emit_event("move", player_idx, from_key, target_key, lead_id, "%s moves [%s] to [%s]" % [p["name"], lead_name, target_key],
 			"%s moves [%s] to %s." % [p["name"], lead_name, target_key], origin_seen)
@@ -1023,8 +1042,6 @@ func _handle_stage_attack(player_idx: int, action: Dictionary) -> Dictionary:
 	var p: Dictionary = state["players"][player_idx]
 	var army_id := str(action.get("army_id", ""))
 	var target_key := str(action.get("target_key", ""))
-	if int(p["ap"]) < 1:
-		return {"ok": false, "error": "Need 1 AP to commit an attack."}
 	if not state["armies"].has(army_id):
 		return {"ok": false, "error": "Unit not found."}
 	var army: Dictionary = state["armies"][army_id]
@@ -1061,15 +1078,9 @@ func _handle_stage_attack(player_idx: int, action: Dictionary) -> Dictionary:
 	var has_enemy_fac: bool = not tile.get("facility", {}).is_empty() and int(tile["facility"].get("owner", -1)) == enemy_idx
 	var has_enclave: bool = not tile.get("enclave", {}).is_empty()
 	var def_idx := -1 if (has_enclave and not has_enemy_army and not has_enemy_fac) else enemy_idx
-	var existing_bat_idx: int = _find_contested_battle_idx(target_key)
-	if existing_bat_idx >= 0 and int(state["contested_battles"][existing_bat_idx]["attacker_idx"]) == player_idx:
-		if not army["hero"].is_empty() and _battle_attacker_has_hero(state["contested_battles"][existing_bat_idx]):
-			return {"ok": false, "error": "Assault on [%s] already has a commanding Hero." % target_key}
-
 	var from_key := HexMath.key(Vector2i(int(army["x"]), int(army["y"])))
 	var lead_id := _army_lead_card_id(army)
 	var lead_name := _army_lead_name(army)
-	p["ap"] = int(p["ap"]) - 1
 	army["moved_this_round"] = true
 	army["committed_to"] = target_key
 	_stage_contested_battle(player_idx, def_idx, army_id, from_key, target_key)
@@ -1079,7 +1090,7 @@ func _handle_stage_attack(player_idx: int, action: Dictionary) -> Dictionary:
 
 
 func _handle_unload_cargo(player_idx: int, action: Dictionary) -> Dictionary:
-	# Free 0-AP tactical disembark! Works even if the carrier already moved OR is attacking an adjacent hex!
+	# Cargo can disembark after the carrier has moved.
 	var p: Dictionary = state["players"][player_idx]
 	var army_id := str(action.get("army_id", ""))
 	var cargo_idx := int(action.get("cargo_index", 0))
@@ -1117,18 +1128,22 @@ func _handle_unload_cargo(player_idx: int, action: Dictionary) -> Dictionary:
 		"unloaded_this_round": true,
 		"committed_to": "",
 	}
+	for flag in ARMY_ORDER_FLAGS:
+		if ent.get(flag, -1) == state["round"]:
+			state["armies"][new_aid][flag] = true
+		ent.erase(flag)
 	var tile: Dictionary = state["map"]["tiles"][target_key]
 	if tile["is_grove"]:
 		tile["owner"] = player_idx
 	_refresh_explored(player_idx)
 	_emit_event("unload", player_idx, from_key, target_key, str(ent.get("id", "")), "%s unloads [%s] from [%s] → [%s] (ready to attack!)" % [p["name"], str(ent.get("name", "Troops")), _army_lead_name(carrier), target_key],
-		"DISEMBARK: %s unloads [%s] from [%s] onto [%s] (0 AP — ready to attack!)." % [p["name"], str(ent.get("name", "Troops")), _army_lead_name(carrier), target_key])
+		"DISEMBARK: %s unloads [%s] from [%s] onto [%s] (ready to attack!)." % [p["name"], str(ent.get("name", "Troops")), _army_lead_name(carrier), target_key])
 	return {"ok": true, "unloaded_army_id": new_aid}
 
 
 func _stage_contested_battle(attacker_idx: int, defender_idx: int, army_id: String, from_key: String, target_key: String) -> void:
-	var idx: int = _find_contested_battle_idx(target_key)
-	if idx >= 0 and int(state["contested_battles"][idx]["attacker_idx"]) == attacker_idx:
+	var idx := _find_contested_battle_idx(target_key, attacker_idx)
+	if idx >= 0:
 		var bat: Dictionary = state["contested_battles"][idx]
 		if not bat["attacker_army_ids"].has(army_id):
 			bat["attacker_army_ids"].append(army_id)
@@ -1145,9 +1160,11 @@ func _stage_contested_battle(attacker_idx: int, defender_idx: int, army_id: Stri
 	})
 
 
-func _find_contested_battle_idx(target_key: String) -> int:
+func _find_contested_battle_idx(target_key: String, attacker_idx: int) -> int:
+	# Both players can independently stage attacks on the same neutral enclave.
 	for i in range(state.get("contested_battles", []).size()):
-		if str(state["contested_battles"][i].get("target_key", "")) == target_key:
+		var battle: Dictionary = state.contested_battles[i]
+		if battle.target_key == target_key and battle.attacker_idx == attacker_idx:
 			return i
 	return -1
 
@@ -1173,8 +1190,8 @@ static func _stealth_entry_error(st: Dictionary, player_idx: int, army: Dictiona
 		return "This army can only enter Stealth once per round."
 	if str(army.get("committed_to", "")) != "":
 		return "Cannot enter Stealth after committing an attack!"
-	if int(st["players"][player_idx].get("ap", 0)) < 1:
-		return "Need 1 AP to slip into Stealth."
+	if st.get("order_phase") == "attacks":
+		return "Stealth requires Operations."
 	if army.get("units", []).is_empty() and army.get("hero", {}).is_empty():
 		return "No troops to conceal."
 	for u in army.get("units", []):
@@ -1202,7 +1219,6 @@ func _handle_toggle_stealth(player_idx: int, action: Dictionary) -> Dictionary:
 	var reason := _stealth_entry_error(state, player_idx, army)
 	if not reason.is_empty():
 		return {"ok": false, "error": reason}
-	state["players"][player_idx]["ap"] = int(state["players"][player_idx]["ap"]) - 1
 	army["stealthed"] = true
 	army["cloaked_this_round"] = true
 	return {"ok": true}
@@ -1213,8 +1229,6 @@ func _handle_covert_op(player_idx: int, action: Dictionary) -> Dictionary:
 	var army_id := str(action.get("army_id", ""))
 	var op := str(action.get("op", ""))
 	var target_key := str(action.get("target_key", ""))
-	if int(p["ap"]) < 1:
-		return {"ok": false, "error": "Need 1 AP for Covert Operation."}
 	var free_cov: bool = _player_has_ability(player_idx, "shadow_ledger") and not bool(p.get("free_covert_used", false))
 	if not free_cov and int(p["resources"]["juice"]) < 1:
 		return {"ok": false, "error": "Need 1 Juice for Covert Operation."}
@@ -1263,7 +1277,9 @@ func _handle_covert_op(player_idx: int, action: Dictionary) -> Dictionary:
 	else:
 		return {"ok": false, "error": "Unknown covert op: " + op}
 
-	p["ap"] = int(p["ap"]) - 1
+	if army.get("utility_used", false):
+		return {"ok": false, "error": "This army already used a covert or defoliant order this round."}
+	army["utility_used"] = true
 	if free_cov:
 		p["free_covert_used"] = true
 	else:
@@ -1340,8 +1356,6 @@ func _handle_covert_op(player_idx: int, action: Dictionary) -> Dictionary:
 func _handle_bribe_enclave(player_idx: int, action: Dictionary) -> Dictionary:
 	var p: Dictionary = state["players"][player_idx]
 	var target_key := str(action.get("target_key", ""))
-	if int(p["ap"]) < 1:
-		return {"ok": false, "error": "Need 1 AP to negotiate with enclave."}
 	if not state["map"]["tiles"].has(target_key):
 		return {"ok": false, "error": "Invalid hex."}
 	var tile: Dictionary = state["map"]["tiles"][target_key]
@@ -1362,7 +1376,6 @@ func _handle_bribe_enclave(player_idx: int, action: Dictionary) -> Dictionary:
 		return {"ok": false, "error": "Insufficient resources to bribe enclave."}
 
 	_spend_resources(p, cost)
-	p["ap"] = int(p["ap"]) - 1
 	p["stats"]["enclaves_bribed"] = int(p["stats"]["enclaves_bribed"]) + 1
 
 	var unit_tpl: Dictionary = tile["enclave"]["unit"].duplicate(true)
@@ -1397,8 +1410,8 @@ func _handle_defoliate_hex(player_idx: int, action: Dictionary) -> Dictionary:
 	var p: Dictionary = state["players"][player_idx]
 	var army_id := str(action.get("army_id", ""))
 	var target_key := str(action.get("target_key", ""))
-	if int(p["ap"]) < 1 or int(p["resources"]["juice"]) < 1:
-		return {"ok": false, "error": "Need 1 AP and 1 Juice to launch Defoliant Strike."}
+	if int(p["resources"]["juice"]) < 1:
+		return {"ok": false, "error": "Need 1 Juice to launch Defoliant Strike."}
 	if not state["armies"].has(army_id) or int(state["armies"][army_id]["owner"]) != player_idx:
 		return {"ok": false, "error": "Invalid army."}
 	if not state["map"]["tiles"].has(target_key):
@@ -1412,7 +1425,9 @@ func _handle_defoliate_hex(player_idx: int, action: Dictionary) -> Dictionary:
 	if HexMath.distance(apos, tpos) > 2:
 		return {"ok": false, "error": "Target must be within 2 hexes."}
 
-	p["ap"] = int(p["ap"]) - 1
+	if army.get("utility_used", false):
+		return {"ok": false, "error": "This army already used a covert or defoliant order this round."}
+	army["utility_used"] = true
 	p["resources"]["juice"] = int(p["resources"]["juice"]) - 1
 	state["map"]["tiles"][target_key]["terrain"] = "clearing"
 	var eaid := _find_army_at(target_key, 1 - player_idx)
@@ -1434,7 +1449,7 @@ func _handle_smoke_hex(player_idx: int, action: Dictionary) -> Dictionary:
 	if is_tile_smoked(tile):
 		return {"ok": false, "error": "Hex [%s] is already covered by a Smoke Screen." % target_key}
 
-	# Mode A: Dual-use Smoke Cover card played during Action Phase (0 AP + card cost, matching Supply Drops)
+	# Mode A: Dual-use Smoke Cover card played during Operations
 	if action.has("card_index") and int(action.get("card_index", -1)) >= 0:
 		var cidx := int(action.get("card_index", -1))
 		if cidx < 0 or cidx >= p["hand"].size():
@@ -1451,15 +1466,13 @@ func _handle_smoke_hex(player_idx: int, action: Dictionary) -> Dictionary:
 		_spend_resources(p, cost)
 		p["hand"].remove_at(cidx)
 		p["discard"].append(card)
-		tile["smoke"] = {"owner": player_idx, "opp_acted": false}
+		tile["smoke"] = {"owner": player_idx, "expires_round": state["round"]}
 		_emit_event("smoke", player_idx, str(p["hq_key"]), target_key, str(card.get("id", "")), "%s DROPS SMOKE SCREEN on [%s]!" % [p["name"], target_key],
-			"SMOKE COVER [%s]: %s blankets [%s] in Smoke (0 AP · blocks Range 2+ fire for 1 turn)." % [card["name"], p["name"], target_key])
+			"SMOKE COVER [%s]: %s blankets [%s] in Smoke (blocks Range 2+ fire)." % [card["name"], p["name"], target_key])
 		return {"ok": true}
 
-	# Mode B: Artillery / Mortar Smoke Shell (1 AP · 0 Juice, mutually exclusive with firing HE this round)
+	# Mode B: Artillery / Mortar Smoke Shell (no Juice, mutually exclusive with firing HE this round)
 	var army_id := str(action.get("army_id", ""))
-	if int(p["ap"]) < 1:
-		return {"ok": false, "error": "Need 1 AP to fire a Smoke Shell."}
 	if not state["armies"].has(army_id) or int(state["armies"][army_id]["owner"]) != player_idx:
 		return {"ok": false, "error": "Invalid artillery unit."}
 	var army: Dictionary = state["armies"][army_id]
@@ -1474,18 +1487,19 @@ func _handle_smoke_hex(player_idx: int, action: Dictionary) -> Dictionary:
 	if dist <= 0 or dist > rng_max:
 		return {"ok": false, "error": "Smoke target must be within artillery range (1-%d hexes)." % rng_max}
 
-	p["ap"] = int(p["ap"]) - 1
 	army["smoked_this_round"] = true
-	tile["smoke"] = {"owner": player_idx, "opp_acted": false}
+	tile["smoke"] = {"owner": player_idx, "expires_round": state["round"]}
 	_emit_event("smoke", player_idx, HexMath.key(apos), target_key, _army_lead_card_id(army), "%s FIRES SMOKE SHELL → [%s]!" % [p["name"], target_key],
-		"SMOKE SHELL: %s's [%s] blankets [%s] in Smoke (1 AP · blocks Range 2+ fire for 1 turn)." % [p["name"], _army_lead_name(army), target_key])
+		"SMOKE SHELL: %s's [%s] blankets [%s] in Smoke (blocks Range 2+ fire)." % [p["name"], _army_lead_name(army), target_key])
 	return {"ok": true}
 
 
 func _handle_develop_tactic(player_idx: int) -> Dictionary:
 	var p: Dictionary = state["players"][player_idx]
-	if int(p["ap"]) < 1 or int(p["resources"]["resin"]) < 1:
-		return {"ok": false, "error": "Need 1 AP and 1 Resin to develop a Tactic/Event."}
+	if int(p["resources"]["resin"]) < 1:
+		return {"ok": false, "error": "Need 1 Resin to develop a Tactic/Event."}
+	if p.get("developed_this_round", false):
+		return {"ok": false, "error": "Already developed a tactic this round."}
 	if not has_tactic_doctrine(state, player_idx):
 		return {"ok": false, "error": "Requires a War College, Bastion HQ, or Tactician Hero."}
 	if p["hand"].size() >= effective_hand_limit(state, player_idx):
@@ -1500,8 +1514,8 @@ func _handle_develop_tactic(player_idx: int) -> Dictionary:
 	if found_idx == -1:
 		return {"ok": false, "error": "No Tactics or Events remaining in deck."}
 
-	p["ap"] = int(p["ap"]) - 1
 	p["resources"]["resin"] = int(p["resources"]["resin"]) - 1
+	p["developed_this_round"] = true
 	var card: Dictionary = p["deck"][found_idx]
 	p["deck"].remove_at(found_idx)
 	p["hand"].append(card)
@@ -1520,8 +1534,13 @@ func _enter_combat_phase_or_upkeep() -> void:
 		state["combat"] = {}
 		_advance_round()
 		return
-	var picker := int(state["initiative"].get("winner", 0))
+	var picker := int(state["battle_picker"])
 	var choices := FogOfWar.involved_battles(state, picker)
+	if choices.is_empty():
+		# Private enclave battles can only be ordered by the involved player.
+		picker = 1 - picker
+		state["battle_picker"] = picker
+		choices = FogOfWar.involved_battles(state, picker)
 	if choices.size() <= 1:
 		# A picker with no known battles cannot select a private enclave.
 		var next: int = 0 if choices.is_empty() else state["contested_battles"].find(choices[0])
@@ -1580,7 +1599,7 @@ func _prune_invalid_battles() -> void:
 
 func _handle_choose_battle(player_idx: int, action: Dictionary) -> Dictionary:
 	if player_idx != int(state["active_player"]):
-		return {"ok": false, "error": "Only the Initiative Winner chooses battle order."}
+		return {"ok": false, "error": "Only the player with initiative can choose a battle."}
 	var target_key := str(action.get("target_key", ""))
 	var choices := FogOfWar.involved_battles(state, player_idx)
 	for i in range(choices.size()):
@@ -1594,6 +1613,7 @@ func _handle_choose_battle(player_idx: int, action: Dictionary) -> Dictionary:
 func _begin_contested_battle(battle_idx: int) -> void:
 	var bat: Dictionary = state["contested_battles"][battle_idx]
 	state["contested_battles"].remove_at(battle_idx)
+	state["battle_picker"] = 1 - int(state["battle_picker"])
 
 	var att_idx := int(bat["attacker_idx"])
 	var def_idx := int(bat["defender_idx"])
@@ -1738,7 +1758,7 @@ func _finalize_active_combat() -> void:
 		return
 
 	state["phase"] = "combat_resolved"
-	state["active_player"] = int(state["initiative"].get("winner", 0))
+	state["active_player"] = int(state["battle_picker"])
 
 
 func _handle_continue_combat() -> Dictionary:
@@ -1748,31 +1768,8 @@ func _handle_continue_combat() -> Dictionary:
 
 
 # ------------------------------------------------------------------------------
-# END TURN & ROUND UPKEEP
+# ROUND UPKEEP
 # ------------------------------------------------------------------------------
-
-func _handle_end_action_phase(player_idx: int) -> Dictionary:
-	var p: Dictionary = state["players"][player_idx]
-	p["ap"] = 0
-	# Mark enemy-deployed Smoke Screens as having lasted through this player's Action Phase (clears at upkeep)
-	for k in state["map"]["tiles"].keys():
-		var sm: Dictionary = state["map"]["tiles"][k].get("smoke", {})
-		if not sm.is_empty() and int(sm.get("owner", -1)) != player_idx:
-			sm["opp_acted"] = true
-	_log("%s ends Action Phase." % p["name"])
-
-	if int(state["turn_order_pos"]) == 0:
-		state["turn_order_pos"] = 1
-		state["active_player"] = int(state["turn_order"][1])
-		_log("%s begins Action Phase (%d AP)." % [
-			state["players"][state["active_player"]]["name"],
-			int(state["players"][state["active_player"]]["ap"])
-		])
-	else:
-		# Both players completed their Action Phases -> Resolve all Contested Battles before Upkeep!
-		_enter_combat_phase_or_upkeep()
-	return {"ok": true}
-
 
 func _advance_round() -> void:
 	var sup0 := compute_supplied_hexes(0)
@@ -1803,7 +1800,7 @@ func _advance_round() -> void:
 	for k in state["map"]["tiles"].keys():
 		var tile: Dictionary = state["map"]["tiles"][k]
 		var sm_up: Dictionary = tile.get("smoke", {})
-		if not sm_up.is_empty() and bool(sm_up.get("opp_acted", false)):
+		if not sm_up.is_empty() and int(sm_up.get("expires_round", 0)) <= int(state["round"]):
 			tile["smoke"] = {}
 		var fac: Dictionary = tile.get("facility", {})
 		if not fac.is_empty():
@@ -1838,7 +1835,9 @@ func _advance_round() -> void:
 	for i in range(2):
 		state["players"][i]["market_used_this_round"] = false
 		state["players"][i]["free_covert_used"] = false
-		state["players"][i]["ap_draws_this_round"] = 0
+		state["players"][i]["drew_this_round"] = false
+		state["players"][i]["developed_this_round"] = false
+		state["players"][i]["attached_this_round"] = false
 		var has_spore_nexus: bool = _player_has_ability(i, "spore_nexus")
 		var sup := compute_supplied_hexes(i)
 		for army in state["armies"].values():
@@ -1938,6 +1937,8 @@ func _resolve_vp_tiebreaker(vp0: int, vp1: int) -> int:
 
 func _finish_game(winner_idx: int, reason: String, win_type: String = "") -> void:
 	state["phase"] = "game_over"
+	state["order_phase"] = ""
+	state["last_passer"] = -1
 	state["winner"] = winner_idx
 	state["win_type"] = win_type
 	state["win_reason"] = reason
@@ -2009,7 +2010,7 @@ static func has_tactic_doctrine(st: Dictionary, player_idx: int) -> bool:
 
 
 ## The UI, both AIs and the host share this range and visibility calculation.
-## Occupancy, resources and AP are checked separately from orbital reach.
+## Occupancy and resources are checked separately from orbital reach.
 static func orbital_drop_targets(st: Dictionary, player_idx: int, card: Dictionary) -> Dictionary:
 	if st.get("weather", "") == "ion_storm":
 		return {}
@@ -2396,6 +2397,13 @@ static func check_attack_los(
 
 
 func get_valid_attack_hexes(player_idx: int, army_id: String) -> Dictionary:
+	if state.get("order_phase") != "attacks":
+		return {}
+	return attack_targets(player_idx, army_id)
+
+
+## Also used to plan positioning and smoke during Operations.
+func attack_targets(player_idx: int, army_id: String, view: Dictionary = {}) -> Dictionary:
 	# Hostile hexes within weapon range of army's CURRENT tile respecting LOS, 1-row bypass,
 	# Artillery indirect arc + min range 2 + no Aircraft, Spotter visibility, and Smoke Screens.
 	if not state["armies"].has(army_id):
@@ -2403,16 +2411,22 @@ func get_valid_attack_hexes(player_idx: int, army_id: String) -> Dictionary:
 	var army: Dictionary = state["armies"][army_id]
 	if int(army["owner"]) != player_idx or str(army.get("committed_to", "")) != "" or bool(army.get("smoked_this_round", false)) or bool(army.get("cloaked_this_round", false)):
 		return {}
-	if int(state["players"][player_idx]["ap"]) < 1:
-		return {}
 	var apos := Vector2i(int(army["x"]), int(army["y"]))
 	var max_rng := get_army_attack_range(army)
 	var width := int(state["map"]["width"])
 	var height := int(state["map"]["height"])
 	var enemy_idx := 1 - player_idx
-	var vis_info := FogOfWar.compute_visibility(state, player_idx)
-	var vis_tiles: Dictionary = vis_info["visible"]
-	var det_armies: Dictionary = vis_info["detected_armies"]
+	# A batch of orders shares one visibility calculation. Actual attacks
+	# still validate against the live board without accepting a client view.
+	var vis_tiles: Dictionary
+	var det_armies: Dictionary
+	if view.get("viewer") == player_idx:
+		vis_tiles = view.visible_keys
+		det_armies = view.armies
+	else:
+		var vis_info := FogOfWar.compute_visibility(state, player_idx)
+		vis_tiles = vis_info.visible
+		det_armies = vis_info.detected_armies
 	var armies_by_key := build_visible_armies_by_key(state["armies"], player_idx, det_armies)
 	var out: Dictionary = {}
 	for pos in HexMath.hexes_in_radius(apos, max_rng, width, height):
@@ -2439,8 +2453,8 @@ func get_valid_attack_hexes(player_idx: int, army_id: String) -> Dictionary:
 		if not bool(los["ok"]):
 			continue
 		# Avoid Hero conflict on existing friendly battle on same target
-		var bidx := _find_contested_battle_idx(tk)
-		if bidx >= 0 and int(state["contested_battles"][bidx]["attacker_idx"]) == player_idx:
+		var bidx := _find_contested_battle_idx(tk, player_idx)
+		if bidx >= 0:
 			if not army.get("hero", {}).is_empty() and _battle_attacker_has_hero(state["contested_battles"][bidx]):
 				continue
 		out[tk] = {"distance": dist, "mode": str(los["mode"])}
@@ -2448,9 +2462,9 @@ func get_valid_attack_hexes(player_idx: int, army_id: String) -> Dictionary:
 
 
 func get_valid_unload_hexes(player_idx: int, army_id: String) -> Array[String]:
-	# Free adjacent hexes where an APC/Carrier can disembark cargo (0 AP, even after moving or while attacking!).
+	# Cargo can disembark onto an open adjacent hex during Operations.
 	var out: Array[String] = []
-	if not state["armies"].has(army_id):
+	if state.get("order_phase") != "operations" or not state["armies"].has(army_id):
 		return out
 	var carrier: Dictionary = state["armies"][army_id]
 	if int(carrier["owner"]) != player_idx or carrier.get("cargo", []).is_empty():
@@ -2473,7 +2487,7 @@ func get_valid_unload_hexes(player_idx: int, army_id: String) -> Array[String]:
 
 
 func get_valid_move_hexes(player_idx: int, army_id: String) -> Dictionary:
-	if not state["armies"].has(army_id):
+	if state.get("order_phase") != "operations" or not state["armies"].has(army_id):
 		return {}
 	var army: Dictionary = state["armies"][army_id]
 	if int(army["owner"]) != player_idx:
@@ -2652,7 +2666,7 @@ func _opponent_observed(etype: String, actor: int, from_key: String, to_key: Str
 	match etype:
 		"construct":
 			return FogOfWar.facility_spotted(state["map"]["tiles"][to_key]["facility"], to_key, visible)
-		"deploy", "reinforce", "move", "embark", "bribe":
+		"deploy", "move", "embark", "bribe":
 			return detected.has(_find_army_at(to_key, actor))
 		"unload":
 			return detected.has(_find_army_at(from_key, actor)) and detected.has(_find_army_at(to_key, actor))

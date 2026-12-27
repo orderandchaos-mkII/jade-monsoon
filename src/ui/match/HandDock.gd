@@ -204,18 +204,18 @@ func _ready() -> void:
 	_deck_stack_count_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	stack_wrap.add_child(_deck_stack_count_lbl)
 
-	# Clickable overlay over card stack -> Draw Card (1 AP)
+	# Clickable overlay over card stack -> Draw Card
 	_deck_stack_btn = Button.new()
 	_deck_stack_btn.position = Vector2.ZERO
 	_deck_stack_btn.size = Vector2(92, 134)
 	_deck_stack_btn.flat = true
-	_deck_stack_btn.tooltip_text = "DRAW 1 EXTRA CARD (1 AP — MAX %d/TURN)\nPulls the top card of your Wardeck into your hand.\n(You also draw %d free cards automatically at the end of every round.)" % [MatchEngine.MAX_AP_DRAWS_PER_TURN, MatchEngine.ROUND_DRAW_COUNT]
+	_deck_stack_btn.tooltip_text = "Draw one extra card during Operations, once per round. You also draw %d cards at upkeep." % MatchEngine.ROUND_DRAW_COUNT
 	_deck_stack_btn.pressed.connect(_draw_card)
 	stack_wrap.add_child(_deck_stack_btn)
 
-	# Fused DRAW · 1AP Tactile Button directly below the physical deck pile
+	# Fused DRAW button directly below the physical deck pile
 	draw_button = Button.new()
-	draw_button.text = "DRAW  ·  1AP"
+	draw_button.text = "DRAW CARD"
 	draw_button.tooltip_text = _deck_stack_btn.tooltip_text
 	draw_button.custom_minimum_size = Vector2(0, 28)
 	ThemePalette.apply_button_theme(draw_button, ThemePalette.BONE_WHITE)
@@ -247,7 +247,7 @@ func _ready() -> void:
 	_tactic_dev_btn = Button.new()
 	_tactic_dev_btn.custom_minimum_size = Vector2(0, 44)
 	_tactic_dev_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_tactic_dev_btn.tooltip_text = "DEVELOP TACTIC (1 AP · 1 Resin)\nSearches your Wardeck for the next Tactic or Event card and puts it straight into your hand.\nRequires a Tactician Hero, War College facility, or Solari Bastion HQ."
+	_tactic_dev_btn.tooltip_text = "DEVELOP TACTIC (1 Resin, once per round)\nSearches your Wardeck for the next Tactic or Event card and puts it straight into your hand.\nRequires a Tactician Hero, War College facility, or Solari Bastion HQ."
 	ThemePalette.apply_button_theme(_tactic_dev_btn, ThemePalette.SIGNAL_AMBER)
 	_tactic_dev_btn.pressed.connect(func():
 		NoirAudio.play_sfx("click")
@@ -283,7 +283,7 @@ func _ready() -> void:
 	td_vb.add_child(_tactic_dev_title)
 
 	_tactic_dev_sub = Label.new()
-	_tactic_dev_sub.text = "1 AP · 1 RS  //  SYNTHESIZE"
+	_tactic_dev_sub.text = "1 RESIN  /  ONCE PER ROUND"
 	_tactic_dev_sub.clip_text = true
 	_tactic_dev_sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ThemePalette.style_mono_label(_tactic_dev_sub, 9, ThemePalette.SIGNAL_AMBER)
@@ -301,24 +301,21 @@ func refresh(view: Dictionary, selection: int, intel_rounds: int) -> void:
 	var viewer := int(view["viewer"])
 	var me: Dictionary = view["players"][viewer]
 	var my_turn := str(view["phase"]) == "action" and int(view["active_player"]) == viewer
-	var cur_ap := int(me["ap"])
-	var res: Dictionary = me.get("resources", {})
-	var ap_draws_used: int = int(me.get("ap_draws_this_round", 0))
-	var ap_draws_rem: int = maxi(0, MatchEngine.MAX_AP_DRAWS_PER_TURN - ap_draws_used)
-	var deck_empty: bool = int(me.get("deck_count", 0)) <= 0
-	draw_button.disabled = not my_turn or cur_ap < 1 or ap_draws_rem <= 0 or deck_empty or me["hand"].size() >= int(me.get("hand_limit", 8))
-	if deck_empty:
+	var options: Dictionary = view.get("order_options", {}).get("verbs", {})
+	draw_button.disabled = not my_turn or not options.has("DRAW_CARD")
+	if int(me.get("deck_count", 0)) <= 0:
 		draw_button.text = "DECK EMPTY"
-	elif ap_draws_rem <= 0:
-		draw_button.text = "DRAW 0/%d" % MatchEngine.MAX_AP_DRAWS_PER_TURN
+	elif me.get("drew_this_round", false):
+		draw_button.text = "DRAW USED"
 	else:
-		draw_button.text = "DRAW · 1AP" if MatchEngine.MAX_AP_DRAWS_PER_TURN == 1 else ("DRAW 1AP (%d)" % ap_draws_rem)
-	var has_doctrine: bool = MatchEngine.has_tactic_doctrine(view, viewer)
-	_tactic_dev_btn.disabled = not my_turn or not has_doctrine or cur_ap < 1 or int(res.get("resin", 0)) < 1 or me["hand"].size() >= int(me.get("hand_limit", 8))
-	if not has_doctrine:
+		draw_button.text = "DRAW CARD"
+	_tactic_dev_btn.disabled = not my_turn or not options.has("DEVELOP_TACTIC")
+	if me.get("developed_this_round", false):
+		_tactic_dev_sub.text = "USED THIS ROUND"
+	elif not MatchEngine.has_tactic_doctrine(view, viewer):
 		_tactic_dev_sub.text = "NEEDS TACTIC DOCTRINE"
 	else:
-		_tactic_dev_sub.text = "1 AP · 1 RS  //  SYNTHESIZE"
+		_tactic_dev_sub.text = "1 RESIN  /  ONCE PER ROUND"
 	_refresh_tactic_btn_ink()
 	_deck_stack_btn.disabled = draw_button.disabled
 	if _deck_top_frame != null:
@@ -389,7 +386,7 @@ func show_selection(view: Dictionary, selection: int) -> void:
 		_hand_stage.remove_child(removed)
 		removed.queue_free()
 	var res: Dictionary = me.get("resources", {})
-	var cur_ap: int = int(me.get("ap", 0))
+	var playable: Dictionary = view.get("order_options", {}).get("cards", {})
 	var ready_cnt: int = 0
 	var combat_counter_wait_cnt: int = 0
 
@@ -398,7 +395,6 @@ func show_selection(view: Dictionary, selection: int) -> void:
 		var ct: String = str(c.get("card_type", "unit"))
 		var timing: String = str(c.get("timing", "post_roll" if ct == "tactic" else ("any_stack" if ct == "event" else "")))
 		var cost: Dictionary = c.get("cost", {})
-		var ap_need := MatchEngine.tech_ap_cost(view, viewer, c) if ct == "tech" else int(c.get("ap_cost", 1))
 		var pstate: String = ""
 		var cbadge: String = ""
 		var miss: Dictionary = {}
@@ -436,30 +432,29 @@ func show_selection(view: Dictionary, selection: int) -> void:
 					elif not miss.is_empty():
 						cbadge = "LOW RES"
 					elif timing == "action_op":
-						cbadge = "ACTION"
+						cbadge = "OPS"
 					elif timing == "pre_combat" or timing == "action_or_pre":
 						cbadge = "PRE ONLY"
 					elif timing == "post_roll":
 						cbadge = "POST"
-		elif ct == "tactic" or (ct == "event" and timing != "action_or_pre" and timing != "action_op" and not MatchEngine.is_smoke_cover_card(c)):
-			pstate = "combat"
-		elif my_turn:
-			var can_pay: bool = cur_ap >= ap_need
-			for rk in ["manpower", "alloy", "juice", "resin"]:
-				var req: int = int(cost.get(rk, 0))
-				if req > int(res.get(rk, 0)):
-					can_pay = false
-					miss[rk] = true
-			if can_pay:
+		elif phase == "action":
+			if my_turn and playable.has(c.get("id", "")):
 				pstate = "ready"
 				ready_cnt += 1
 			else:
-				pstate = "unaffordable"
+				pstate = "combat_locked"
+				if my_turn and view.order_phase == "operations":
+					for rk in cost:
+						if int(cost[rk]) > int(res.get(rk, 0)):
+							miss[rk] = true
+		elif ct in ["tactic", "event"]:
+			pstate = "combat"
 
 		if i < _hand_cards.size():
 			var old := _hand_cards[i]
-			if (old.card_data == c and old.selected == (i == _selected_hand_idx)
-					and old.effective_ap_cost == ap_need and old.play_state == pstate and old.combat_badge_text == cbadge and old.missing_res == miss):
+			if old.card_data == c:
+				if old.update_hand_state(i == _selected_hand_idx, pstate, cbadge, miss):
+					relayout = true
 				continue
 			_hand_stage.remove_child(old)
 			old.queue_free()
@@ -467,7 +462,6 @@ func show_selection(view: Dictionary, selection: int) -> void:
 		relayout = true
 		var cw := CardWidget.new()
 		cw.in_hand_tray = true
-		cw.effective_ap_cost = ap_need
 		cw.play_state = pstate
 		cw.combat_badge_text = cbadge
 		cw.missing_res = miss
@@ -509,8 +503,20 @@ func show_selection(view: Dictionary, selection: int) -> void:
 		elif phase == "initiative_bid":
 			_tray_status_lbl.text = "OPENING HAND PREVIEW"
 			_tray_status_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_AMBER)
+		elif my_turn and not view.get("order_options", {}).get("can_act", true):
+			_tray_status_lbl.text = "NO ORDERS AVAILABLE  /  [P] PASS"
+			_tray_status_lbl.add_theme_color_override("font_color", ThemePalette.TEXT_MUTED)
+		elif my_turn and view.order_phase == "attacks":
+			var verbs: Dictionary = view.order_options.verbs
+			if not verbs.has("SILO_BOMBARD"):
+				_tray_status_lbl.text = "SELECT AN ARMY"
+			elif not verbs.has("STAGE_ATTACK"):
+				_tray_status_lbl.text = "SELECT A SILO"
+			else:
+				_tray_status_lbl.text = "SELECT AN ARMY OR SILO"
+			_tray_status_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_AMBER)
 		elif my_turn:
-			_tray_status_lbl.text = "%d AFFORDABLE" % ready_cnt
+			_tray_status_lbl.text = "%d PLAYABLE" % ready_cnt
 			_tray_status_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_VOLT if ready_cnt > 0 else ThemePalette.TEXT_MUTED)
 		else:
 			_tray_status_lbl.text = "STANDBY"

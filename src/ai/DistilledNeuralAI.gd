@@ -2,12 +2,11 @@ class_name DistilledNeuralAI
 extends RefCounted
 
 ## Zero-dependency pure-GDScript Neural AI runtime for Desktop & WebAssembly.
-## Loads compact quantized (int16-per-tensor or float32) weights exported by ml/distill_student.py
-## (.jmnet binary format, ~210 KB for ~105K params) and evaluates JadeMonsoonStudent in ~5-15ms/turn!
+## Loads compact weights exported by ml/student_weights.py and runs JadeMonsoonStudent.
 ##
 ## Binary .jmnet format (little-endian):
 ##   Magic: "JMNT" (4 bytes)
-##   Header: [i32 version=1][i32 grid_c=42][i32 global_dim=64][i32 action_dim=68][i32 hidden_dim=128][i32 quant_mode (0=f32, 1=i16_scaled)]
+##   Header: [i32 observation version][i32 grid_c=42][i32 global_dim=64][i32 action_dim=68][i32 hidden_dim][i32 quant_mode (0=f32, 1=i16_scaled)]
 ##   16 tensors in exact order:
 ##     state_fc1.weight, state_fc1.bias, state_fc2.weight, state_fc2.bias,
 ##     act_fc1.weight,   act_fc1.bias,   ctx_fc.weight,    ctx_fc.bias,
@@ -23,29 +22,79 @@ const MAGIC := "JMNT"
 
 static var _loaded: bool = false
 static var _load_attempted: bool = false
-static var _H: int = 128
-static var _H2: int = 64
-static var _state_in_dim: int = 148
-static var _act_in_dim: int = 152
+static var _hidden_dim: int
 static var _weights_path := ""
 
-# Weight matrices stored row-major [out_dim * in_dim]
-static var _state_w1: PackedFloat32Array
-static var _state_b1: PackedFloat32Array
-static var _state_w2: PackedFloat32Array
-static var _state_b2: PackedFloat32Array
-static var _act_w1: PackedFloat32Array
-static var _act_b1: PackedFloat32Array
-static var _ctx_w: PackedFloat32Array
-static var _ctx_b: PackedFloat32Array
-static var _head_w1: PackedFloat32Array
-static var _head_b1: PackedFloat32Array
-static var _head_w2: PackedFloat32Array
-static var _head_b2: PackedFloat32Array
-static var _val_w1: PackedFloat32Array
-static var _val_b1: PackedFloat32Array
-static var _val_w2: PackedFloat32Array
-static var _val_b2: PackedFloat32Array
+static var _state_1: Dense
+static var _state_2: Dense
+static var _action: Dense
+static var _context: Dense
+static var _head: Dense
+static var _head_out: PackedVector4Array
+static var _head_bias: float
+static var _value: Dense
+static var _value_out: PackedVector4Array
+static var _value_bias: float
+
+
+# Projection stores four columns. Multiplying a row vector on its left
+# evaluates four dot products in native engine code on desktop and WASM.
+class Dense:
+	var blocks: Array[Projection] = []
+	var bias: PackedVector4Array
+	var stride: int
+
+	func _init(weights: PackedFloat32Array, biases: PackedFloat32Array) -> void:
+		var width := weights.size() / biases.size()
+		stride = (width + 3) / 4
+		bias = pack(biases)
+		for row in range(0, biases.size(), 4):
+			for col in range(0, width, 4):
+				var block := Projection(Vector4.ZERO, Vector4.ZERO, Vector4.ZERO, Vector4.ZERO)
+				for r in range(mini(4, biases.size() - row)):
+					block[r] = _chunk(weights, (row + r) * width + col, width - col)
+				blocks.append(block)
+
+	static func _chunk(values: PackedFloat32Array, offset: int, remaining: int) -> Vector4:
+		return Vector4(values[offset],
+			values[offset + 1] if remaining >= 2 else 0.0,
+			values[offset + 2] if remaining >= 3 else 0.0,
+			values[offset + 3] if remaining >= 4 else 0.0)
+
+	static func pack(values: PackedFloat32Array) -> PackedVector4Array:
+		var result := PackedVector4Array()
+		for i in range(0, values.size(), 4):
+			result.append(_chunk(values, i, values.size() - i))
+		return result
+
+	func apply(x: PackedVector4Array, relu := true, sparse := false) -> PackedVector4Array:
+		var out := PackedVector4Array()
+		out.resize(bias.size())
+		# Action features (especially initiative bids) have many empty blocks.
+		# Other layers are dense enough that scanning them twice costs more.
+		var active := PackedInt32Array()
+		if sparse:
+			for i in range(stride):
+				if x[i] != Vector4.ZERO:
+					active.append(i)
+		var k := 0
+		for o in range(bias.size()):
+			var acc := bias[o]
+			if sparse:
+				for i in active:
+					acc += x[i] * blocks[k + i]
+			else:
+				for i in range(stride):
+					acc += x[i] * blocks[k + i]
+			k += stride
+			out[o] = acc.max(Vector4.ZERO) if relu else acc
+		return out
+
+
+static func _readout(x: PackedVector4Array, weights: PackedVector4Array, bias: float) -> float:
+	for i in range(x.size()):
+		bias += x[i].dot(weights[i])
+	return bias
 
 
 static func is_available(path: String = DEFAULT_WEIGHTS_PATH) -> bool:
@@ -80,23 +129,20 @@ static func load_weights(path: String = DEFAULT_WEIGHTS_PATH) -> bool:
 	var adim := f.get_32()
 	var hdim := f.get_32()
 	var qmode := f.get_32()
-	if ver != 1 or gc != ObsBuilder.GRID_C or gdim != ObsBuilder.GLOBAL_DIM or adim != ActionEnum.ACTION_DIM \
-			or hdim < 2 or hdim > f.get_length() or qmode not in [0, 1]:
+	if ver != ObsBuilder.PROTOCOL_VERSION or gc != ObsBuilder.GRID_C or gdim != ObsBuilder.GLOBAL_DIM or adim != ActionEnum.ACTION_DIM \
+			or hdim < 2 or hdim > sqrt(f.get_length()) or qmode not in [0, 1]:
 		f.close()
 		push_error("DistilledNeuralAI: schema mismatch in " + path)
 		return false
 
-	_H = hdim
-	_H2 = hdim / 2
-	_state_in_dim = gdim + gc * 2
-	_act_in_dim = adim + gc * 2
-
+	var half_width := hdim / 2
 	# Validate every tensor before accepting the model. An incomplete download
 	# must fall back to SkirmishAI without indexing partial weight arrays.
 	var sizes := [
-		_H * _state_in_dim, _H, _H * _H, _H,
-		_H * _act_in_dim, _H, _H * _H * 2, _H,
-		_H2 * _H, _H2, _H2, 1, _H2 * _H, _H2, _H2, 1,
+		hdim * (gdim + gc * 2), hdim, hdim * hdim, hdim,
+		hdim * (adim + gc * 2), hdim, hdim * hdim * 2, hdim,
+		half_width * hdim, half_width, half_width, 1,
+		half_width * hdim, half_width, half_width, 1,
 	]
 	var tensors: Array[PackedFloat32Array] = []
 	for expected in sizes:
@@ -106,22 +152,17 @@ static func load_weights(path: String = DEFAULT_WEIGHTS_PATH) -> bool:
 		tensors.append(values)
 	if f.get_position() != f.get_length():
 		return false
-	_state_w1 = tensors[0]
-	_state_b1 = tensors[1]
-	_state_w2 = tensors[2]
-	_state_b2 = tensors[3]
-	_act_w1 = tensors[4]
-	_act_b1 = tensors[5]
-	_ctx_w = tensors[6]
-	_ctx_b = tensors[7]
-	_head_w1 = tensors[8]
-	_head_b1 = tensors[9]
-	_head_w2 = tensors[10]
-	_head_b2 = tensors[11]
-	_val_w1 = tensors[12]
-	_val_b1 = tensors[13]
-	_val_w2 = tensors[14]
-	_val_b2 = tensors[15]
+	_hidden_dim = hdim
+	_state_1 = Dense.new(tensors[0], tensors[1])
+	_state_2 = Dense.new(tensors[2], tensors[3])
+	_action = Dense.new(tensors[4], tensors[5])
+	_context = Dense.new(tensors[6], tensors[7])
+	_head = Dense.new(tensors[8], tensors[9])
+	_head_out = Dense.pack(tensors[10])
+	_head_bias = tensors[11][0]
+	_value = Dense.new(tensors[12], tensors[13])
+	_value_out = Dense.pack(tensors[14])
+	_value_bias = tensors[15][0]
 	_loaded = true
 	return true
 
@@ -182,8 +223,7 @@ static func score_arrays(
 	var plane: int = gh * gw
 	var gdim: int = ObsBuilder.GLOBAL_DIM
 	var adim: int = ActionEnum.ACTION_DIM
-	var H: int = _H
-	var H2: int = _H2
+	var hidden := _hidden_dim
 
 	# 1. Masked mean + max pool over valid in-bounds hexes (channel 0 > 0.5)
 	var valid_cells: PackedInt32Array = PackedInt32Array()
@@ -194,7 +234,7 @@ static func score_arrays(
 	var inv_valid: float = 1.0 / float(n_valid)
 
 	var state_in := PackedFloat32Array()
-	state_in.resize(_state_in_dim)
+	state_in.resize(gdim + gc * 2)
 	for i in range(gdim):
 		state_in[i] = global_vec[i]
 
@@ -210,33 +250,17 @@ static func score_arrays(
 		state_in[gdim + c] = s_sum * inv_valid
 		state_in[gdim + gc + c] = s_max
 
-	# 2. State MLP: state_in[148] -> s1[H] -> s[H]
-	var s1 := _linear(state_in, _state_w1, _state_b1, _state_in_dim, H)
-	var s := _linear(s1, _state_w2, _state_b2, H, H)
+	# State encoding and value estimate.
+	var s := _state_2.apply(_state_1.apply(Dense.pack(state_in)))
+	var v_obs := tanh(_readout(_value.apply(s), _value_out, _value_bias))
 
-	# 3. Value head: s[H] -> v1[H2] -> tanh(v)
-	var v1 := _linear(s, _val_w1, _val_b1, H, H2)
-	var v_raw: float = _val_b2[0]
-	for j in range(H2):
-		v_raw += _val_w2[j] * v1[j]
-	var v_obs: float = tanh(v_raw)
-
-	# 4. Per-candidate action encoding + O(A) DeepSets mean/max pooling
-	var h_all := PackedFloat32Array()
-	h_all.resize(n_actions * H)
-	var h_mean := PackedFloat32Array()
-	h_mean.resize(H)
-	h_mean.fill(0.0)
-	var h_max := PackedFloat32Array()
-	h_max.resize(H)
-	h_max.fill(-10000.0)
-
+	# Pool the candidate encodings across all legal actions.
+	var h_all: Array[PackedVector4Array] = []
+	var h_sum := PackedVector4Array()
+	h_sum.resize(s.size())
+	var h_max := h_sum.duplicate()
 	var act_in := PackedFloat32Array()
-	act_in.resize(_act_in_dim)
-	var act_in_dim: int = _act_in_dim
-	var act_w1 := _act_w1
-	var act_b1 := _act_b1
-
+	act_in.resize(adim + gc * 2)
 	for a in range(n_actions):
 		var aoff: int = a * adim
 		for k in range(adim):
@@ -263,84 +287,37 @@ static func score_arrays(
 			for c in range(gc):
 				act_in[adim + gc + c] = 0.0
 
-		var nz_k := PackedInt32Array()
-		var nz_v := PackedFloat32Array()
-		for k in range(act_in_dim):
-			var xv: float = act_in[k]
-			if xv != 0.0:
-				nz_k.append(k)
-				nz_v.append(xv)
-		var nz_len: int = nz_k.size()
+		var h := _action.apply(Dense.pack(act_in), false, true)
+		for i in range(s.size()):
+			var v := (h[i] + s[i]).max(Vector4.ZERO)
+			h[i] = v
+			h_sum[i] += v
+			h_max[i] = h_max[i].max(v)
+		h_all.append(h)
 
-		var hoff: int = a * H
-		for o in range(H):
-			var woff: int = o * act_in_dim
-			var acc: float = act_b1[o] + s[o]
-			for ni in range(nz_len):
-				acc += act_w1[woff + nz_k[ni]] * nz_v[ni]
-			if acc < 0.0:
-				acc = 0.0
-			h_all[hoff + o] = acc
-			h_mean[o] += acc
-			if acc > h_max[o]:
-				h_max[o] = acc
+	# Concatenate the mean and max over the unpadded hidden width.
+	var context_in := PackedFloat32Array()
+	context_in.resize(hidden * 2)
+	var inv_a := 1.0 / float(maxi(1, n_actions))
+	for i in range(hidden):
+		context_in[i] = h_sum[i / 4][i % 4] * inv_a
+		context_in[hidden + i] = h_max[i / 4][i % 4]
+	var ctx := _context.apply(Dense.pack(context_in), false)
 
-	var inv_a: float = 1.0 / float(maxi(1, n_actions))
-	var ctx_in := PackedFloat32Array()
-	ctx_in.resize(H * 2)
-	for o in range(H):
-		ctx_in[o] = h_mean[o] * inv_a
-		ctx_in[H + o] = h_max[o]
-
-	# 5. DeepSets context projection (computed ONCE per decision!)
-	var ctx := _linear(ctx_in, _ctx_w, _ctx_b, H * 2, H, false)
-
-	# 6. Final per-candidate scoring head
 	var logits := PackedFloat32Array()
 	logits.resize(n_actions)
-	var best_idx: int = 0
-	var best_logit: float = -1e30
-	var hw1 := _head_w1
-	var hb1 := _head_b1
-	var hw2 := _head_w2
-	var hb2_0: float = _head_b2[0]
-	var h2_vec := PackedFloat32Array()
-	h2_vec.resize(H)
-
+	var best_idx := 0
+	var best_logit := -INF
+	var combined := PackedVector4Array()
+	combined.resize(s.size())
 	for a in range(n_actions):
-		var hoff: int = a * H
-		for o in range(H):
-			var v2: float = h_all[hoff + o] + ctx[o]
-			h2_vec[o] = v2 if v2 > 0.0 else 0.0
-
-		var score: float = hb2_0
-		for j in range(H2):
-			var woff2: int = j * H
-			var acc2: float = hb1[j]
-			for o in range(H):
-				var hv: float = h2_vec[o]
-				if hv != 0.0:
-					acc2 += hw1[woff2 + o] * hv
-			if acc2 > 0.0:
-				score += hw2[j] * acc2
-
+		var h := h_all[a]
+		for i in range(s.size()):
+			combined[i] = (h[i] + ctx[i]).max(Vector4.ZERO)
+		var score := _readout(_head.apply(combined), _head_out, _head_bias)
 		logits[a] = score
 		if score > best_logit:
 			best_logit = score
 			best_idx = a
 
 	return {"best_idx": best_idx, "logits": logits, "v_obs": v_obs}
-
-
-static func _linear(x: PackedFloat32Array, w: PackedFloat32Array, b: PackedFloat32Array, in_dim: int, out_dim: int, relu := true) -> PackedFloat32Array:
-	var y := PackedFloat32Array()
-	y.resize(out_dim)
-	for o in range(out_dim):
-		var woff: int = o * in_dim
-		var acc: float = b[o]
-		for k in range(in_dim):
-			var xv: float = x[k]
-			if xv != 0.0:
-				acc += w[woff + k] * xv
-		y[o] = maxf(acc, 0.0) if relu else acc
-	return y

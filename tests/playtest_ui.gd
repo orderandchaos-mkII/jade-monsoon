@@ -4,7 +4,7 @@ extends "res://tests/screen_capture.gd"
 ## Drives:
 ##   1. Contested Battle staging (Assault Vector Arrow + pulsing CONTESTED beacon on board!)
 ##   2. Live AI counterplay & visible animated movement + callout banner
-##   3. Battle Order Selector Modal (when 2+ hexes contested after both turns)
+##   3. Battle Order Selector Modal (when 2+ hexes contested after Attacks)
 ##   4. Window 1: Pre-Combat LIFO Combat Stack (Reinforcement Drop + Counter-ECM stacked live!)
 ##   5. Window 2: Damage on Stack (Hero Fate + Combat Tactic) & Combat Resolved Review
 
@@ -25,16 +25,11 @@ func _run() -> void:
 
 	# Resolve Round 1 Initiative cleanly with Player 0 as winner
 	var eng: MatchEngine = NetworkManager.engine
+	NetworkManager._ai_timer = 99.0
 	_play(eng, 0, {"type": "BID_INITIATIVE", "bid": {"manpower": 2}})
 	_play(eng, 1, {"type": "BID_INITIATIVE", "bid": {}})
 	eng.state["active_player"] = 0
-	eng.state["turn_order"] = [0, 1]
-	eng.state["turn_order_pos"] = 0
 	eng.state["initiative"]["winner"] = 0
-	eng.state["players"][0]["ap"] = 10
-	eng.state["players"][0]["max_ap"] = 10
-	eng.state["players"][1]["ap"] = 7
-	eng.state["players"][1]["max_ap"] = 7
 
 	# Give Player 0 rich hand of new Event / Supply Drop / Reinforcement / Counter-ECM / Tactic cards!
 	var p0: Dictionary = eng.state["players"][0]
@@ -91,20 +86,27 @@ func _run() -> void:
 	NetworkManager._push_views_to_all()
 	await get_tree().create_timer(0.15).timeout
 
-	# 1. Player stages TWO Assaults -> verify Assault Vector Arrows + CONTESTED beacons + new Event Hand Cards!
-	NetworkManager.send_match_action({"type": "MOVE_ARMY", "army_id": "pt_a1", "target_key": HexMath.key(e1_pos)})
-	NetworkManager.send_match_action({"type": "MOVE_ARMY", "army_id": "pt_a2", "target_key": HexMath.key(e2_pos)})
-	await get_tree().create_timer(0.15).timeout
-	# Now simulate AI taking a visible Reinforcement move into the contested hex!
-	_play(eng, 0, {"type": "END_ACTION_PHASE"})
+	# Reinforce the firebase during Operations. After two passes, P0 opens Attacks.
+	_play(eng, 0, {"type": "PASS"})
 	_play(eng, 1, {"type": "MOVE_ARMY", "army_id": "pt_ereinf", "target_key": HexMath.key(e1_pos)})
+	_play(eng, 0, {"type": "PASS"})
+	_play(eng, 1, {"type": "PASS"})
 	NetworkManager._push_views_to_all()
 	await get_tree().create_timer(0.20).timeout
-	await _snap("stack_01_contested_ai_reinf.png")
-	print("1. Contested Battles staged=", eng.state["contested_battles"].size(), " | AI visible reinforce banner shown!")
 
-	# 2. AI ends Action Phase -> enters COMBAT ORDER PICKER (2 Contested Battles!)
-	_play(eng, 1, {"type": "END_ACTION_PHASE"})
+	# Both attacks allow the defender to reply. P1 passes between the attacks.
+	NetworkManager.send_match_action({"type": "STAGE_ATTACK", "army_id": "pt_a1", "target_key": HexMath.key(e1_pos)})
+	_play(eng, 1, {"type": "PASS"})
+	NetworkManager._push_views_to_all()
+	NetworkManager.send_match_action({"type": "STAGE_ATTACK", "army_id": "pt_a2", "target_key": HexMath.key(e2_pos)})
+	await get_tree().create_timer(0.15).timeout
+	await _snap("stack_01_contested_ai_reinf.png")
+	print("1. Contested Battles staged=", eng.state["contested_battles"].size())
+
+	# P1 fires back on a third hex to give P0 the first pass and the battle picker.
+	_play(eng, 1, {"type": "STAGE_ATTACK", "army_id": "pt_e2", "target_key": HexMath.key(a2_pos)})
+	_play(eng, 0, {"type": "PASS"})
+	_play(eng, 1, {"type": "PASS"})
 	NetworkManager._push_views_to_all()
 	await get_tree().create_timer(0.15).timeout
 	await _snap("stack_02_battle_order_picker.png")

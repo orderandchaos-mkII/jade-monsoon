@@ -816,7 +816,7 @@ static func describe_card_effect(card: Dictionary) -> String:
 				cparts.append("+%d ATK DIE" % int(eff["bonus_dice"]))
 			if int(eff.get("bonus_def_dice", 0)) > 0:
 				cparts.append("+%d DEF DIE" % int(eff["bonus_def_dice"]))
-			var base_sd := "0 AP BURST: " + " · ".join(rparts)
+			var base_sd := "SUPPLY DROP: " + " · ".join(rparts)
 			if not cparts.is_empty():
 				base_sd += " (COMBAT: " + " · ".join(cparts) + ")"
 			return base_sd
@@ -1115,7 +1115,7 @@ static func resolve_top_of_stack(state: Dictionary, combat: Dictionary, rng: Ran
 			if state["map"]["tiles"].has(w_tk):
 				var w_owner: int = int(combat["defender_idx"]) if side == "defender" else int(combat["attacker_idx"])
 				if w_owner >= 0:
-					state["map"]["tiles"][w_tk]["smoke"] = {"owner": w_owner, "opp_acted": false}
+					state["map"]["tiles"][w_tk]["smoke"] = {"owner": w_owner, "expires_round": int(state["round"]) + 1}
 			combat["phase_log"].append("RESOLVES [%s]: %s pops smoke (screens hex) & extracts cleanly without casualties!" % [cname, side.to_upper()])
 
 		"silence_fate":

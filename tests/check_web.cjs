@@ -9,7 +9,7 @@ async function checkBootFailures(browser) {
   // The real engine loader rejects compilation outside the startGame promise.
   // Keep both test responses tiny and isolate this expected error from the live run.
   await page.route('**/play/index.wasm', route => route.fulfill({ contentType: 'application/wasm', body: 'broken' }));
-  await page.route('**/play/index.pck', route => route.fulfill({ body: 'unused' }));
+  await page.route('**/play/index.pck*', route => route.fulfill({ body: 'unused' }));
   await page.goto(site);
   await page.locator('#boot-wasm-btn').click();
   await page.locator('#wasm-status-lbl', { hasText: 'BOOT INTERRUPTED' }).waitFor();
@@ -93,6 +93,9 @@ async function checkFullscreen(page) {
 }
 
 async function checkShowcase(page) {
+  const project = require('node:fs').readFileSync(require.resolve('../project.godot'), 'utf8');
+  const version = project.match(/^config\/version="([^"]+)"$/m)[1];
+  assert.ok((await page.locator('#wasm-cover .idx-pill').innerText()).includes('V' + version));
   const cards = require('../data/cards.json').cards;
   const { factions } = require('../data/factions.json');
   const tabs = page.getByRole('tab');
@@ -123,6 +126,9 @@ async function run() {
     await checkBootFailures(browser);
     const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
     page.setDefaultTimeout(60000);
+    await page.addInitScript(() => {
+      window.addEventListener('jade-menu-ready', () => { window.menuRendered = true; }, { once: true });
+    });
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     page.on('console', message => {
@@ -132,15 +138,28 @@ async function run() {
     });
     await page.goto(site);
     await checkShowcase(page);
+    const gameURL = new URL(await page.locator('#open-game').getAttribute('href'), page.url());
+    const revision = gameURL.searchParams.get('v');
+    assert.match(revision, /^[0-9a-f]{16}$/);
+    const packs = [];
+    page.on('request', request => {
+      const target = new URL(request.url());
+      if (target.pathname.endsWith('/index.pck')) packs.push(target.searchParams.get('v'));
+    });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
     await page.locator('#boot-wasm-btn').click();
     const status = page.locator('#wasm-status-lbl', { hasText: /^(LIVE|BOOT INTERRUPTED)/ });
     assert.match(await status.textContent(), /^LIVE/);
+    const canvas = page.frameLocator('#wasm-viewport iframe').locator('#canvas');
+    assert.equal(await canvas.evaluate(() => window.menuRendered), true);
+    assert.equal(await page.locator('#wasm-viewport iframe').getAttribute('src'), gameURL.href);
+    assert.deepEqual(packs, [revision]);
     await checkFullscreen(page);
     await checkRuntimeRecovery(page);
     await page.goto(site + 'play/index.html');
     await page.waitForSelector('#status.hidden, #status-err:visible', { state: 'attached' });
     assert.equal(await page.locator('#status-err').textContent(), '');
+    assert.equal(await page.evaluate(() => window.menuRendered), true);
     await page.locator('#dismiss').click();
     assert.equal(await page.locator('#orientation').isVisible(), false);
     await page.setViewportSize({ width: 1280, height: 720 });

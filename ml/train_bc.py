@@ -14,8 +14,8 @@ import torch
 import torch.nn.functional as F
 from torch.utils.data import DataLoader, Dataset, Sampler
 
-from model import JadeMonsoonTeacher, count_parameters, select_device
-from protocol import ACTION_DIM, COORD_DIM, CRITIC_DIM, GLOBAL_DIM, GRID_C, GRID_H, GRID_W, iter_bc_file
+from model import JadeMonsoonStudent, JadeMonsoonTeacher, count_parameters, select_device
+from protocol import ACTION_DIM, COORD_DIM, CRITIC_DIM, GLOBAL_DIM, GRID_C, GRID_H, GRID_W, PROTOCOL_VERSION, iter_bc_file
 
 
 def split_sizes(total: int, validation_fraction: float = 0.08) -> Tuple[int, int]:
@@ -136,7 +136,7 @@ def masked_cross_entropy(logits: torch.Tensor, target: torch.Tensor, mask: torch
     return ((1.0 - label_smoothing) * nll + label_smoothing * smooth).mean()
 
 
-def evaluate_bc(model: JadeMonsoonTeacher, loader: DataLoader, device: torch.device) -> Tuple[float, float, float, float]:
+def evaluate_bc(model: JadeMonsoonTeacher | JadeMonsoonStudent, loader: DataLoader, device: torch.device) -> Tuple[float, float, float, float]:
     model.eval()
     total = 0
     correct1 = 0
@@ -190,10 +190,13 @@ def main() -> None:
     p.add_argument("--max-samples", type=int, default=0, help="0 = load all")
     p.add_argument("--board-channels", type=int, default=128)
     p.add_argument("--res-blocks", type=int, default=5)
-    p.add_argument("--hidden-dim", type=int, default=256)
+    p.add_argument("--student", action="store_true", help="Train the compact policy directly for a lightweight PPO run")
+    p.add_argument("--hidden-dim", type=int)
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--device", default="auto", help="auto, cpu, mps, or a CUDA device")
     args = p.parse_args()
+    if args.hidden_dim is None:
+        args.hidden_dim = 128 if args.student else 256
     if args.epochs < 1 or args.batch_size < 1 or args.max_samples < 0 or args.max_samples == 1:
         p.error("Use positive --epochs and --batch-size, and --max-samples of zero or at least two")
     if not 0 < args.val_frac < 1:
@@ -248,13 +251,18 @@ def main() -> None:
         collate_fn=collate_bc,
     )
 
-    cfg = {
-        "board_channels": args.board_channels,
-        "num_res_blocks": args.res_blocks,
-        "hidden_dim": args.hidden_dim,
-    }
-    model = JadeMonsoonTeacher(**cfg).to(device)
-    print(f"[BC] JadeMonsoonTeacher params: {count_parameters(model):,} | train={n_train:,} val={n_val:,}")
+    if args.student:
+        model = JadeMonsoonStudent(hidden_dim=args.hidden_dim).to(device)
+        architecture = {"hidden_dim": args.hidden_dim}
+    else:
+        cfg = {
+            "board_channels": args.board_channels,
+            "num_res_blocks": args.res_blocks,
+            "hidden_dim": args.hidden_dim,
+        }
+        model = JadeMonsoonTeacher(**cfg).to(device)
+        architecture = {"config": cfg}
+    print(f"[BC] {type(model).__name__} params: {count_parameters(model):,} | train={n_train:,} val={n_val:,}")
 
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
     total_steps = args.epochs * len(train_loader)
@@ -292,7 +300,9 @@ def main() -> None:
             with torch.amp.autocast("cuda", enabled=use_amp, dtype=amp_dtype):
                 out = model(grid, gvec, af, ac, am, critic_vec=cvec)
                 ce = masked_cross_entropy(out["logits"].float(), chosen, am, label_smoothing=0.02)
-                v_loss = F.mse_loss(out["v_critic"].float(), outcome) + F.mse_loss(out["v_obs"].float(), outcome)
+                v_loss = F.mse_loss(out["v_obs"].float(), outcome)
+                if "v_critic" in out:
+                    v_loss = v_loss + F.mse_loss(out["v_critic"].float(), outcome)
                 loss = ce + 0.5 * v_loss
 
             scaler.scale(loss).backward()
@@ -323,7 +333,8 @@ def main() -> None:
             torch.save(
                 {
                     "model_state": model.state_dict(),
-                    "config": cfg,
+                    "protocol_version": PROTOCOL_VERSION,
+                    **architecture,
                     "epoch": ep,
                     "val_acc1": acc1,
                     "val_acc3": acc3,

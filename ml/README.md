@@ -8,6 +8,61 @@
 | **Heuristic AI** | Desktop and web | SkirmishAI applies tactical rules. It also handles decisions when neural inference is unavailable. |
 | **Local PyTorch** | Desktop only | [NetworkManager](../src/net/NetworkManager.gd) checks for a teacher on `127.0.0.1:5577` when the match starts. If the server is unavailable, the embedded student takes over. |
 
+## Alternating orders
+
+Players alternate single orders. The bid winner opens Operations. Two consecutive passes close Operations or Attacks, and the first passer opens the next phase. The heuristic and neural policies both use [the engine’s legal orders](../src/core/OrderOptions.gd). Auto Pass is a local control for human commanders.
+
+Observation version 2 encodes the active order phase, the initiative winner, the opponent’s pass and smoke. The layout changed even though the tensor sizes stayed the same. Generate new demonstration shards and retrain both networks. The worker, inference server and embedded model loader reject incompatible data.
+
+## v0.10.0 model
+
+The browser and desktop game use the same 236,968-byte int16 student with 118,406 parameters. All decisions use the current player's legal choices and visible board. The desktop server's value estimate is uncalibrated and diagnostic only.
+
+The 2,666,275-parameter teacher learned from 123,510 decisions in 504 matches on Blitz and Standard. We generated demonstrations with six workers, `--preset mixed --seed 40620 --eps 0.04`. Teacher training on a Colab T4 used `--seed 1427 --epochs 14 --batch-size 192 --lr 0.0007`. The best imitation checkpoint agreed with 79.5% of validation moves. We evaluated reinforcement updates against the same 84-game suite on all three maps. The starting teacher stayed ahead with 47 wins, so it supplied the targets for distillation.
+
+The 128-wide student trained locally on 120,000 teacher decisions from self-play and games against SkirmishAI on all three maps. It reached 78.3% agreement on 9,600 validation decisions and won 40 of 84 development games against SkirmishAI. We then compared strategic starting weights and trained a student with PPO for 24 updates. We selected the export by match wins.
+
+| Candidate | 168 development games | 84 development games | 252 games in Godot |
+| --- | ---: | ---: | ---: |
+| Distilled with order priors `1 1.5 0.5 0.2` | 107 | 44 | 143 |
+| Same student after six PPO updates | 97 | 52 | 146 |
+| **Released student with order priors `2 3 1 0.15`** | **108** | **50** | **153** |
+
+The selected policy gives more weight to saving bid resources and holding groves. Those preferences are encoded in the trained network's extra channels. They require no runtime scripts beyond the regular student scorer. To reproduce the release from the original `distilled.pt` checkpoint, run the following from the repository root.
+
+```sh
+PYTHONPATH=ml python - <<'PY'
+import torch
+from eval_arena import load_policy
+from model import with_order_priors
+from student_weights import export_jmnet
+
+base = load_policy("ml/checkpoints/alternating/distilled.pt", torch.device("cpu"))
+model = with_order_priors(base, 2, 3, 1, 0.15)
+export_jmnet(model, "ml/checkpoints/alternating/release.jmnet")
+PY
+cmp ml/checkpoints/alternating/release.jmnet data/neural_student.jmnet
+```
+
+The repository includes the exported weights. Training checkpoints stay local.
+
+### Release evaluation
+
+The exported student played 1,092 fresh games against the updated SkirmishAI in headless Godot. All games finished without fallback. We tested all 91 pairs of the 14 decks on each map, swapping both seat and deck on the same seed. Seat 1 is the default solo opponent.
+
+| Map | Seat 0 wins | Seat 1 wins | Total wins | Win rate | 95% interval |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Blitz Delta | 116/182 | 124/182 | 240/364 | 65.93% | 61.81–70.05% |
+| Monsoon Sector | 99/182 | 107/182 | 206/364 | 56.59% | 51.65–61.54% |
+| Deep Canopy | 107/182 | 95/182 | 202/364 | 55.49% | 50.55–60.44% |
+| **All maps** | **322/546** | **326/546** | **648/1,092** | **59.34%** | **56.78–62.00%** |
+
+The student won 636 games on points, four by destroying an HQ and eight at the round limit. The heuristic destroyed the student's HQ in 171 games. Results varied by deck, from 31/78 with Verdant Bloom to 60/78 with Freelance Monsoon.
+
+We used base seed `4203000` and calculated percentile intervals by resampling the 91 deck pairs 20,000 times. Each resample kept both seats, deck assignments and maps together. The [release benchmarks](https://github.com/orderandchaos-mkII/jade-monsoon/releases/download/v0.10.0/benchmarks.json) include each game and a separate comparison with the previous model on seed range `5106000`. The previous model from `c1d6f38` used its original scorer with the new observations and rules. Some inputs changed meaning since it was trained.
+
+In a separate browser test, WebAssembly and desktop Godot produced identical float32 scores for 109 candidate actions and five position evaluations. Both picked the same five actions as PyTorch.
+
 ## Local setup
 
 Run these commands from the repository root in a POSIX shell with Godot 4.8 on `PATH`. Set `GODOT` to the executable's full path if needed. Reuse an existing virtual environment if you have one.
@@ -20,10 +75,10 @@ python -m pip install -r ml/requirements.txt
 "$GODOT" --headless --path . --import
 ```
 
-To play against the teacher, supply a trained checkpoint at `ml/checkpoints/ppo_best.pt`, run the server below and select **Local PyTorch** in the game. The server chooses CUDA when available and CPU otherwise. Stop it with Ctrl+C.
+To play against the teacher, supply a trained checkpoint at `ml/checkpoints/alternating/ppo_best.pt`, run the server below and select **Local PyTorch** in the game. The server chooses CUDA when available and CPU otherwise. Stop it with Ctrl+C.
 
 ```sh
-python ml/inference_server.py --ckpt ml/checkpoints/ppo_best.pt
+python ml/inference_server.py --ckpt ml/checkpoints/alternating/ppo_best.pt
 ```
 
 ## Check the worker and embedded model
@@ -41,7 +96,7 @@ dump="$PWD/ml/runs/student-decision.bin"
 python ml/check_student.py "$dump" --weights "$weights"
 ```
 
-The Godot test plays a fixed-seed match and saves one decision. [The Python check](check_student.py) loads the same quantized weights and compares every candidate score, the chosen action and the value prediction for that decision.
+The Godot test plays a fixed-seed match and saves the first nontrivial decision in each phase it encounters. [The Python check](check_student.py) loads the same quantized weights and compares every candidate score, the chosen action and the value prediction. Godot multiplies four rows at a time with `Vector4` and `Projection` and skips empty blocks in the action features.
 
 ## Train locally
 
@@ -53,40 +108,80 @@ The [teacher and student](model.py) use the same input layout. [The Python worke
 
 ```sh
 python ml/generate_bc_data.py --godot "$GODOT" --project . \
-  --out-dir ml/data/bc_shards --workers 8 --total-games 500 --preset mixed
+  --out-dir ml/data/bc_shards --workers 6 --total-games 504 --preset all
 ```
 
-Mixed games alternate Blitz and Standard across shard boundaries. The files in `ml/data/bc_shards` are also the input for Colab.
+Use `--preset all` for Blitz, Standard and Campaign in rotation across shard boundaries. The `mixed` preset rotates through Blitz and Standard. The files in `ml/data/bc_shards` are also the input for Colab.
 
 ### 2. Train and evaluate the teacher
 
-[Behavior cloning](train_bc.py) learns from the demonstration actions and outcomes. [PPO](train_ppo.py) starts from that checkpoint and combines self-play, historical opponents and SkirmishAI. The [arena](eval_arena.py) plays both seats for each match pair. Pass `--opp-ckpt ml/checkpoints/bc_best.pt` to compare against the earlier policy.
+[Behavior cloning](train_bc.py) learns from the demonstration actions and outcomes. [PPO](train_ppo.py) starts from that checkpoint and combines self-play, historical opponents and SkirmishAI. The [arena](eval_arena.py) plays both seats for each match pair. Pass `--opp-ckpt ml/checkpoints/alternating/bc_best.pt` to compare against the earlier policy.
 
 ```sh
+mkdir -p ml/checkpoints/alternating
 python ml/train_bc.py --data-glob 'ml/data/bc_shards/shard_*.jmbin' \
-  --out ml/checkpoints/bc_best.pt
-python ml/train_ppo.py --godot "$GODOT" --project . --workers 4 --preset mixed \
-  --init-ckpt ml/checkpoints/bc_best.pt --out-dir ml/checkpoints
+  --out ml/checkpoints/alternating/bc_best.pt
+python ml/train_ppo.py --godot "$GODOT" --project . --workers 4 --preset all --eval-mode all --eval-pairs 42 \
+  --init-ckpt ml/checkpoints/alternating/bc_best.pt --out-dir ml/checkpoints/alternating
 python ml/eval_arena.py --godot "$GODOT" --project . --workers 4 \
-  --ckpt ml/checkpoints/ppo_best.pt --pairs 14 --preset blitz
+  --ckpt ml/checkpoints/alternating/ppo_best.pt --pairs 14 --preset blitz
 ```
 
 ### 3. Distill and verify a student
 
 ```sh
-python ml/distill_student.py --godot "$GODOT" --project . --workers 4 \
-  --teacher ml/checkpoints/ppo_best.pt --out-pt ml/checkpoints/student_best.pt \
-  --out-jmnet ml/checkpoints/neural_student.jmnet
+run=ml/checkpoints/alternating
+python ml/distill_student.py --godot "$GODOT" --project . --workers 6 \
+  --preset all --teacher "$run/ppo_best.pt" --out-pt "$run/distilled.pt" \
+  --steps 120000 --epochs 22 --batch-size 256 --hidden-dim 128 --temp 1.5 --lr 0.0015 \
+  --out-jmnet "$run/distilled.jmnet"
 ```
 
-[Distillation](distill_student.py) collects teacher predictions, trains the student, exports int16 weights, then benchmarks the PyTorch student against SkirmishAI and the teacher. To verify the exported model, repeat the comparison above with `weights="$PWD/ml/checkpoints/neural_student.jmnet"`. The game continues to load `data/neural_student.jmnet` until you replace it and rebuild the export.
+[Distillation](distill_student.py) collects teacher predictions, trains the student, exports int16 weights, then reloads and benchmarks the exported student against SkirmishAI and the teacher. To verify the exported model, repeat the comparison above with `weights="$PWD/ml/checkpoints/alternating/distilled.jmnet"`. The game continues to load `data/neural_student.jmnet` until you replace it and rebuild the export.
+
+### 4. Train the compact policy on game outcomes
+
+PPO trains against current and earlier policies and the live heuristic. It keeps the best mirrored win rate, including the initial policy, and exports `neural_student.jmnet` next to `student_best.pt`. Start with the distilled student. For a separate imitation baseline, `train_bc.py --student` can also learn directly from the demonstration shards.
+
+The optional `--order-priors` argument adds trainable channels to the student before PPO. Its four coefficients control the initial preferences for saving initiative resources, holding groves, fielding units and approaching the enemy HQ. The model sees the same legal decisions and player-visible inputs. Apply this initialization only once per training run.
+
+```sh
+run=ml/checkpoints/alternating
+python ml/train_ppo.py --godot "$GODOT" --project . --workers 6 \
+  --init-ckpt "$run/distilled.pt" --out-dir "$run/compact" --order-priors 1 1.5 0.5 0.2 \
+  --preset all --eval-mode all --eval-pairs 42 --eval-every 6 \
+  --updates 24 --steps-per-update 4096 --minibatch 192 --ppo-epochs 4 \
+  --lr 0.00007 --critic-warmup 1 --ent-coef 0.0015 --kl-coef 0.016 \
+  --rollout-temp 0.8 --selfplay-frac 0.3 --league-frac 0.1 \
+  --gamma 0.997 --gae-lambda 0.975 --seed 7253
+```
+
+### 5. Test playing strength
+
+Use a fresh seed range for the final evaluation. With the 14-deck roster, `--all-matchups` gives 91 distinct deck pairings per map. Each plays four games on the same seed, so each policy plays each deck in each seat. The evaluator fails on an incomplete game. Pass `--opp-ckpt` to play against another compatible model.
+
+```sh
+for map in blitz standard campaign; do
+  python ml/eval_arena.py --godot "$GODOT" --project . --workers 6 \
+    --ckpt data/neural_student.jmnet --preset "$map" --all-matchups --base-seed 4203000
+done
+```
+
+For a release test, run the same schedule inside Godot. This calls the bundled GDScript policy on every decision and fails if the student cannot act. Each game prints its seed, decks, winner and turn count as JSON. To divide a map across processes, set `--shards=7` and run each `--shard` from 0 through 6.
+
+```sh
+for map in blitz standard campaign; do
+  "$GODOT" --headless --path . --script tests/test_student_parity.gd -- \
+    --all-matchups --preset="$map" --seed=4203000
+done
+```
 
 ## Train on Colab
 
 The following workflow uses the Colab CLI installed in `ml/.venv`. Generate the demonstration shards locally first. The bundle includes the scripts, game data and fonts used during headless startup. It leaves out the local environment, checkpoints, game art and audio.
 
 ```sh
-mkdir -p ml/runs ml/checkpoints
+mkdir -p ml/runs ml/checkpoints/alternating
 COPYFILE_DISABLE=1 tar -czf ml/runs/jm_bundle.tar.gz project.godot icon.svg icon.svg.import \
   src scenes shaders data assets/fonts tools/ml_worker.gd tools/ml_worker.gd.uid \
   tools/simulation_roster.json ml/.gdignore ml/*.py
@@ -95,8 +190,8 @@ colab new -s "$session" --gpu T4
 colab upload -s "$session" ml/runs/jm_bundle.tar.gz /content/jm_bundle.tar.gz
 colab exec -s "$session" --timeout 600 -f ml/colab_setup.py
 python ml/upload_shards.py "$session"
-colab exec -s "$session" --timeout 1800 -f ml/colab_run_bc.py
-colab exec -s "$session" --timeout 1800 --env JM_PPO_PRESET=refined -f ml/colab_run_ppo.py
+colab exec -s "$session" --timeout 5400 -f ml/colab_run_bc.py
+colab exec -s "$session" --timeout 10800 --env JM_PPO_PRESET=refined -f ml/colab_run_ppo.py
 ```
 
 [Setup](colab_setup.py) extracts the bundle into `/content/jade_monsoon`, imports the Godot project and tests the worker. [The uploader](upload_shards.py) sends local shards to `/content/shard_*.jmbin`. [Behavior cloning](colab_run_bc.py) writes `/content/checkpoints/bc_best.pt`. [The PPO launcher](colab_run_ppo.py) writes `/content/checkpoints/ppo_best.pt`.
@@ -108,7 +203,7 @@ Preview a preset locally with `python ml/colab_run_ppo.py round2 --dry-run`. Sel
 | Preset | Starting point | Result |
 | --- | --- | --- |
 | `refined` (default) | BC | Eight foreground updates |
-| `detached` | BC | Twenty background updates followed by Blitz and Standard evaluation. Check `/content/ppo_train.log` and `/content/ppo.pid` before starting another stage. |
+| `detached` | BC | Twenty background updates followed by evaluation on all three maps. Check `/content/ppo_train.log` and `/content/ppo.pid` before starting another stage. |
 | `round2` | Previous PPO with BC reference | CPU-scaled updates and a copy of the best model at `/content/ppo_init.pt` |
 | `selfplay` | Previous PPO as both starting model and reference | Twelve updates and a copy of the best model at `/content/ppo_best_final.pt` |
 
@@ -119,10 +214,10 @@ Round 2 accepts `JM_UPDATES`, `JM_STEPS`, `JM_LR`, `JM_KL`, `JM_ENT`, `JM_SEED` 
 After training finishes, run [evaluation](colab_run_eval.py) and [distillation](colab_run_distill.py). Both print the selected teacher path. In a session containing uploaded and newly trained weights, check that path before comparing results. Download any additional snapshots you need before stopping the VM.
 
 ```sh
-colab exec -s "$session" --timeout 900 -f ml/colab_run_eval.py
-colab exec -s "$session" --timeout 1800 -f ml/colab_run_distill.py
-colab download -s "$session" /content/checkpoints/ppo_best.pt ml/checkpoints/ppo_best.pt
-colab download -s "$session" /content/checkpoints/student_best.pt ml/checkpoints/student_best.pt
-colab download -s "$session" /content/checkpoints/neural_student.jmnet ml/checkpoints/neural_student.jmnet
+colab exec -s "$session" --timeout 5400 -f ml/colab_run_eval.py
+colab exec -s "$session" --timeout 10800 -f ml/colab_run_distill.py
+colab download -s "$session" /content/checkpoints/ppo_best.pt ml/checkpoints/alternating/ppo_best.pt
+colab download -s "$session" /content/checkpoints/student_best.pt ml/checkpoints/alternating/student_best.pt
+colab download -s "$session" /content/checkpoints/neural_student.jmnet ml/checkpoints/alternating/neural_student.jmnet
 colab stop -s "$session"
 ```

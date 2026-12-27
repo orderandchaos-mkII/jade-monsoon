@@ -29,8 +29,9 @@ func _run() -> void:
 
 
 class Audit:
-	var ap_given := [0, 0]
-	var ap_spent := [0, 0]
+	var operations := [0, 0]
+	var attacks := [0, 0]
+	var passes := [0, 0]
 	var forward_deploys := [0, 0]
 	var first_fob := ["none", "none"]
 	var battles_per_round := {}
@@ -53,14 +54,18 @@ class Audit:
 
 		var player: Dictionary = players[actor]
 		var card: Dictionary = before.card
-		match action.type:
-			"BID_INITIATIVE":
-				if state.phase == "action":
-					_start_round(state)
-			"END_ACTION_PHASE":
-				pass # Ending a turn clears unspent AP.
-			_:
-				ap_spent[actor] += int(before.ap) - int(player.ap)
+		if action.type == "BID_INITIATIVE" and state.phase == "action":
+			_start_round(state)
+		elif before.order_phase != "":
+			if state.phase == "action" and state.active_player == actor:
+				printerr("Initiative stuck on P%d after %s" % [actor, action.type])
+				return false
+			if action.type == "PASS":
+				passes[actor] += 1
+			elif before.order_phase == "operations":
+				operations[actor] += 1
+			elif before.order_phase == "attacks":
+				attacks[actor] += 1
 
 		if action.type == "DEPLOY_CARD":
 			if MatchEngine.is_fob_kind(str(card.get("facility_kind", ""))) and first_fob[actor] == "none":
@@ -82,12 +87,11 @@ class Audit:
 	func _start_round(state: Dictionary) -> void:
 		var players: Array = state.players
 		for seat in range(2):
-			ap_given[seat] += int(players[seat].max_ap)
 			if state.round == 1:
 				var hand: Array = players[seat].hand.map(func(card): return card.id)
 				print("Opening hand P%d | %s" % [seat, ", ".join(hand)])
-		print("R%02d | VP %d-%d | P%d takes initiative | AP %d-%d" % [
-			state.round, players[0].vp, players[1].vp, state.initiative.winner, players[0].ap, players[1].ap,
+		print("R%02d | VP %d-%d | P%d takes initiative" % [
+			state.round, players[0].vp, players[1].vp, state.initiative.winner,
 		])
 
 	func _record_battle(round_num: int, combat: Dictionary) -> void:
@@ -107,8 +111,8 @@ class Audit:
 			state.winner, state.round, state.win_type, players[0].vp, players[1].vp,
 		])
 		for seat in range(2):
-			print("  P%d | AP spent %d/%d | Units and heroes %d (%d beyond HQ range 1) | First FOB %s | Combat cards %d" % [
-				seat, ap_spent[seat], ap_given[seat], players[seat].stats.units_deployed,
+			print("  P%d | Operations %d | Attacks %d | Passes %d | Units and heroes %d (%d beyond HQ range 1) | First FOB %s | Combat cards %d" % [
+				seat, operations[seat], attacks[seat], passes[seat], players[seat].stats.units_deployed,
 				forward_deploys[seat], first_fob[seat], result.stack[seat],
 			])
 		var multi := battles_per_round.values().filter(func(n): return n > 1).size()

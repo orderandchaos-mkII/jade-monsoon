@@ -18,7 +18,7 @@ from unittest.mock import Mock, patch
 from ml import inference_server, protocol
 
 
-SCHEMA = (1, 42, 11, 16, 64, 40, 68)
+SCHEMA = (2, 42, 11, 16, 64, 40, 68)
 HEADER = struct.pack("<4s7i", b"JMBC", *SCHEMA)
 INFO = struct.pack("<8i", *SCHEMA, 14)
 
@@ -186,7 +186,7 @@ class WorkerTests(unittest.TestCase):
 
 class InferenceTests(unittest.TestCase):
     def test_disconnects_do_not_poison_later_requests(self):
-        request = frame(struct.pack("<i", 2) + tensors(critic=False))
+        request = frame(struct.pack("<ii", SCHEMA[0], 2) + tensors(critic=False))
         reply = struct.pack("<Iif", 8, 1, 0.75)
 
         def serve(data, *, broken=False):
@@ -201,7 +201,8 @@ class InferenceTests(unittest.TestCase):
 
         with patch.object(inference_server, "_predict", return_value=(1, 0.75)) as predict:
             for invalid in (request[:2], request[:7], request[:-1], struct.pack("<I", 0xFFFFFFFF),
-                            frame(struct.pack("<i", -1)), frame(struct.pack("<i", 1) + b"x")):
+                            frame(struct.pack("<ii", 1, 2) + tensors(critic=False)),
+                            frame(struct.pack("<ii", SCHEMA[0], -1)), frame(struct.pack("<ii", SCHEMA[0], 1) + b"x")):
                 serve(invalid).assert_not_called()
             predict.assert_not_called()
             serve(request, broken=True).assert_called_once_with(reply)

@@ -144,6 +144,7 @@ func refresh(view: Dictionary, tile_key: String, is_sup: bool) -> void:
 
 	var viewer := int(view["viewer"])
 	var my_turn: bool = view["phase"] == "action" and int(view["active_player"]) == viewer
+	var operations: bool = my_turn and view.order_phase == "operations"
 	var t: Dictionary = view["map"]["tiles"][tile_key]
 	var terrain := str(t.get("terrain", "unknown"))
 	var tinfo: Dictionary = HexMath.TERRAIN_INFO.get(terrain, {
@@ -206,7 +207,8 @@ func refresh(view: Dictionary, tile_key: String, is_sup: bool) -> void:
 		_feature_box.add_child(grove)
 
 	if MatchEngine.is_tile_smoked(t):
-		_feature_box.add_child(_make_feature_strip("SMOKE SCREEN", "BLOCKS RNG 2+ · +2 STL · 1 TURN", Color(0.82, 0.88, 0.92)))
+		var expiry := int(t.smoke.get("expires_round", view.round))
+		_feature_box.add_child(_make_feature_strip("SMOKE SCREEN", "RNG 2+ BLOCKED · +2 STL · R%d" % expiry, Color(0.82, 0.88, 0.92)))
 
 	var res: Dictionary = t.get("resource", {})
 	if not res.is_empty():
@@ -241,12 +243,12 @@ func refresh(view: Dictionary, tile_key: String, is_sup: bool) -> void:
 		var fkind_i := str(fac.get("facility_kind", ""))
 		if is_mine_f and my_turn and int(fac.get("disabled_rounds", 0)) <= 0:
 			var me: Dictionary = view["players"][viewer]
-			if fkind_i == "market" and not me.get("market_used_this_round", false):
+			if operations and fkind_i == "market" and not me.get("market_used_this_round", false):
 				_add_market_order(me.resources)
-			elif fkind_i == "silo" and not fac.get("fired_this_round", false):
-				var cost := "1AP · 1JU · RNG %d-%d" % [MatchEngine.ARTILLERY_MIN_RANGE, MatchEngine.SILO_BOMBARD_RANGE]
+			elif view.order_phase == "attacks" and fkind_i == "silo" and not fac.get("fired_this_round", false):
+				var cost := "1JU · RNG %d-%d" % [MatchEngine.ARTILLERY_MIN_RANGE, MatchEngine.SILO_BOMBARD_RANGE]
 				var barrage := _make_order_button("BALLISTIC BARRAGE", cost, ThemePalette.SIGNAL_AMBER, silo_requested.emit.bind(tile_key))
-				_set_available(barrage, me.ap >= 1 and me.resources.juice >= 1 and not MatchEngine.is_tile_smoked(t))
+				_set_available(barrage, view.get("order_options", {}).get("silos", {}).has(tile_key))
 				_context_actions.add_child(barrage)
 
 	var enc: Dictionary = t.get("enclave", {})
@@ -254,7 +256,7 @@ func refresh(view: Dictionary, tile_key: String, is_sup: bool) -> void:
 		var cost := MatchEngine.effective_bribe_cost(view, viewer, enc.bribe_cost)
 		var cost_label := CardDB.format_cost(cost)
 		_feature_box.add_child(_make_feature_strip("ENCLAVE: %s" % str(enc["name"]).to_upper(), cost_label, ThemePalette.SIGNAL_AMBER))
-		if my_turn:
+		if operations:
 			var me: Dictionary = view["players"][viewer]
 			var adjacent := false
 			var target := HexMath.parse_key(tile_key)
@@ -263,10 +265,10 @@ func refresh(view: Dictionary, tile_key: String, is_sup: bool) -> void:
 					adjacent = true
 					break
 			var title := "BRIBE ENCLAVE" if adjacent else "MOVE ADJACENT"
-			bribe_button = _make_order_button(title, "1AP · " + cost_label, ThemePalette.SIGNAL_AMBER, func():
+			bribe_button = _make_order_button(title, cost_label, ThemePalette.SIGNAL_AMBER, func():
 				NetworkManager.send_match_action({"type": "BRIBE_ENCLAVE", "target_key": tile_key})
 			)
-			_set_available(bribe_button, adjacent and me.ap >= 1 and MatchEngine.can_afford(me.resources, cost))
+			_set_available(bribe_button, adjacent and MatchEngine.can_afford(me.resources, cost))
 			_context_actions.add_child(bribe_button)
 
 	# Structured Garrison / Force Dossier
@@ -299,6 +301,19 @@ func refresh(view: Dictionary, tile_key: String, is_sup: bool) -> void:
 			var st_pill := PanelContainer.new()
 			var spsb := StyleBoxFlat.new()
 			var moved_flag: bool = bool(a.get("moved_this_round", false))
+			var status := "STEALTHED" if stl else ("MOVED" if moved_flag else "READY")
+			if mine and my_turn and view.order_phase == "attacks":
+				if a.get("committed_to", "") != "":
+					status = "COMMITTED"
+				elif a.get("smoked_this_round", false):
+					status = "FIRED SMOKE"
+				elif a.get("cloaked_this_round", false):
+					status = "CLOAKED"
+				elif view.order_options.attacks.has(aid):
+					status = "CAN ATTACK"
+				else:
+					status = "NO TARGET"
+				moved_flag = status != "CAN ATTACK"
 			spsb.bg_color = ThemePalette.SIGNAL_CYAN if stl else (ThemePalette.AMBER_DIM if moved_flag else Color(0.06, 0.08, 0.10, 0.9))
 			spsb.content_margin_left = 5
 			spsb.content_margin_right = 5
@@ -308,7 +323,7 @@ func refresh(view: Dictionary, tile_key: String, is_sup: bool) -> void:
 			fhdr.add_child(st_pill)
 
 			var st_l := Label.new()
-			st_l.text = "STEALTHED" if stl else ("MOVED" if moved_flag else "READY")
+			st_l.text = status
 			ThemePalette.style_mono_label(st_l, 10, ThemePalette.BG_CARBON if stl else (ThemePalette.AMBER_LIGHT if moved_flag else ThemePalette.SIGNAL_VOLT), true)
 			st_pill.add_child(st_l)
 
@@ -330,7 +345,7 @@ func refresh(view: Dictionary, tile_key: String, is_sup: bool) -> void:
 				for cu in cargo_arr:
 					_force_box.add_child(_make_unit_strip_card(cu, ThemePalette.SIGNAL_AMBER))
 
-			if mine and my_turn:
+			if mine and operations:
 				_add_army_action_buttons(view, aid, a)
 			break
 
@@ -377,7 +392,7 @@ func _add_market_order(resources: Dictionary) -> void:
 	var row := HBoxContainer.new()
 	row.add_child(choices)
 	var trade := Button.new()
-	trade.text = "TRADE · 0 AP"
+	trade.text = "TRADE"
 	trade.tooltip_text = "Exchange the selected resources once per round."
 	ThemePalette.apply_button_theme(trade, ThemePalette.SIGNAL_CYAN)
 	trade.pressed.connect(func():
@@ -389,23 +404,26 @@ func _add_market_order(resources: Dictionary) -> void:
 
 
 func _add_army_action_buttons(view: Dictionary, army_id: String, army: Dictionary) -> void:
+	var available: Dictionary = view.get("order_options", {}).get("armies", {}).get(army_id, {})
 	var cargo_list: Array = army.get("cargo", [])
 	for ci in range(cargo_list.size()):
 		var ent_c: Dictionary = cargo_list[ci]
 		var c_idx := ci
-		_context_actions.add_child(_make_order_button(
+		var unload := _make_order_button(
 			"▲ %d  UNLOAD %s" % [ci + 1, str(ent_c.get("name", "TROOPS")).to_upper()],
-			"%d HP · 0 AP" % int(ent_c.get("hp", 0)),
+			"%d HP" % int(ent_c.get("hp", 0)),
 			ThemePalette.SIGNAL_AMBER,
 			func(): unload_requested.emit(army_id, army, c_idx)
-		))
+		)
+		_set_available(unload, available.has("UNLOAD_CARGO"))
+		_context_actions.add_child(unload)
 
 	var stl: bool = bool(army.get("stealthed", false))
 	var viewer_st := int(view.get("viewer", 0))
-	if stl or MatchEngine.can_army_enter_stealth(view, viewer_st, army):
+	if available.has("TOGGLE_STEALTH"):
 		_context_actions.add_child(_make_order_button(
 			"BREAK STEALTH" if stl else "ENTER STEALTH",
-			"0 AP" if stl else "1 AP · NEXT RND AMBUSH",
+			"REVEAL" if stl else "NEXT ROUND AMBUSH",
 			ThemePalette.SIGNAL_CYAN,
 			func(): NetworkManager.send_match_action({"type": "TOGGLE_STEALTH", "army_id": army_id})
 		))
@@ -415,16 +433,16 @@ func _add_army_action_buttons(view: Dictionary, army_id: String, army: Dictionar
 	for op in ["spy", "sabotage", "assassinate", "defoliate"]:
 		if MatchEngine._army_has_ability_static(army, op):
 			var waived: bool = free_covert and op != "defoliate"
-			var cost := "1AP · 0JU" if waived else "1AP · 1JU"
+			var cost := "0JU" if waived else "1JU"
 			var col: Color = ThemePalette.SIGNAL_VOLT if op != "defoliate" else ThemePalette.SIGNAL_AMBER
 			var button := _make_order_button("%s TARGET" % op.to_upper(), cost, col, operation_requested.emit.bind(army_id, army, op))
-			_set_available(button, me.ap >= 1 and (waived or me.resources.juice >= 1))
+			_set_available(button, available.has("DEFOLIATE_HEX" if op == "defoliate" else op))
 			_context_actions.add_child(button)
 
 	if MatchEngine.army_can_smoke(army) and str(army.get("committed_to", "")) == "" and not bool(army.get("smoked_this_round", false)):
-		var cost := "1AP · RNG %d" % MatchEngine.get_army_attack_range(army)
+		var cost := "RNG %d" % MatchEngine.get_army_attack_range(army)
 		var smoke := _make_order_button("SMOKE SHELL", cost, Color(0.82, 0.88, 0.92), smoke_requested.emit.bind(army_id, army))
-		_set_available(smoke, me.ap >= 1)
+		_set_available(smoke, available.has("SMOKE_HEX"))
 		_context_actions.add_child(smoke)
 
 

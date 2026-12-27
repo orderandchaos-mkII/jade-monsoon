@@ -128,42 +128,6 @@ static func draw_resource_glyph(c: Control, rk: String, center: Vector2, r: floa
 			c.draw_rect(Rect2(center - Vector2(r * 0.6, r * 0.6), Vector2(r * 1.2, r * 1.2)), col, true)
 
 
-static func make_ap_pip_bar(cur_ap: int, max_ap: int) -> Control:
-	# Clean single-row 10-pip AP gauge (zero micro-numeral clutter inside pips!)
-	var ctrl := Control.new()
-	var cap: int = maxi(10, max_ap)
-	var cw: float = 8.5
-	var ch: float = 16.0
-	var gx: float = 3.0
-	var total_w: float = float(cap) * cw + float(cap - 1) * gx + 2.0
-	var total_h: float = ch + 2.0
-	ctrl.custom_minimum_size = Vector2(total_w, total_h)
-	ctrl.draw.connect(func():
-		for i in range(cap):
-			var rx: float = 1.0 + float(i) * (cw + gx)
-			var ry: float = 1.0
-			var rect := Rect2(rx, ry, cw, ch)
-			if i < cur_ap:
-				var is_crit := (cur_ap <= 2)
-				var fill_c := ThemePalette.SIGNAL_AMBER if is_crit else ThemePalette.BONE_WHITE
-				var poly := PackedVector2Array([
-					Vector2(rx, ry),
-					Vector2(rx + cw - 2.5, ry),
-					Vector2(rx + cw, ry + 2.5),
-					Vector2(rx + cw, ry + ch),
-					Vector2(rx, ry + ch),
-				])
-				ctrl.draw_colored_polygon(poly, fill_c)
-			elif i < max_ap:
-				ctrl.draw_rect(rect, Color(0.05, 0.07, 0.09, 0.90), true)
-				ctrl.draw_rect(rect, ThemePalette.LINE_CRISP, false, 1.0)
-			else:
-				ctrl.draw_rect(rect, Color(0.025, 0.035, 0.045, 0.65), true)
-				ctrl.draw_rect(rect, ThemePalette.LINE_FAINT, false, 1.0)
-	)
-	return ctrl
-
-
 static func make_resource_icon(rk: String, col: Color, icon_size: float = 14.0) -> Control:
 	var ctrl := Control.new()
 	ctrl.custom_minimum_size = Vector2(icon_size, icon_size)

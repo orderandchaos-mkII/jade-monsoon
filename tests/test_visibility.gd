@@ -16,6 +16,8 @@ func _run() -> void:
 	_db = root.get_node("CardDB")
 	_db.ensure_loaded()
 	_test_bids()
+	_test_orders()
+	_test_battle_order()
 	_test_visibility_history()
 	_test_stealth_and_covert()
 	_test_battles()
@@ -38,7 +40,7 @@ func _check(ok: bool, label: String) -> void:
 		printerr("FAIL: ", label)
 
 
-func _game(active: int = -1) -> MatchEngine:
+func _game(active: int = -1, order_phase := "operations") -> MatchEngine:
 	var game := MatchEngine.new()
 	var config := {"decks": [_db.starter_decks[0], _db.starter_decks[2]], "seed": 123, "clock_seconds": 10}
 	var result := game.init_match(config, _db)
@@ -49,7 +51,7 @@ func _game(active: int = -1) -> MatchEngine:
 	if active >= 0:
 		game.state.phase = "action"
 		game.state.active_player = active
-		game.state.players[active].ap = 10
+		game.state.order_phase = order_phase
 		game.state.players[active].resources = {"manpower": 9, "alloy": 9, "juice": 9, "resin": 9}
 	return game
 
@@ -73,6 +75,89 @@ func _place(game: MatchEngine, who: int, key: String, card_id: String) -> String
 
 func _history(view: Dictionary) -> String:
 	return JSON.stringify([view.log, view.recent_events])
+
+
+func _test_orders() -> void:
+	# A pass is always legal. No Actions must ignore only that single option.
+	var game := _game(0)
+	var me: Dictionary = game.state.players[0]
+	me.hand = [_db.get_card("riv_event_chaff")]
+	me.deck = []
+	var idle := game.get_view_for_player(0)
+	_check(not idle.order_options.can_act and idle.order_options.cards.is_empty(), "Combat reactions do not hold Operations open")
+	_check(not game.get_view_for_player(1).has("order_options"), "The waiting player cannot see their opponent's options")
+	me.deck = [_db.get_card("riv_grunts")]
+	_check(game.get_view_for_player(0).order_options.verbs.keys() == ["DRAW_CARD"], "An extra draw alone prevents an automatic pass")
+	me.drew_this_round = true
+	me.hand = [_db.get_card("riv_event_airdrop")]
+	me.resources.alloy = 0
+	_check(not game.get_view_for_player(0).order_options.can_act, "An unaffordable supply drop is not playable")
+	me.resources.alloy = 1
+	var ready := game.get_view_for_player(0)
+	_check(ready.order_options.cards.has("riv_event_airdrop") and ready.order_options.verbs.keys() == ["PLAY_SUPPLY_DROP"],
+		"A supply drop counts even without an army on the board")
+	me.hand = [_db.get_card("merc_event_smoke")]
+	me.resources.alloy = 9
+	_check(game.get_view_for_player(0).order_options.verbs.keys() == ["SMOKE_HEX"], "Smoke Cover counts on open terrain")
+	me.hand.clear()
+
+	var carrier := _place(game, 0, "3,4", "riv_amtrac_apc")
+	game.state.armies[carrier].moved_this_round = true
+	game.state.armies[carrier].cargo = [game._instantiate_entity(_db.get_card("riv_grunts"), 0)]
+	_check(game.get_view_for_player(0).order_options.verbs.keys() == ["UNLOAD_CARGO"], "A moved carrier with cargo still has an order")
+	game.state.armies.clear()
+	var agent := _place(game, 0, "3,4", "kur_ghost")
+	game.state.armies[agent].moved_this_round = true
+	_check(game.get_view_for_player(0).order_options.verbs.keys() == ["TOGGLE_STEALTH"], "Breaking stealth counts even when the AI would stay hidden")
+	game.state.armies.clear()
+	var battery := _place(game, 0, "3,4", "sol_howitzer")
+	game.state.armies[battery].moved_this_round = true
+	_check(game.get_view_for_player(0).order_options.verbs.keys() == ["SMOKE_HEX"], "A smoke shell counts with no visible enemy")
+	game.state.armies.clear()
+	var monitor := _place(game, 0, "3,4", "riv_river_monitor")
+	game.state.armies[monitor].moved_this_round = true
+	_check(game.get_view_for_player(0).order_options.armies[monitor].has("DEFOLIATE_HEX"), "A moved army can expose stealth on open terrain")
+	var burn := {"type": "DEFOLIATE_HEX", "army_id": monitor, "target_key": "4,4"}
+	_play(game, 0, burn)
+	_play(game, 1, {"type": "PASS"})
+	_check(not game.get_view_for_player(0).order_options.verbs.has("DEFOLIATE_HEX") and not game.execute_action(0, burn).ok,
+		"Defoliate cannot repeat after an opposing pass")
+	var ops := ObservationBuilder.build_observation(game, 0, false)
+	_check(ops.global_vec[10] == 1.0 and ops.global_vec[11] == 0.0 and ops.global_vec[13] == 1.0,
+		"Neural observations identify Operations and the opponent's pass")
+	_play(game, 0, {"type": "PASS"})
+	var attacks := ObservationBuilder.build_observation(game, 1, false)
+	_check(attacks.global_vec[10] == 0.0 and attacks.global_vec[11] == 1.0 and attacks.global_vec[13] == 0.0,
+		"Neural observations reset the pass flag in Attacks")
+	_check(not game.get_view_for_player(1).order_options.can_act and SkirmishAI.choose_next_action(game, 1).type == "PASS",
+		"Cards, income and noncombat orders do not prevent passing in Attacks")
+
+
+func _test_battle_order() -> void:
+	var game := _game(0, "attacks")
+	for player in game.state.players:
+		player.hand.clear()
+	for y in [1, 4, 7]:
+		var attacker := _place(game, 0, "6,%d" % y, "riv_grunts")
+		var target := "7,%d" % y
+		_place(game, 1, target, "sol_fusiliers")
+		_check(game.get_view_for_player(0).order_options.armies[attacker].has("STAGE_ATTACK"), "A visible army is a legal attack")
+		_play(game, 0, {"type": "STAGE_ATTACK", "army_id": attacker, "target_key": target})
+		_play(game, 1, {"type": "PASS"})
+	_play(game, 0, {"type": "PASS"})
+	_check(game.state.phase == "combat_order" and game.state.active_player == 1, "First passer chooses the first battle")
+	var pick := {"type": "CHOOSE_BATTLE", "target_key": "7,4"}
+	_check(not game.execute_action(0, pick).ok, "An attacker cannot preempt the defender's pick")
+	_play(game, 1, pick)
+	_check(game.state.combat.target_key == "7,4", "The chosen battle opens first")
+	for i in range(6):
+		if game.state.phase != "combat_priority":
+			break
+		var c: Dictionary = game.state.combat
+		_play(game, c.attacker_idx if c.awaiting_priority == "attacker" else c.defender_idx, {"type": "COMBAT_RESPONSE", "choice": "pass"})
+	_play(game, 1, {"type": "CONTINUE_COMBAT"})
+	_check(game.state.phase == "combat_order" and game.state.active_player == 0 and game.state.contested_battles.size() == 2,
+		"Battle selection alternates regardless of who acknowledges the result")
 
 
 func _test_bids() -> void:
@@ -116,10 +201,12 @@ func _test_visibility_history() -> void:
 	_check(view.armies.is_empty() and view.recent_events.back().type == "fog_activity", "Hidden deployment sends a ping only")
 	_check(not _history(view).contains("Coral-Shell Brute") and not _history(view).contains("11,4"), "No hidden deployment log")
 	_check(_history(game.get_view_for_player(1)).contains("Coral-Shell Brute"), "Owner retains deployment details")
+	_play(game, 0, {"type": "PASS"})
 	var scout := _place(game, 0, "8,4", "riv_gunboat")
 	_play(game, 1, {"type": "MOVE_ARMY", "army_id": aid, "target_key": "10,4"})
 	view = game.get_view_for_player(0)
 	_check(view.armies.has(aid) and not _history(view).contains("11,4"), "Visible arrival does not expose origin")
+	_play(game, 0, {"type": "PASS"})
 	game.state.armies[aid].moved_this_round = false
 	_play(game, 1, {"type": "MOVE_ARMY", "army_id": aid, "target_key": "9,4"})
 	game._refresh_explored(0)
@@ -131,6 +218,7 @@ func _test_visibility_history() -> void:
 	_check(view.recent_events.back().type == "move" and _history(view).contains("Coral-Shell Brute"), "Seen actions stay in history after losing sight")
 	game.state.reveal_all = true
 	_check(not _history(game.get_view_for_player(0)).contains("11,4"), "Later reveal cannot reconstruct hidden history")
+	_play(game, 0, {"type": "PASS"})
 	game.state.armies[aid].moved_this_round = false
 	_play(game, 1, {"type": "MOVE_ARMY", "army_id": aid, "target_key": "10,4"})
 	_check(game.get_view_for_player(0).recent_events.back().type == "move", "Revealed training actions are shared")
@@ -144,6 +232,7 @@ func _test_stealth_and_covert() -> void:
 	_play(game, 1, {"type": "DEPLOY_CARD", "card_index": 0, "target_key": "11,4"})
 	var aid := game._find_army_at("11,4", 1)
 	var view := game.get_view_for_player(0)
+	_play(game, 0, {"type": "PASS"})
 	_check(view.visible_keys.has("11,4") and not view.armies.has(aid), "Visible ground does not reveal stealth")
 	_play(game, 1, {"type": "MOVE_ARMY", "army_id": aid, "target_key": "10,4"})
 	view = game.get_view_for_player(0)
@@ -155,19 +244,35 @@ func _test_stealth_and_covert() -> void:
 
 
 func _test_battles() -> void:
-	var game := _game(1)
+	var game := _game(0, "attacks")
+	game.state.map.tiles["6,4"].enclave = MapGenerator.NEUTRAL_ENCLAVES[0].duplicate(true)
+	for source in ["5,4", "7,4", "5,3", "7,3"]:
+		var who := int(game.state.active_player)
+		var squad := _place(game, who, source, "riv_grunts")
+		_play(game, who, {"type": "STAGE_ATTACK", "army_id": squad, "target_key": "6,4"})
+	for who in [0, 1]:
+		var known: Array = game.get_view_for_player(who).contested_battles
+		_check(known.size() == 1 and known[0].attacker_idx == who and known[0].attacker_army_ids.size() == 2,
+			"Attacks from each side on the same enclave join the correct private engagement")
+	game = _game(1, "attacks")
 	for y in [4, 5]:
 		var key := "10,%d" % y
 		game.state.map.tiles[key].enclave = MapGenerator.NEUTRAL_ENCLAVES[0].duplicate(true)
 		var aid := _place(game, 1, "11,%d" % y, "sol_fusiliers")
 		_play(game, 1, {"type": "STAGE_ATTACK", "army_id": aid, "target_key": key})
+		_play(game, 0, {"type": "PASS"})
 	var view := game.get_view_for_player(0)
 	_check(view.contested_battles.is_empty() and not _history(view).contains("10,4"), "Private enclave staging has no exposed target")
 	game._enter_combat_phase_or_upkeep()
 	view = game.get_view_for_player(0)
-	_check(view.phase != "combat_order" and view.combat.is_empty(), "Uninvolved initiative holder never has to select a hidden engagement")
+	_check(view.phase == "combat_order" and view.active_player == 1 and view.contested_battles.is_empty(),
+		"Only the involved player chooses between private engagements")
+	var choose := {"type": "CHOOSE_BATTLE", "battle_index": 0}
+	_check(not game.execute_action(0, choose).ok, "Uninvolved player cannot choose a hidden battle")
+	_play(game, 1, choose)
+	view = game.get_view_for_player(0)
 	_check(not _history(view).contains("10,4") and not game.get_view_for_player(1).combat.is_empty(), "Neutral battle report is private")
-	game = _game(1)
+	game = _game(1, "attacks")
 	var attacker := _place(game, 1, "8,4", "kur_ghost")
 	game.state.armies[attacker].units[0].stealth = 9
 	_place(game, 0, "7,4", "riv_gunboat")
@@ -202,6 +307,7 @@ func _test_shared_rules() -> void:
 	var actions: Array = ActionEnumerator.enumerate(game, 0).actions
 	_check(actions.any(func(a): return a.type == "DEPLOY_CARD" and a.target_key == "10,4"), "AI can use the same forward drop")
 	_play(game, 0, {"type": "DEPLOY_CARD", "card_index": 0, "target_key": "10,4"})
+	_play(game, 1, {"type": "PASS"})
 	tiles["1,4"].facility = game._instantiate_entity(_db.get_card("sol_hq_bastion"), 0)
 	game.state.players[0].deck = [_db.get_card("sol_event_drop_pod")]
 	_check(MatchEngine.has_tactic_doctrine(game.get_view_for_player(0), 0), "Bastion provides tactic doctrine")
@@ -234,11 +340,12 @@ func _test_deployment() -> void:
 		_check(not game.execute_action(0, attempt).ok and not actions.has(attempt) and not ui._board.deploy_highlights.has(key),
 			"Host, AI and preview reject blocked spawn at %s" % key)
 	_check(SkirmishAI.choose_next_action(game, 0).target_key == "1,4", "AI bypasses disabled forward base")
-	_check(me.ap == 10 and me.hand.size() == 1 and me.resources.manpower == 9, "Rejected spawns cost nothing")
+	_check(game.state.order_id == 0 and me.hand.size() == 1 and me.resources.manpower == 9, "Rejected spawns cost nothing")
 	outpost.disabled_rounds = 0
 	_check(SkirmishAI.choose_next_action(game, 0).target_key == "4,4", "Repaired outpost resumes forward deployment")
 	_play(game, 0, {"type": "DEPLOY_CARD", "card_index": 0, "target_key": "5,4"})
 
+	_play(game, 1, {"type": "PASS"})
 	me.hand = [_db.get_card("sol_drop_lancers")]
 	tiles["7,4"].facility = game._instantiate_entity(_db.get_card("sol_airbase"), 0)
 	var grove: Dictionary = tiles["6,4"]
@@ -263,7 +370,7 @@ func _test_deployment() -> void:
 
 
 func _test_silo_and_stealth() -> void:
-	var game := _game(0)
+	var game := _game(0, "attacks")
 	game.state.players[0].hand = []
 	var tiles: Dictionary = game.state.map.tiles
 	tiles["9,4"].facility = game._instantiate_entity(_db.get_card("riv_silo"), 0)
@@ -293,13 +400,18 @@ func _test_silo_and_stealth() -> void:
 	_play(game, 0, salvo)
 	ui.free()
 
+	game = _game(0)
+	tiles = game.state.map.tiles
 	var agent := _place(game, 0, "3,4", "kur_ghost")
 	var cloak := {"type": "TOGGLE_STEALTH", "army_id": agent}
 	_play(game, 0, cloak) # Break initial concealment.
+	_play(game, 1, {"type": "PASS"})
 	_play(game, 0, cloak)
+	_play(game, 1, {"type": "PASS"})
 	_play(game, 0, cloak)
-	_check(not game.execute_action(0, cloak).ok and game.state.players[0].ap == 8
-		and not ActionEnumerator.enumerate(game, 0).actions.has(cloak), "Break stealth freely but only re-cloak once per round")
+	_play(game, 1, {"type": "PASS"})
+	_check(not game.execute_action(0, cloak).ok and game.state.armies[agent].cloaked_this_round
+		and not ActionEnumerator.enumerate(game, 0).actions.has(cloak), "Only one re-cloak per round")
 	var cost := {"manpower": 1, "alloy": 2, "juice": 0, "resin": 0}
 	var source := game._instantiate_entity(_db.get_card("kur_firebase"), 0)
 	tiles["2,4"].facility = source
@@ -326,10 +438,11 @@ func _test_ai_policy() -> void:
 	var draw := SkirmishAI.choose_next_action(game, 0)
 	_check(draw.type == "DRAW_CARD", "AI draws before building when its entire opening hand lacks troops")
 	_play(game, 0, draw)
-	_check(me.ap == 9 and me.hand.back().id == "riv_grunts", "Extra opening draw costs one AP and uses the next card")
+	_check(me.drew_this_round and me.hand.back().id == "riv_grunts", "Extra opening draw uses one order and draws the next card")
+	_play(game, 1, {"type": "PASS"})
 	me.hand.pop_back()
 	me.deck = [_db.get_card("riv_grunts")]
-	_check(SkirmishAI.choose_next_action(game, 0).type != "DRAW_CARD", "An empty field never overrides the paid draw cap")
+	_check(SkirmishAI.choose_next_action(game, 0).type != "DRAW_CARD", "An empty field never overrides the extra draw cap")
 
 	game = _game(0)
 	me = game.state.players[0]
@@ -344,6 +457,7 @@ func _test_ai_policy() -> void:
 	game.state.players[1].hand = []
 	var spy := _place(game, 1, "4,4", "kur_ghost")
 	_play(game, 1, {"type": "MOVE_ARMY", "army_id": spy, "target_key": "3,4"})
+	_play(game, 0, {"type": "PASS"})
 	action = SkirmishAI.choose_next_action(game, 1)
 	_check(action.type == "COVERT_OP" and action.op == "spy", "AI can use a covert ability after moving into range")
 	_play(game, 1, action)

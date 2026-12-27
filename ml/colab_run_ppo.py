@@ -39,7 +39,7 @@ def build_plan(preset: str, cpus: int, godot: str) -> tuple[list[list[str]], Pat
     previous = checkpoint(ROOT / "ppo_init.pt", ROOT / "ppo_best.pt", BEST, ROOT / "ppo_best_final.pt")
     snapshot = None
     options = {
-        "out-dir": CHECKPOINTS, "preset": "mixed", "workers": 4,
+        "out-dir": CHECKPOINTS, "preset": "all", "eval-mode": "all", "workers": 4,
         "steps-per-update": 4096, "ppo-epochs": 3, "minibatch": 128, "eval-pairs": 12,
     }
     if preset == "refined":
@@ -55,7 +55,7 @@ def build_plan(preset: str, cpus: int, godot: str) -> tuple[list[list[str]], Pat
     elif preset in ("round2", "selfplay"):
         options.update({
             "ppo-epochs": 4, "minibatch": 192, "critic-warmup": 0,
-            "eval-mode": "both", "eval-every": 3, "eval-pairs": 20,
+            "eval-every": 3, "eval-pairs": 20,
         })
         if preset == "round2":
             updates = int(os.getenv("JM_UPDATES", "12" if cpus >= 6 else "7"))
@@ -81,7 +81,7 @@ def build_plan(preset: str, cpus: int, godot: str) -> tuple[list[list[str]], Pat
 
     commands = [command("train_ppo.py", options)]
     if preset == "detached":
-        for arena, pairs in (("blitz", 20), ("standard", 10)):
+        for arena, pairs in (("blitz", 14), ("standard", 14), ("campaign", 14)):
             commands.append(command("eval_arena.py", {
                 "ckpt": BEST, "workers": 4, "pairs": pairs, "preset": arena, "temp": "0.0",
             }))

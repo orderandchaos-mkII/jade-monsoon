@@ -325,7 +325,7 @@ func _refresh_showcase() -> void:
 	spec_grid.add_child(_make_vrule())
 	spec_grid.add_child(_make_spec_cell("02", "DEPLOY COST", CardDB.format_cost(_card_data.get("cost", {})), ThemePalette.BONE_WHITE, 1.55, accent))
 	spec_grid.add_child(_make_vrule())
-	spec_grid.add_child(_make_spec_cell("03", "ACTION", "%02d AP" % int(_card_data.get("ap_cost", 0)), ThemePalette.BONE_WHITE, 0.85, accent))
+	spec_grid.add_child(_make_spec_cell("03", "TIMING", CardText.action_label(_card_data), ThemePalette.BONE_WHITE, 0.85, accent))
 	spec_grid.add_child(_make_vrule())
 	spec_grid.add_child(_make_spec_cell("04", "ARCHIVE", "%d/%d · ★%d" % [owned, max_c, foils], ThemePalette.TEXT_MUTED, 1.0, accent))
 
@@ -536,7 +536,7 @@ func _add_rules(accent: Color) -> void:
 	var abilities: Array = _card_data.get("abilities", [])
 	if _card_data.get("card_type") == "tech":
 		abilities = _card_data.get("bonuses", {}).get("abilities", [])
-		rules["ATTACHMENT"] = "Attach to a friendly army. Without an active Lab or Scientist, add one AP to the printed cost."
+		rules["ATTACHMENT"] = "Attach to a friendly army. A Lab or Scientist lets you attach more than one Tech per round."
 	for keyword in abilities:
 		if keyword == "tactic_supply" and _card_data.get("facility_kind") == "college":
 			continue

@@ -1,138 +1,161 @@
-extends SceneTree
+extends "res://tools/ml_worker.gd"
 
-## Play a deterministic full match and time embedded inference. With
-## --dump-parity=PATH, save a real decision for ml/check_student.py.
+## Play through the actual embedded AI without fallback. Use --dump-parity=PATH
+## for PyTorch comparisons or --all-matchups for a mirrored deck tournament.
 
 const DistilledAI = preload("res://src/ai/DistilledNeuralAI.gd")
-const ActionEnum = preload("res://src/ai/ActionEnumerator.gd")
-const ObsBuilder = preload("res://src/ai/ObservationBuilder.gd")
+
+var _weights_path: String
+var _dump: FileAccess
+var _sampled := {}
+var _turns := 0
+var _inference_us := 0
 
 
-func _init() -> void:
-	call_deferred("_run")
+func _check_dense_blocks() -> bool:
+	# Include a zero input block and partial blocks on both axes. This catches
+	# transposed weights and padding errors even when production widths align.
+	var x := PackedFloat32Array([1, -2, 3, 0, 0, 0, 0, 0, -1, 2])
+	var bias := PackedFloat32Array([-10, 8, -3, 20, 0])
+	var weights := PackedFloat32Array()
+	for i in range(x.size() * bias.size()):
+		weights.append(i % 7 - 3)
+	var layer := DistilledAI.Dense.new(weights, bias)
+	var packed := DistilledAI.Dense.pack(x)
+	var outputs := layer.apply(packed, false)
+	var sparse := layer.apply(packed, false, true)
+	var relu := layer.apply(packed)
+	if outputs != sparse or outputs.size() != 2 or outputs[1] != Vector4(outputs[1].x, 0, 0, 0):
+		return false
+	for row in range(bias.size()):
+		var expected := bias[row]
+		for i in range(x.size()):
+			expected += weights[row * x.size() + i] * x[i]
+		if outputs[row / 4][row % 4] != expected or relu[row / 4][row % 4] != maxf(0, expected):
+			return false
+	return true
 
 
 func _run() -> void:
-	var weights_path := "res://data/neural_student.jmnet"
-	var dump_path := ""
-	for a in OS.get_cmdline_user_args():
-		if a.begins_with("--weights="):
-			weights_path = a.substr(10)
-		elif a.begins_with("--dump-parity="):
-			dump_path = a.substr(14)
-
-	DistilledAI.reset_cache()
-	if not DistilledAI.load_weights(weights_path):
-		printerr("[FAIL] Could not load weights from ", weights_path)
+	var args := _parse_args()
+	_weights_path = args.get("weights", DistilledAI.DEFAULT_WEIGHTS_PATH)
+	if not _check_dense_blocks() or not DistilledAI.load_weights(_weights_path):
+		printerr("[FAIL] Could not initialize embedded inference from ", _weights_path)
 		quit(1)
 		return
-	print("[PASS] Loaded pure-GDScript student weights: ", weights_path)
-
-	var cdb: Node = root.get_node("CardDB")
-	cdb.ensure_loaded()
-	var eng := MatchEngine.new()
-	var init := eng.init_match({
-		"map_preset": "blitz",
-		"seed": 12345,
-		"decks": [cdb.starter_decks[0], cdb.starter_decks[2]],
-		"player_names": ["SkirmishAI", "DistilledStudent"],
-	}, cdb)
-	if not init["ok"]:
-		printerr("[FAIL] ", init["error"])
-		quit(1)
-		return
-
-	var turns := 0
-	var total_us := 0
-	var steps := 0
-	var parity_dumped := false
-
-	while eng.state["phase"] != "game_over" and steps < 1200:
-		steps += 1
-		var ph := str(eng.state["phase"])
-		var pidx := -1
-		if ph == "combat_resolved":
-			pidx = 0
-		elif ph == "initiative_bid":
-			pidx = 0 if not bool(eng.state["players"][0]["bid_submitted"]) else 1
-		elif ph == "combat_order" or ph == "action":
-			pidx = int(eng.state["active_player"])
-		elif ph == "combat_priority":
-			var side := str(eng.state["combat"].get("awaiting_priority", ""))
-			pidx = int(eng.state["combat"]["defender_idx"]) if side == "defender" else int(eng.state["combat"]["attacker_idx"])
-		if pidx < 0:
-			break
-
-		var act: Dictionary = {}
-		if pidx == 1:
-			var obs: Dictionary = ObsBuilder.build_observation(eng, 1, false)
-			var en: Dictionary = ActionEnum.enumerate(eng, 1, obs["view"])
-			var actions: Array[Dictionary] = en["actions"]
-			if actions.is_empty():
-				printerr("[FAIL] No legal action for student in ", ph)
-				quit(1)
-				return
-			if actions.size() == 1:
-				act = actions[0]
-			else:
-				var t0 := Time.get_ticks_usec()
-				var scored := DistilledAI.score_arrays(obs["grid"], obs["global_vec"], en["feats"], en["coords"], actions.size())
-				total_us += (Time.get_ticks_usec() - t0)
-				turns += 1
-				var bidx := int(scored["best_idx"])
-				if bidx < 0 or bidx >= actions.size() or not is_finite(scored["v_obs"]):
-					printerr("[FAIL] Invalid neural prediction")
-					quit(1)
-					return
-				act = actions[bidx]
-
-				# Include both the scores and their inputs. Python uses the exported
-				# quantized weights to isolate inference from quantization error.
-				if dump_path != "" and not parity_dumped and ph == "action" and actions.size() >= 10:
-					parity_dumped = true
-					var f := FileAccess.open(dump_path, FileAccess.WRITE)
-					if f == null:
-						printerr("[FAIL] Cannot write ", dump_path)
-						quit(1)
-						return
-					f.store_32(actions.size())
-					f.store_float(float(scored["v_obs"]))
-					f.store_buffer((scored["logits"] as PackedFloat32Array).to_byte_array())
-					f.store_buffer((obs["grid"] as PackedFloat32Array).to_byte_array())
-					f.store_buffer((obs["global_vec"] as PackedFloat32Array).to_byte_array())
-					f.store_buffer((en["feats"] as PackedFloat32Array).to_byte_array())
-					f.store_buffer((en["coords"] as PackedInt32Array).to_byte_array())
-					f.close()
-		else:
-			if ph == "combat_resolved":
-				act = {"type": "CONTINUE_COMBAT"}
-			elif ph == "initiative_bid":
-				act = SkirmishAI.choose_initiative_bid(eng, 0)
-			elif ph == "combat_order":
-				act = SkirmishAI.choose_next_battle(eng, 0)
-			elif ph == "combat_priority":
-				act = SkirmishAI.choose_combat_response(eng, 0)
-			else:
-				act = SkirmishAI.choose_next_action(eng, 0)
-
-		var er := eng.execute_action(pidx, act)
-		if not er["ok"]:
-			printerr("[FAIL] Action rejected (p=%d, ph=%s): %s -> %s" % [pidx, ph, str(act), str(er.get("error", ""))])
+	_cdb = root.get_node("CardDB")
+	_cdb.ensure_loaded()
+	_decks = _cdb.starter_decks + Roster.data["decks"]
+	if args.has("dump-parity"):
+		_dump = FileAccess.open(args["dump-parity"], FileAccess.WRITE)
+		if _dump == null:
+			printerr("[FAIL] Cannot write ", args["dump-parity"])
 			quit(1)
 			return
 
-	if eng.state["phase"] != "game_over" or turns == 0 or eng.state["winner"] not in [0, 1]:
-		printerr("[FAIL] Student match did not finish after ", steps, " steps")
+	var success := false
+	if args.has("all-matchups"):
+		success = _sweep(args)
+	else:
+		success = not _play("blitz", 12345, 0, 2, 1).is_empty()
+	if _dump != null:
+		_dump.close()
+		if not _sampled.has("operations"):
+			printerr("[FAIL] No Operations decision for numerical comparison")
+			success = false
+	if not success or _turns == 0:
+		printerr("[FAIL] Student evaluation did not complete")
 		quit(1)
 		return
-	if dump_path != "" and not parity_dumped:
-		printerr("[FAIL] No suitable decision for numerical comparison")
-		quit(1)
-		return
-	var avg_ms := float(total_us) / (1000.0 * maxf(1.0, float(turns)))
-	var w := int(eng.state["winner"])
-	print("[PASS] Pure-GDScript Student match finished in %d steps (Round %d) | Winner: %s" % [
-		steps, int(eng.state["round"]), str(eng.state["players"][w]["name"])
-	])
-	print("  Pure-GDScript latency: %.2f ms/turn across %d turns!" % [avg_ms, turns])
+	print("[PASS] Embedded student finished. %.2f ms/decision across %d turns" % [
+		float(_inference_us) / (1000 * _turns), _turns])
 	quit(0)
+
+
+func _sweep(args: Dictionary) -> bool:
+	var preset := str(args.get("preset", "blitz"))
+	var base_seed := int(args.get("seed", 4203000))
+	var shards := int(args.get("shards", 1))
+	var shard := int(args.get("shard", 0))
+	var pairs := _decks.size() * (_decks.size() - 1) / 2
+	if preset not in PRESET_NAMES or shard < 0 or shard >= shards or shards > pairs:
+		printerr("[FAIL] Invalid preset or shard")
+		return false
+	var pair := -1
+	var games := 0
+	var wins := 0
+	for a in range(_decks.size()):
+		for b in range(a + 1, _decks.size()):
+			pair += 1
+			if pair % shards != shard:
+				continue
+			var game_seed := base_seed + 197 * pair + 13
+			for seat in [0, 1]:
+				for order in [[a, b], [b, a]]:
+					var result := _play(preset, game_seed, order[0], order[1], seat)
+					if result.is_empty():
+						return false
+					print(JSON.stringify(result))
+					wins += int(result.winner == seat)
+					games += 1
+	print("%s shard %d/%d | %d/%d wins (%.2f%%)" % [preset, shard + 1, shards, wins, games, 100.0 * wins / games])
+	return games == 4 * ((pairs - 1 - shard) / shards + 1)
+
+
+func _play(preset: String, game_seed: int, left: int, right: int, seat: int) -> Dictionary:
+	var eng := MatchEngine.new()
+	var init := eng.init_match({
+		"map_preset": preset, "seed": game_seed, "decks": [_decks[left], _decks[right]],
+		"player_names": ["P0", "P1"],
+	}, _cdb)
+	if not init.ok:
+		printerr("[FAIL] ", init.error)
+		return {}
+	var steps := 0
+	while eng.state.phase != "game_over" and steps < _max_match_steps:
+		steps += 1
+		if _auto_advance_trivial(eng):
+			continue
+		var p := _next_actor_for_engine(eng)
+		if p < 0:
+			return {}
+		var action: Dictionary
+		if p == seat:
+			var start := Time.get_ticks_usec()
+			action = DistilledAI.choose_action(eng, p, _weights_path)
+			_inference_us += Time.get_ticks_usec() - start
+			_turns += 1
+			if _dump != null and not _sample_decision(eng, p, action):
+				return {}
+		else:
+			action = _skirmish_choose(eng, p)
+		var reply := eng.execute_action(p, action)
+		if not reply.ok:
+			printerr("[FAIL] Rejected action in ", eng.state.phase, " ", action, " ", reply.error)
+			return {}
+	if eng.state.phase != "game_over" or eng.state.winner not in [0, 1]:
+		return {}
+	return {
+		"sequence": {"map": preset, "seed": game_seed, "left": left, "right": right, "seat": seat},
+		"winner": eng.state.winner, "win_type": eng.state.win_type, "r": eng.state.round, "steps": steps,
+	}
+
+
+func _sample_decision(eng: MatchEngine, p: int, action: Dictionary) -> bool:
+	var phase: String = eng.state.order_phase if eng.state.phase == "action" else eng.state.phase
+	if _sampled.has(phase):
+		return true
+	var obs := ObsBuilder.build_observation(eng, p, false)
+	var choices := ActionEnum.enumerate(eng, p, obs.view)
+	var count: int = choices.actions.size()
+	if count < 2:
+		return true
+	var scores := DistilledAI.score_arrays(obs.grid, obs.global_vec, choices.feats, choices.coords, count)
+	if not is_finite(scores.v_obs) or choices.actions[scores.best_idx] != action:
+		return false
+	_sampled[phase] = true
+	_dump.store_32(count)
+	_dump.store_float(scores.v_obs)
+	for values in [scores.logits, obs.grid, obs.global_vec, choices.feats, choices.coords]:
+		_dump.store_buffer(values.to_byte_array())
+	return true

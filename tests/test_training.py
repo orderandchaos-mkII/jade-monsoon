@@ -3,6 +3,8 @@
 from concurrent.futures import Future
 from contextlib import redirect_stdout
 from io import StringIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -13,10 +15,11 @@ import torch
 from distill_student import collect_teacher_rollouts
 import eval_arena
 from generate_bc_data import shard_ranges
-from model import JadeMonsoonStudent, JadeMonsoonTeacher, select_device
-from protocol import ACTION_DIM, COORD_DIM, GLOBAL_DIM, GRID_C, GRID_H, GRID_W
+from model import JadeMonsoonStudent, JadeMonsoonTeacher, select_device, with_order_priors
+from protocol import ACTION_DIM, COORD_DIM, CRITIC_DIM, GLOBAL_DIM, GRID_C, GRID_H, GRID_W, PROTOCOL_VERSION, rollout_layout
+from student_weights import export_jmnet
 from train_bc import LengthBucketBatchSampler, split_sizes
-from train_ppo import _minibatches, _potential, _rollout_layout
+from train_ppo import _minibatches, _potential, _batch_policy_step, _set_critic_warmup
 
 
 def observation(actions):
@@ -24,6 +27,7 @@ def observation(actions):
     grid[0, 0, 0] = 1.0
     return SimpleNamespace(
         done=False, n_actions=actions, grid=grid, global_vec=np.zeros(GLOBAL_DIM, dtype=np.float32),
+        critic_vec=np.zeros(CRITIC_DIM, dtype=np.float32),
         action_feats=np.zeros((actions, ACTION_DIM), dtype=np.float32),
         action_coords=np.full((actions, COORD_DIM), -1, dtype=np.int32),
     )
@@ -71,12 +75,22 @@ class DatasetTests(unittest.TestCase):
 
 
 class RolloutTests(unittest.TestCase):
+    def test_student_rollout_uses_only_visible_information(self):
+        student = JadeMonsoonStudent(hidden_dim=8).eval()
+        obs = observation(3)
+        with torch.random.fork_rng(devices=[]):
+            torch.manual_seed(907)
+            expected = _batch_policy_step(student, [obs], torch.device("cpu"))
+            obs.critic_vec.fill(np.nan)
+            torch.manual_seed(907)
+            self.assertEqual(expected, _batch_policy_step(student, [obs], torch.device("cpu")))
+
     def test_mixed_seat_rotation(self):
-        for preset in ("mixed", "blitz", "standard"):
-            maps = ("blitz", "standard") if preset == "mixed" else (preset,)
+        for preset in ("all", "mixed", "blitz", "standard", "campaign"):
+            maps = {"mixed": ("blitz", "standard"), "all": ("blitz", "standard", "campaign")}.get(preset, (preset,))
             expected = [(name, seat) for name in maps for seat in (0, 1)]
             for start in range(4):
-                actual = [_rollout_layout(preset, start + i) for i in range(len(expected))]
+                actual = [rollout_layout(preset, start + i) for i in range(len(expected))]
                 self.assertCountEqual(actual, expected)
 
     def test_minibatches_cover_every_transition(self):
@@ -97,6 +111,58 @@ class RolloutTests(unittest.TestCase):
 
 
 class ArenaTests(unittest.TestCase):
+    def test_all_matchups_use_both_deck_assignments_and_seats(self):
+        self.env.num_decks = 3
+        self.worker.reset.return_value = SimpleNamespace(done=True, winner=0, round_num=10)
+        result = eval_arena.eval_vs_skirmish(Mock(), self.env, None, num_pairs=6, all_matchups=True)
+        eval_arena.require_complete_eval(result, 6)
+        self.assertEqual(result["wins"], 6)
+        for deck in result["deck_stats"].values():
+            self.assertEqual((deck["ai_g"], deck["opp_g"]), (4, 4))
+        calls = [call.args for call in self.worker.reset.call_args_list]
+        self.assertEqual(len({a[0] for a in calls}), 3)
+        self.assertEqual({(a[2], a[3], a[4]) for a in calls},
+                         {(a, b, seat) for a in range(3) for b in range(3) if a != b for seat in (1, 2)})
+        with self.assertRaises(ValueError):
+            list(eval_arena._pairings(2, 3, True))
+
+    def test_reject_previous_observation_layout_even_when_dimensions_match(self):
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "student.pt"
+            student = JadeMonsoonStudent(hidden_dim=8)
+            checkpoint = {"hidden_dim": 8, "model_state": student.state_dict()}
+            torch.save(checkpoint, path)
+            with self.assertRaisesRegex(ValueError, "observation version"):
+                eval_arena.load_policy(str(path), torch.device("cpu"))
+            torch.save(dict(checkpoint, protocol_version=PROTOCOL_VERSION), path)
+            restored = eval_arena.load_policy(str(path), torch.device("cpu"))
+            quantized = path.with_suffix(".jmnet")
+            export_jmnet(restored, str(quantized))
+            embedded = eval_arena.load_policy(str(quantized), torch.device("cpu"))
+            for left, right in zip(student.parameters(), embedded.parameters()):
+                torch.testing.assert_close(left, right, atol=1e-5, rtol=0)
+            with quantized.open("r+b") as handle:
+                handle.seek(4)
+                handle.write((PROTOCOL_VERSION - 1).to_bytes(4, "little"))
+            with self.assertRaisesRegex(ValueError, "schema"):
+                eval_arena.load_policy(str(quantized), torch.device("cpu"))
+
+    def test_corrupt_student_is_rejected_before_release(self):
+        with TemporaryDirectory() as folder:
+            weights = Path(folder) / "student.jmnet"
+            student = JadeMonsoonStudent(hidden_dim=8)
+            export_jmnet(student, str(weights))
+            good = weights.read_bytes()
+            with torch.no_grad():
+                student.head_fc2.bias[0] = float("nan")
+            with self.assertRaisesRegex(ValueError, "nonfinite"):
+                export_jmnet(student, str(weights))
+            self.assertEqual(weights.read_bytes(), good)
+            for bad in (good[:4], good[:32], good[:-2], good + b"?"):
+                weights.write_bytes(bad)
+                with self.assertRaises(ValueError):
+                    eval_arena.load_policy(str(weights), torch.device("cpu"))
+
     def test_teacher_and_student_share_observable_inputs(self):
         with torch.random.fork_rng(devices=[]):
             torch.manual_seed(7)
@@ -107,6 +173,45 @@ class ArenaTests(unittest.TestCase):
                 )
                 self.assertTrue(choices[0] in range(2) and choices[1] in range(3))
                 self.assertTrue(np.isfinite(values).all())
+
+    def test_student_prior_channels_preserve_the_distilled_policy(self):
+        with torch.random.fork_rng(devices=[]):
+            torch.manual_seed(77)
+            base = JadeMonsoonStudent(hidden_dim=16)
+            grid = torch.rand(1, GRID_C, GRID_H, GRID_W)
+            grid[:, 0] = 1
+            actions = torch.zeros(1, 3, ACTION_DIM)
+            actions[0, 0, 0] = actions[0, 1, 0] = 1  # Initiative bids
+            actions[0, 1, 67] = .2  # One extra die
+            actions[0, 2, 5] = 1  # Pass
+            inputs = (grid, torch.rand(1, GLOBAL_DIM), actions,
+                      torch.full((1, 3, COORD_DIM), -1), torch.ones(1, 3, dtype=torch.bool))
+            outputs = base(*inputs)
+            widened = with_order_priors(base, 0, 0, 0, 0)
+            torch.testing.assert_close(widened(*inputs), outputs)
+            trained = with_order_priors(base, 1, 1.5, .5, .2)
+            adjusted = trained(*inputs)
+            torch.testing.assert_close(adjusted["v_obs"], outputs["v_obs"])
+            torch.testing.assert_close(adjusted["logits"] - outputs["logits"],
+                                       torch.tensor([[0., -4.8, -1.]]))
+            self.assertTrue(all(p.requires_grad for p in trained.parameters()))
+
+    def test_critic_warmup_cannot_change_cloned_policy(self):
+        for model in (JadeMonsoonTeacher(board_channels=8, num_res_blocks=0, hidden_dim=8),
+                      JadeMonsoonStudent(hidden_dim=8)):
+            _set_critic_warmup(model, True)
+            obs = observation(2)
+            output = model(
+                torch.tensor(obs.grid[None]), torch.tensor(obs.global_vec[None]),
+                torch.tensor(obs.action_feats[None]), torch.tensor(obs.action_coords[None]).long(),
+                torch.ones(1, 2, dtype=torch.bool), torch.tensor(obs.critic_vec[None]),
+            )
+            self.assertFalse(output["logits"].requires_grad)
+            self.assertTrue(output["v_obs"].requires_grad)
+            if isinstance(model, JadeMonsoonTeacher):
+                self.assertTrue(output["v_critic"].requires_grad)
+            _set_critic_warmup(model, False)
+            self.assertTrue(all(p.requires_grad for p in model.parameters()))
 
     @staticmethod
     def _submit(fn, *args):

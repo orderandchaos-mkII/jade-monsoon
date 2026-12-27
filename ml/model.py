@@ -1,7 +1,7 @@
 """Neural architectures for Jade Monsoon:
-1) JadeMonsoonTeacher (~2.4M params): Hex-Grid Squeeze-Excitation ResNet + Spatial-Gather
+1) JadeMonsoonTeacher (~2.67M params): Hex-Grid Squeeze-Excitation ResNet + Spatial-Gather
    Candidate-Action Set-Transformer + Dual Asymmetric Value Heads (desktop / Colab).
-2) JadeMonsoonStudent (~120K params): Compact MLP candidate-action scorer over global_vec +
+2) JadeMonsoonStudent: Compact MLP candidate-action scorer over global_vec +
    action_feats, exported to the GDScript inference runtime.
 """
 
@@ -229,7 +229,7 @@ class JadeMonsoonTeacher(nn.Module):
 
 
 class JadeMonsoonStudent(nn.Module):
-    """Compact (~105K params, ~210 KB fp16) distillation student for pure-GDScript Desktop & WebAssembly runtime.
+    """Compact distillation student for the pure-GDScript desktop and WebAssembly runtime.
 
     Uses zero convolutions and zero O(A^2) attention, while preserving strong spatial & set reasoning via:
       - Masked mean+max pooling over the 42-channel canonical hex grid (84 floats) + global_vec (64 floats)
@@ -279,7 +279,10 @@ class JadeMonsoonStudent(nn.Module):
         action_feats: torch.Tensor,
         action_coords: torch.Tensor,
         action_mask: torch.Tensor,
+        critic_vec: torch.Tensor | None = None,
     ) -> Dict[str, torch.Tensor]:
+        # The compact model has only a public value head, including during PPO.
+        del critic_vec
         # 1. Masked mean + max pool over valid in-bounds hexes (channel 0)
         valid_mask = grid[:, 0:1, :, :].clamp(min=0.0, max=1.0)
         denom = valid_mask.sum(dim=(-2, -1)).clamp(min=1.0)
@@ -310,6 +313,59 @@ class JadeMonsoonStudent(nn.Module):
         logits = logits.masked_fill(~action_mask, -1e9)
         v_obs = torch.tanh(self.val_fc2(F.relu(self.val_fc1(s))).squeeze(-1).float())
         return {"logits": logits, "v_obs": v_obs}
+
+
+@torch.no_grad()
+def with_order_priors(
+    base: JadeMonsoonStudent, thrift: float, groves: float, tempo: float, hq: float,
+) -> JadeMonsoonStudent:
+    """Add trainable action channels before PPO, preserving the distilled network.
+
+    Each entry is a rectified linear feature, its bias and its initial score.
+    Inputs follow ActionEnumerator and the two visible tiles gathered above.
+    These are starting weights. The game uses the ordinary student network.
+    """
+    source, target = ACTION_DIM, ACTION_DIM + GRID_C
+    bid, move = 0, 15
+    channels = [
+        # Extra initiative dice consume resources also needed for deployments.
+        ({bid: 2, 67: 1}, -2, -24 * thrift),
+        # Stay on a scoring grove until a facility can hold it. Approach open ones.
+        ({move: 1, source + 14: 1, source + 20: -1}, -1, -7 * groves),
+        ({target + 13: 1, target + 14: -1}, 0, 6 * groves),
+        ({move: 2, 64: 1}, -2, 4 * groves),
+        # Approach and attack the opposing HQ.
+        ({move: 2, 63: 1}, -2, 9 * hq),
+        ({target + 19: 1}, 0, 6 * hq),
+        # Prefer troops, supplies, disembarking, bribes and bombardment over
+        # passing or building a support facility before fielding an army.
+        ({11: 1, 12: .8, 9: .8, 17: .6, 21: 1, 19: .9}, 0, 4 * tempo),
+        ({5: 1}, 0, -2 * tempo),
+        ({13: 1, 50: -1}, 0, -1.5 * tempo),
+    ]
+    old = base.hidden_dim
+    width = old + len(channels) + len(channels) % 2
+    model = JadeMonsoonStudent(hidden_dim=width).to(base.state_fc1.weight)
+    params = model.state_dict()
+    for name, value in base.state_dict().items():
+        dest = params[name].zero_()
+        if name == "ctx_fc.weight":
+            # The mean and max occupy separate halves after widening.
+            dest[:old, :old] = value[:, :old]
+            dest[:old, width:width + old] = value[:, old:]
+        else:
+            dest[tuple(slice(n) for n in value.shape)] = value
+    # Two nonnegative sums get opposite signs at the linear output.
+    positive = old // 2
+    negative = positive + 1
+    for i, (coefficients, bias, score) in enumerate(channels, old):
+        for column, weight in coefficients.items():
+            model.act_fc1.weight[i, column] = weight
+        model.act_fc1.bias[i] = bias
+        model.head_fc1.weight[negative if score < 0 else positive, i] = abs(score) / 3
+    model.head_fc2.weight[0, positive] = 3
+    model.head_fc2.weight[0, negative] = -3
+    return model
 
 
 def count_parameters(model: nn.Module) -> int:

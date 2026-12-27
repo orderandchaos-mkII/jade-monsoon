@@ -34,7 +34,8 @@ def run_streamed(cmd: list[str]) -> None:
         raise SystemExit(rc)
 
 
-for preset, pairs in [("blitz", 28), ("standard", 14)]:
+pairs = 14
+for preset in ("blitz", "standard", "campaign"):
     print(f"\n>>> Champion vs SkirmishAI ({preset}, {pairs*2} mirrored games)", flush=True)
     run_streamed(
         [
@@ -48,7 +49,7 @@ for name, opp in [("Prior PPO", PREVIOUS), ("Stage-1 BC", BC)]:
     if not os.path.isfile(opp) or filecmp.cmp(CHAMP, opp, shallow=False):
         print(f"Skipping {name} because there is no distinct checkpoint at {opp}.", flush=True)
         continue
-    for preset, pairs in [("blitz", 14), ("standard", 14)]:
+    for preset in ("blitz", "standard", "campaign"):
         print(f"\n>>> Champion vs {name} ({preset}, {pairs*2} mirrored games)", flush=True)
         run_streamed(
             [

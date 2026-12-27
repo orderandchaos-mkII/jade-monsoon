@@ -142,7 +142,7 @@ func validate_player_action(engine: MatchEngine, action: Dictionary) -> Dictiona
 			if allowed.has("target_key") and str(action.get("target_key", "")) != str(allowed["target_key"]):
 				return {"ok": false, "error": str(st.get("reject_hint", "Click the highlighted Enclave hex and press [BRIBE ENCLAVE]."))}
 
-		"MOVE_ARMY":
+		"MOVE_ARMY", "STAGE_ATTACK":
 			var aid := str(action.get("army_id", ""))
 			var tk := str(action.get("target_key", ""))
 			if allowed.has("target_key") and tk != str(allowed["target_key"]):
@@ -206,7 +206,7 @@ func on_action_executed(engine: MatchEngine, player_idx: int, action: Dictionary
 
 func choose_enemy_action(engine: MatchEngine) -> Dictionary:
 	if engine == null or engine.state.is_empty():
-		return {"type": "END_ACTION_PHASE"}
+		return {"type": "PASS"}
 
 	var phase := str(engine.state.get("phase", ""))
 	var rnd_key := str(int(engine.state.get("round", 1)))
@@ -234,13 +234,13 @@ func choose_enemy_action(engine: MatchEngine) -> Dictionary:
 			var resolved := _resolve_enemy_action_cmd(engine, cmd)
 			if not resolved.is_empty():
 				return resolved
-		return {"type": "END_ACTION_PHASE"}
+		return {"type": "PASS"}
 
-	return {"type": "END_ACTION_PHASE"}
+	return {"type": "PASS"}
 
 
 func _resolve_enemy_action_cmd(engine: MatchEngine, cmd: Dictionary) -> Dictionary:
-	var op := str(cmd.get("op", "END_TURN"))
+	var op := str(cmd.get("op", "PASS"))
 	match op:
 		"DEPLOY":
 			var cid := str(cmd.get("card_id", ""))
@@ -258,8 +258,8 @@ func _resolve_enemy_action_cmd(engine: MatchEngine, cmd: Dictionary) -> Dictiona
 				if int(a["owner"]) == 1 and HexMath.key(Vector2i(int(a["x"]), int(a["y"]))) == fk:
 					return {"type": "MOVE_ARMY", "army_id": aid, "target_key": tk}
 			return {}
-		"END_TURN":
-			return {"type": "END_ACTION_PHASE"}
+		"PASS":
+			return {"type": "PASS"}
 	return {}
 
 
@@ -334,7 +334,7 @@ func compute_ui_directive(view: Dictionary, selected_card_id: String, selected_a
 		"step_num": int(st.get("step_num", 1)),
 		"step_total": int(st.get("step_total", steps.size())),
 		"waiting_enemy": waiting_enemy,
-		"highlight_kind": "",    # "bid_plus", "bid_reset", "bid_submit", "hand_card", "hex_target", "hex_move", "end_phase", "combat_cta", "combat_fate"
+		"highlight_kind": "",    # "bid_plus", "bid_reset", "bid_submit", "hand_card", "hex_target", "hex_move", "pass_order", "combat_cta", "combat_fate"
 		"card_id": "",
 		"res_key": "",
 		"from_hex": "",
@@ -386,11 +386,11 @@ func compute_ui_directive(view: Dictionary, selected_card_id: String, selected_a
 				out["action_badge"] = "1. CLICK [SLING-LOAD SUPPLY DROP] IN HAND"
 			else:
 				out["highlight_kind"] = "supply_confirm"
-				out["action_badge"] = "2. CLICK CARD AGAIN (OR HQ [%s]) — 0 AP" % str(out["target_hex"])
+				out["action_badge"] = "2. CLICK CARD AGAIN (OR HQ [%s])" % str(out["target_hex"])
 
 		"DRAW_CARD":
 			out["highlight_kind"] = "draw_btn"
-			out["action_badge"] = "CLICK [DRAW · 1AP] IN WARDECK DOCK"
+			out["action_badge"] = "CLICK [DRAW CARD] IN WARDECK DOCK"
 
 		"BRIBE_ENCLAVE":
 			var btk := str(allowed.get("target_key", ""))
@@ -402,7 +402,7 @@ func compute_ui_directive(view: Dictionary, selected_card_id: String, selected_a
 				out["highlight_kind"] = "bribe_btn"
 				out["action_badge"] = "2. CLICK [BRIBE ENCLAVE] IN INSPECTOR"
 
-		"MOVE_ARMY":
+		"MOVE_ARMY", "STAGE_ATTACK":
 			var fk := str(allowed.get("from_key", ""))
 			var tk := str(allowed.get("target_key", ""))
 			out["from_hex"] = fk
@@ -414,9 +414,9 @@ func compute_ui_directive(view: Dictionary, selected_card_id: String, selected_a
 				out["highlight_kind"] = "hex_move"
 				out["action_badge"] = "2. CLICK HIGHLIGHTED HEX [%s]" % tk
 
-		"END_ACTION_PHASE":
-			out["highlight_kind"] = "end_phase"
-			out["action_badge"] = "CLICK [END PHASE ▶]"
+		"PASS":
+			out["highlight_kind"] = "pass_order"
+			out["action_badge"] = "CLICK PASS OR PRESS [P]"
 
 		"COMBAT_RESPONSE":
 			var ch := str(allowed.get("choice", "pass"))

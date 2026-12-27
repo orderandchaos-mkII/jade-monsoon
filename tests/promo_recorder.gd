@@ -225,28 +225,29 @@ func _record_live_match_sequences() -> void:
 	eng._refresh_explored(0)
 	eng._refresh_explored(1)
 	eng.state["active_player"] = 0
-	eng.state["turn_order"] = [0, 1]
-	eng.state["turn_order_pos"] = 0
-	eng.state["players"][0]["ap"] = 10
 	mv.apply_view(eng.get_view_for_player(0))
 	await get_tree().process_frame
 
-	# CLIP 5: LIVE HEX WARFARE — Converging Pincer Assault staged onto [6,4] Resin Grove!
+	# Reinforce in Operations, then alternate two attacks on the grove with passes.
 	await _capture_frames("clip_match_board", 90, func(i: int, _t: int):
 		if i == 16:
-			_play(eng, 0, {"type": "MOVE_ARMY", "army_id": "p0_spear", "target_key": "6,4"})
+			_play(eng, 0, {"type": "PASS"})
+			_play(eng, 1, {"type": "MOVE_ARMY", "army_id": "p1_air", "target_key": "6,4"})
 			mv.apply_view(eng.get_view_for_player(0))
 		elif i == 42:
-			_play(eng, 0, {"type": "MOVE_ARMY", "army_id": "p0_flank", "target_key": "6,4"})
+			_play(eng, 0, {"type": "PASS"})
+			_play(eng, 1, {"type": "PASS"})
+			_play(eng, 0, {"type": "STAGE_ATTACK", "army_id": "p0_spear", "target_key": "6,4"})
 			mv.apply_view(eng.get_view_for_player(0))
 		elif i == 66:
-			_play(eng, 0, {"type": "END_ACTION_PHASE"})
-			_play(eng, 1, {"type": "MOVE_ARMY", "army_id": "p1_air", "target_key": "6,4"})
+			_play(eng, 1, {"type": "PASS"})
+			_play(eng, 0, {"type": "STAGE_ATTACK", "army_id": "p0_flank", "target_key": "6,4"})
 			mv.apply_view(eng.get_view_for_player(0))
 	)
 
 	# CLIP 6: LIVE 2-WINDOW LIFO COMBAT STACK SHOWDOWN!
-	_play(eng, 1, {"type": "END_ACTION_PHASE"})
+	_play(eng, 1, {"type": "PASS"})
+	_play(eng, 0, {"type": "PASS"})
 	mv.apply_view(eng.get_view_for_player(0))
 	await get_tree().process_frame
 

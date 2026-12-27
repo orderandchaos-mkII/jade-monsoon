@@ -98,13 +98,13 @@
       "1": [
         { "op": "DEPLOY", "card_id": "myc_drones", "target_key": "5,2" },
         { "op": "MOVE", "from_key": "5,2", "target_key": "3,2" },
-        { "op": "END_TURN" }
+        { "op": "PASS" }
       ],
       "2": [
-        { "op": "END_TURN" }
+        { "op": "PASS" }
       ],
       "3": [
-        { "op": "END_TURN" }
+        { "op": "PASS" }
       ]
     },
     "combat_responses": [
@@ -118,7 +118,7 @@
       "id": "r1_bid",
       "tag": "01 // INITIATIVE BID",
       "headline": "BID 1 MANPOWER TO WIN FIRST TURN",
-      "body": "Each round starts with a secret escalating dice auction (1·1·2·2·3 res per extra die). Click [+] on MANPOWER once (+1 die), then click [LOCK SECRET BID] to take Initiative (10 AP & first move).",
+      "body": "Bid for the first order of Operations. Each order hands initiative to your opponent. Click [+] on MANPOWER once for one extra die, then click [LOCK SECRET BID].",
       "allowed": { "type": "BID_INITIATIVE", "bid_manpower": 1, "bid_total": 1 },
       "reject_hint": "Click [+] on MANPOWER once (01), then click [LOCK SECRET BID]."
     },
@@ -132,25 +132,25 @@
     },
     {
       "id": "r1_supply_drop",
-      "tag": "03 // 0-AP SUPPLY DROP BURST",
-      "headline": "CALL SLING-LOAD SUPPLY DROP (0 AP)",
-      "body": "AL income just jumped to +5/R! Now use a 0-AP Supply Drop for instant resources: click [SLING-LOAD SUPPLY DROP] twice (or click HQ) to trade 1 AL for +2 MP & +1 JU right now. (Hold for Pre-Combat to also get +1 ATK DIE!)",
+      "tag": "03 // SUPPLY DROP",
+      "headline": "CALL SLING-LOAD SUPPLY DROP",
+      "body": "The enemy has deployed. Click [SLING-LOAD SUPPLY DROP] twice or click the card and your HQ. You trade 1 AL for 2 MP and 1 JU. Even a Supply Drop takes your turn.",
       "allowed": { "type": "PLAY_SUPPLY_DROP", "card_id": "riv_event_airdrop" },
-      "reject_hint": "Click [SLING-LOAD SUPPLY DROP] in your hand, then click it again (or click HQ [1,2]) to fire it for 0 AP."
+      "reject_hint": "Click [SLING-LOAD SUPPLY DROP], then click it again or click HQ [1,2]."
     },
     {
       "id": "r1_draw_card",
       "tag": "04 // EXTRA CARD DRAW",
-      "headline": "CLICK [DRAW · 1AP] FOR AN EXTRA CARD",
-      "body": "You draw 2 free cards every Upkeep, and can spend 1 AP for up to 1 extra card per turn. Click [DRAW · 1AP] (or the Wardeck pile) at bottom-right now.",
+      "headline": "DRAW ONE EXTRA CARD",
+      "body": "Your opponent moved onto [3,2]. Click [DRAW CARD] or the Wardeck pile. You can draw one extra card in Operations each round, in addition to the two cards you draw at upkeep.",
       "allowed": { "type": "DRAW_CARD" },
-      "reject_hint": "Click the highlighted [DRAW · 1AP] button in the bottom-right Wardeck Dock."
+      "reject_hint": "Click the highlighted DRAW CARD button at the bottom right."
     },
     {
       "id": "r1_deploy_unit",
       "tag": "05 // DEPLOY ARMOR",
       "headline": "DEPLOY DELTA MONITOR BARGE TO HQ [1,2]",
-      "body": "Thanks to your Supply Drop, you have resources for a full assault force! Click [DELTA MONITOR BARGE] in your hand, then click HQ [1,2] to deploy it (2 AP).",
+      "body": "The enemy passed. Their pass gives you a turn. Click [DELTA MONITOR BARGE] and then HQ [1,2] to deploy. Your order lets them respond again.",
       "allowed": { "type": "DEPLOY_CARD", "card_id": "riv_gunboat", "target_key": "1,2" },
       "reject_hint": "Click [DELTA MONITOR BARGE] in your hand, then click HQ [1,2]."
     },
@@ -166,45 +166,61 @@
       "id": "r1_move_forward",
       "tag": "07 // ADVANCE TOWARD VP GROVE",
       "headline": "MARCH YOUR ARMY FROM [1,2] TO [2,2]",
-      "body": "Click your army on HQ [1,2], then click [2,2] (1 AP). In full matches, 5 ★ Resin Groves score by MAJORITY — only the commander holding MORE Groves at Upkeep scores the surplus!",
+      "body": "Click your army on HQ [1,2], then [2,2]. Each army may move once in Operations and attack once in Attacks. Movement, deployment, supply drops and other utility orders all happen during Operations.",
       "allowed": { "type": "MOVE_ARMY", "from_key": "1,2", "target_key": "2,2" },
       "reject_hint": "Click your army on [1,2], then click the highlighted hex [2,2]."
     },
     {
       "id": "r1_end_phase",
-      "tag": "08 // UPKEEP & VP CONTROL",
-      "headline": "END PHASE — WATCH INCOME & GROVE VP!",
-      "body": "Click [END PHASE ▶]. Watch the enemy seize Resin Grove [3,2] and score +1 VP (00–01) at Upkeep, while your HQ + Collector pay +2 MP, +5 AL, +2 JU, +1 RS!",
-      "allowed": { "type": "END_ACTION_PHASE" },
-      "reject_hint": "Click the highlighted [END PHASE ▶] button at top-right."
+      "tag": "08 // OPERATIONS",
+      "headline": "PASS TO FINISH OPERATIONS",
+      "body": "Your opponent just passed. Two passes in a row end a phase. Press P to end Operations. The first player to pass opens Attacks.",
+      "allowed": { "type": "PASS" },
+      "reject_hint": "Click PASS at the top right or press P."
+    },
+    {
+      "id": "r1_pass_attacks",
+      "tag": "09 // UPKEEP & VP CONTROL",
+      "headline": "HOLD FIRE AND PASS",
+      "body": "The enemy passed again. Save your attack for round two. Press P to enter upkeep. The enemy scores 1 VP for holding [3,2]. Your HQ and Collector pay 2 MP, 5 AL, 2 JU and 1 RS.",
+      "allowed": { "type": "PASS" },
+      "reject_hint": "Click PASS at the top right or press P."
     },
     {
       "id": "r2_bid",
-      "tag": "09 // CHECK UPKEEP PAYOUT",
+      "tag": "10 // CHECK UPKEEP PAYOUT",
       "headline": "BID 0 — COLLECTOR PAID +5 ALLOY!",
       "body": "Look top-left: Enemy scored 01 VP for holding Grove [3,2], while your Alloy jumped to 05 (+5/R) from your Pump Station! Leave bids at 00 and click [LOCK SECRET BID].",
       "allowed": { "type": "BID_INITIATIVE", "bid_total": 0 },
       "reject_hint": "Leave all bid resources at 00 (click RESET if needed) and click [LOCK SECRET BID]."
     },
     {
+      "id": "r2_pass_operations",
+      "tag": "11 // CHANGE PHASE",
+      "headline": "PASS TO OFFER THE FIRST ORDER",
+      "body": "You are already in range. Press P. If the opponent gives an order, you can act again. If they pass, you open Attacks. In a full match, A passes every turn and N passes only when you have no orders. Both reset each phase.",
+      "allowed": { "type": "PASS" },
+      "reject_hint": "Click PASS at the top right or press P."
+    },
+    {
       "id": "r2_assault",
-      "tag": "10 // CONTEST THE VP GROVE",
+      "tag": "12 // CONTEST THE VP GROVE",
       "headline": "ATTACK ENEMY ON RESIN GROVE [3,2]",
       "body": "Click your army on [2,2], then click the enemy holding Resin Grove [3,2] to stage a Contested Battle! Taking [3,2] stops their VP income and flips +1 VP/R to you.",
-      "allowed": { "type": "MOVE_ARMY", "from_key": "2,2", "target_key": "3,2" },
+      "allowed": { "type": "STAGE_ATTACK", "from_key": "2,2", "target_key": "3,2" },
       "reject_hint": "Click your army on [2,2], then click the enemy hex [3,2] to stage the assault."
     },
     {
       "id": "r2_end_phase",
-      "tag": "11 // OPEN BATTLE ARENA",
-      "headline": "END PHASE TO BEGIN COMBAT",
-      "body": "Your assault arrow is locked onto [3,2]! Click [END PHASE ▶] to finish the round and enter the Tactical Battle Arena.",
-      "allowed": { "type": "END_ACTION_PHASE" },
-      "reject_hint": "Click [END PHASE ▶] at top-right to start the battle at [3,2]."
+      "tag": "13 // OPEN BATTLE ARENA",
+      "headline": "PASS TO RESOLVE THE ASSAULT",
+      "body": "Your assault is committed. The enemy passed. Press P to enter combat. Battle cards and Hero Fate have their own response windows.",
+      "allowed": { "type": "PASS" },
+      "reject_hint": "Click PASS at the top right or press P."
     },
     {
       "id": "c_pre_roll",
-      "tag": "12 // BATTLE ARENA — SYMBOL DICE",
+      "tag": "14 // BATTLE ARENA — SYMBOL DICE",
       "headline": "COMPARE DICE POOLS & ROLL!",
       "body": "Card stats equal literal dice: Barge (3) + Halvorsen (2) = 5 ATK dice vs Striders (2) + Ruins Cover (2) = 4 DEF dice. Click [ROLL DICE ▶]!",
       "allowed": { "type": "COMBAT_RESPONSE", "choice": "pass" },
@@ -212,7 +228,7 @@
     },
     {
       "id": "c_spend_fate",
-      "tag": "13 // HERO FATE REROLL",
+      "tag": "15 // HERO FATE REROLL",
       "headline": "SPEND HERO FATE TO REROLL 3 BLANKS",
       "body": "Your ✦ CRIT pierced their Shield (1 DMG), but their 2 ⚡ Counters hit you for -2 DMG! Click [★ SPEND HERO FATE] above to reroll your 3 blank (—) dice.",
       "allowed": { "type": "COMBAT_RESPONSE", "choice": "fate" },
@@ -220,7 +236,7 @@
     },
     {
       "id": "c_counter_ecm",
-      "tag": "14 // COUNTER ON THE STACK!",
+      "tag": "16 // COUNTER ON THE STACK!",
       "headline": "CANCEL ENEMY'S HALLUCINOGENIC MIST",
       "body": "The enemy played [HALLUCINOGENIC MIST] to block 2 hits. Play the highlighted [WILD WEASEL ECM JAM] from your hand to cancel the Mist. Your Collector supplied the Alloy.",
       "allowed": { "type": "COMBAT_RESPONSE", "choice": "card", "card_id": "riv_event_chaff" },
@@ -228,7 +244,7 @@
     },
     {
       "id": "c_resolve_counter",
-      "tag": "15 // RESOLVE COUNTER (LIFO)",
+      "tag": "17 // RESOLVE COUNTER (LIFO)",
       "headline": "RESOLVE YOUR COUNTER-ECM FIRST",
       "body": "The Stack resolves Top-to-Bottom (LIFO). Click [RESOLVE STACK ▶] — Wild Weasel cancels Hallucinogenic Mist before Hero Fate rerolls!",
       "allowed": { "type": "COMBAT_RESPONSE", "choice": "pass" },
@@ -236,7 +252,7 @@
     },
     {
       "id": "c_resolve_fate",
-      "tag": "16 // APPLY HERO FATE & CAPTURE GROVE",
+      "tag": "18 // APPLY HERO FATE & CAPTURE GROVE",
       "headline": "TRIGGER HERO FATE & SEIZE [3,2]",
       "body": "Hallucinogenic Mist is cancelled! Click [RESOLVE STACK ▶] to fire Hero Fate's reroll, wipe Symbiote Striders, and advance onto Resin Grove [3,2]!",
       "allowed": { "type": "COMBAT_RESPONSE", "choice": "pass" },
@@ -244,7 +260,7 @@
     },
     {
       "id": "c_finish_battle",
-      "tag": "17 // VICTORY — VP & ECONOMY MASTERED",
+      "tag": "19 // VICTORY — VP & ECONOMY MASTERED",
       "headline": "RESIN GROVE [3,2] CAPTURED (+1 VP/R)!",
       "body": "Hero Fate dealt 4 lethal DMG — your army holds [3,2] (+1 Majority VP/R). Try [05 ADVANCED OPS] next for Mercenaries, Flying Raids, FOBs & HQ Destruction! Click [CONTINUE MATCH ▶].",
       "allowed": { "type": "CONTINUE_COMBAT" },

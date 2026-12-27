@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from collections import deque
+from itertools import combinations
 import json
 import math
 from pathlib import Path
@@ -15,7 +16,8 @@ import torch
 from torch.distributions import Categorical
 
 from model import JadeMonsoonStudent, JadeMonsoonTeacher, select_device
-from protocol import ACTION_DIM, COORD_DIM, ParallelGodotEnv, StepObs
+from protocol import ACTION_DIM, COORD_DIM, PROTOCOL_VERSION, ParallelGodotEnv, StepObs
+from student_weights import load_student
 
 Policy = JadeMonsoonTeacher | JadeMonsoonStudent
 
@@ -69,6 +71,21 @@ def batch_infer_actions(
     return [int(a) for a in acts], [float(v) for v in v_obs]
 
 
+def _pairings(num_pairs: int, n_decks: int, all_matchups: bool) -> Iterator[Tuple[int, int, int]]:
+    """Yield seed index and the two decks. Full sweeps swap both seats and decks."""
+    if all_matchups:
+        if n_decks < 2 or num_pairs != n_decks * (n_decks - 1):
+            raise ValueError("A full sweep needs both assignments of every distinct deck pairing")
+        for i, (left, right) in enumerate(combinations(range(n_decks), 2)):
+            yield i, left, right
+            yield i, right, left
+        return
+    for i in range(num_pairs):
+        d0 = i % n_decks
+        d1 = (i * 3 + 1) % n_decks
+        yield i, d0, (d1 + 1) % n_decks if d1 == d0 else d1
+
+
 def _play_series(
     model_a: Policy,
     model_b: Optional[Policy],
@@ -80,16 +97,13 @@ def _play_series(
     temperature: float,
     base_seed: int,
     seed_pattern: Tuple[int, int] = (197, 13),
+    all_matchups: bool = False,
 ) -> Iterator[Tuple[int, int, int, StepObs]]:
     """Yield both decks, model A's seat and the final observation for every scheduled game."""
     jobs = deque()
     stride, offset = seed_pattern
-    for i in range(num_pairs):
+    for i, d0, d1 in _pairings(num_pairs, n_decks, all_matchups):
         seed = base_seed + i * stride + offset
-        d0 = i % n_decks
-        d1 = (i * 3 + 1) % n_decks
-        if d1 == d0:
-            d1 = (d1 + 1) % n_decks
         jobs.append((seed, d0, d1, 0))
         jobs.append((seed, d1, d0, 1))
 
@@ -147,6 +161,7 @@ def eval_vs_skirmish(
     temperature: float = 0.0,
     base_seed: int = 90000,
     deck_limit: Optional[int] = None,
+    all_matchups: bool = False,
 ) -> Dict[str, float]:
     """Runs `num_pairs * 2` mirrored games (model plays P0 & P1 on every seed/deck pair)."""
     model.eval()
@@ -168,7 +183,7 @@ def eval_vs_skirmish(
     }
 
     for d0, d1, seat, obs in _play_series(
-        model, None, env, device, num_pairs, n_decks, preset, temperature, base_seed,
+        model, None, env, device, num_pairs, n_decks, preset, temperature, base_seed, all_matchups=all_matchups,
     ):
         ai_deck = d0 if seat == 0 else d1
         opp_deck = d1 if seat == 0 else d0
@@ -226,6 +241,7 @@ def eval_model_vs_model(
     temperature: float = 0.0,
     base_seed: int = 95000,
     seed_pattern: Tuple[int, int] = (211, 7),
+    all_matchups: bool = False,
 ) -> Dict[str, float]:
     """Mirrored head-to-head neural-vs-neural evaluation (A plays P0 & P1 on every seed/deck pair)."""
     model_a.eval()
@@ -239,7 +255,7 @@ def eval_model_vs_model(
     stuck = 0
 
     for _, _, seat, obs in _play_series(
-        model_a, model_b, env, device, num_pairs, n_decks, preset, temperature, base_seed, seed_pattern,
+        model_a, model_b, env, device, num_pairs, n_decks, preset, temperature, base_seed, seed_pattern, all_matchups,
     ):
         if obs.winner < 0:
             stuck += 1
@@ -263,23 +279,43 @@ def eval_model_vs_model(
     }
 
 
-def load_teacher_checkpoint(ckpt_path: str, device: torch.device) -> Tuple[JadeMonsoonTeacher, dict]:
+def load_policy_checkpoint(ckpt_path: str, device: torch.device) -> Tuple[Policy, dict]:
     ckpt = torch.load(ckpt_path, map_location=device, weights_only=True)
-    cfg = ckpt.get("config", {})
-    model = JadeMonsoonTeacher(**cfg).to(device)
+    if ckpt.get("protocol_version") != PROTOCOL_VERSION:
+        raise ValueError(f"{ckpt_path} is incompatible with observation version {PROTOCOL_VERSION}. Retrain on current data.")
+    if "hidden_dim" in ckpt:
+        model = JadeMonsoonStudent(hidden_dim=ckpt["hidden_dim"]).to(device)
+    else:
+        model = JadeMonsoonTeacher(**ckpt["config"]).to(device)
     model.load_state_dict(ckpt["model_state"])
     model.eval()
     return model, ckpt
 
 
+def load_teacher_checkpoint(ckpt_path: str, device: torch.device) -> Tuple[JadeMonsoonTeacher, dict]:
+    model, ckpt = load_policy_checkpoint(ckpt_path, device)
+    if not isinstance(model, JadeMonsoonTeacher):
+        raise ValueError(f"Expected a teacher checkpoint at {ckpt_path}")
+    return model, ckpt
+
+
+def load_policy(path: str, device: torch.device) -> Policy:
+    if path.endswith(".jmnet"):
+        return load_student(Path(path)).to(device)
+    return load_policy_checkpoint(path, device)[0]
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
-    p.add_argument("--ckpt", type=str, required=True)
+    p.add_argument("--ckpt", type=str, required=True, help="Teacher or student checkpoint, or exported .jmnet")
     p.add_argument("--opp-ckpt", type=str, default="", help="Optional opponent checkpoint for ML vs ML gauntlet")
     p.add_argument("--godot", type=str, required=True)
     p.add_argument("--project", type=str, default=".")
     p.add_argument("--workers", type=int, default=4)
-    p.add_argument("--pairs", type=int, default=20, help="Mirrored pairs (total games = 2 * pairs)")
+    schedule = p.add_mutually_exclusive_group()
+    schedule.add_argument("--pairs", type=int, default=20, help="Mirrored pairs (total games = 2 * pairs)")
+    schedule.add_argument("--all-matchups", action="store_true", help="Four games per deck pairing, swapping decks and seats")
+    p.add_argument("--base-seed", type=int, help="Use fresh map seeds for a held-out evaluation")
     p.add_argument("--preset", type=str, default="blitz", choices=["blitz", "standard", "campaign"])
     p.add_argument("--temp", type=float, default=0.0)
     p.add_argument("--device", default="auto", help="auto, cpu, mps, or a CUDA device")
@@ -288,7 +324,8 @@ def main() -> None:
         p.error("--pairs must be positive")
 
     device = select_device(args.device)
-    model, _ = load_teacher_checkpoint(args.ckpt, device)
+    model = load_policy(args.ckpt, device)
+    opponent = load_policy(args.opp_ckpt, device) if args.opp_ckpt else None
     root = Path(args.project)
     starters = json.loads((root / "data/starter_decks.json").read_text(encoding="utf-8"))
     roster = json.loads((root / "tools/simulation_roster.json").read_text(encoding="utf-8"))
@@ -296,9 +333,13 @@ def main() -> None:
     print(f"Using roster v{roster['version']} with {len(deck_names)} decks")
     env = ParallelGodotEnv(args.workers, args.godot, args.project)
     try:
-        if args.opp_ckpt:
-            opp_model, _ = load_teacher_checkpoint(args.opp_ckpt, device)
-            res = eval_model_vs_model(model, opp_model, env, device, num_pairs=args.pairs, preset=args.preset, temperature=args.temp)
+        if args.all_matchups:
+            args.pairs = env.num_decks * (env.num_decks - 1)
+        options = dict(num_pairs=args.pairs, preset=args.preset, temperature=args.temp, all_matchups=args.all_matchups)
+        if args.base_seed is not None:
+            options["base_seed"] = args.base_seed
+        if opponent is not None:
+            res = eval_model_vs_model(model, opponent, env, device, **options)
             require_complete_eval(res, args.pairs)
             print(
                 f"[H2H {args.preset}] {res['wins']}/{res['games']} ({res['win_rate']:.1f}%) | "
@@ -306,7 +347,7 @@ def main() -> None:
                 f"avg_rounds={res['avg_rounds']:.1f} | {res['elapsed_s']:.1f}s"
             )
             return
-        res = eval_vs_skirmish(model, env, device, num_pairs=args.pairs, preset=args.preset, temperature=args.temp)
+        res = eval_vs_skirmish(model, env, device, **options)
         require_complete_eval(res, args.pairs)
         print(
             f"[EVAL {args.preset}] {res['wins']}/{res['games']} ({res['win_rate']:.1f}%) | "

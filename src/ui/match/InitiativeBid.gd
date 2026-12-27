@@ -114,8 +114,8 @@ func _ready() -> void:
 	var chips_hb := HBoxContainer.new()
 	chips_hb.add_theme_constant_override("separation", 6)
 	vb.add_child(chips_hb)
-	chips_hb.add_child(_make_bid_rule_chip("WINNER", "FIRST · 10 AP", ThemePalette.SIGNAL_VOLT))
-	chips_hb.add_child(_make_bid_rule_chip("RUNNER-UP", "SECOND · 7 AP", ThemePalette.BONE_WHITE))
+	chips_hb.add_child(_make_bid_rule_chip("WINNER", "OPENS OPERATIONS", ThemePalette.SIGNAL_VOLT))
+	chips_hb.add_child(_make_bid_rule_chip("TURNS", "ONE ORDER EACH", ThemePalette.BONE_WHITE))
 	chips_hb.add_child(_make_bid_rule_chip("DIE COST", "1·1·2·2·3 RES (SPENT)", ThemePalette.SIGNAL_VOLT))
 
 	# Live tactile 8-slot initiative dice pool meter

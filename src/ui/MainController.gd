@@ -29,8 +29,16 @@ func _ready() -> void:
 	NetworkManager.match_started.connect(_on_match_started)
 	_show_main_menu()
 
+	if OS.has_feature("web"):
+		# The browser's startGame promise can resolve before Godot opens the pack.
+		# Only a rendered menu confirms that the game actually loaded.
+		await RenderingServer.frame_post_draw
+		var browser := JavaScriptBridge.get_interface("window")
+		browser.dispatchEvent(JavaScriptBridge.create_object("Event", "jade-menu-ready"))
+		return
+
 	# Enter seamless borderless fullscreen when launched standalone on desktop (avoids macOS OpenGL Spaces black-screen bug!)
-	if DisplayServer.get_name() != "headless" and not OS.has_feature("web") and get_parent() == get_tree().root:
+	if DisplayServer.get_name() != "headless" and get_parent() == get_tree().root:
 		get_tree().auto_accept_quit = false
 		get_window().close_requested.connect(_on_close_requested, CONNECT_ONE_SHOT)
 		call_deferred("_set_borderless_fullscreen", true)

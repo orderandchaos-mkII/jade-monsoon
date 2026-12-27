@@ -20,6 +20,7 @@ const DistilledAI = preload("res://src/ai/DistilledNeuralAI.gd")
 enum Mode { NONE, SOLO, HOST, CLIENT }
 enum SoloAI { HEURISTIC, NEURAL, LOCAL_SERVER }
 
+var game_version: String = ProjectSettings.get_setting("application/config/version")
 var mode: Mode = Mode.NONE
 var local_player_idx: int = 0
 var engine: MatchEngine = null
@@ -40,6 +41,7 @@ var ai_speed_mult: float = 1.0 # 1.0 = visible cinematic pacing (0.9s), 2.0 = br
 var solo_ai := SoloAI.NEURAL
 var _server_active := false
 var _match_active: bool = false
+var _order_pending := false
 var _result_recorded: bool = false
 
 
@@ -59,6 +61,7 @@ func _process(delta: float) -> void:
 			_broadcast_timer = 0.0
 			var payload := JSON.stringify({
 				"game": "jade_monsoon",
+				"version": game_version,
 				"room_name": lobby["room_name"],
 				"map_preset": lobby["map_preset"],
 				"port": lobby["port"],
@@ -72,7 +75,7 @@ func _process(delta: float) -> void:
 		var pkt := _udp_listener.get_packet()
 		var ip := _udp_listener.get_packet_ip()
 		var parsed = JSON.parse_string(pkt.get_string_from_utf8())
-		if parsed is Dictionary and str(parsed.get("game", "")) == "jade_monsoon":
+		if parsed is Dictionary and parsed.get("game") == "jade_monsoon" and parsed.get("version") == game_version:
 			parsed["ip"] = ip
 			lan_room_discovered.emit(parsed)
 
@@ -245,7 +248,7 @@ func _step_solo_ai(delta: float) -> void:
 	var res := engine.execute_action(1, act)
 	if not res["ok"]:
 		if phase == "action":
-			engine.execute_action(1, {"type": "END_ACTION_PHASE"})
+			engine.execute_action(1, {"type": "PASS"})
 		elif phase == "combat_priority":
 			engine.execute_action(1, {"type": "COMBAT_RESPONSE", "choice": "pass"})
 		elif phase == "combat_order":
@@ -296,6 +299,7 @@ func host_lobby(room_name: String, map_preset: String, budget: int, clock_sec: i
 	_client_peer_id = -1
 
 	lobby = {
+		"version": game_version,
 		"room_name": room_name if room_name != "" else "Monsoon Table #01",
 		"map_preset": map_preset,
 		"deck_budget": budget,
@@ -350,6 +354,7 @@ func join_lobby(host_ip: String, port: int = DEFAULT_PORT) -> Dictionary:
 
 
 func disconnect_session() -> void:
+	_order_pending = false
 	_server_active = false
 	NeuralClient.disconnect_client()
 	stop_lan_scan()
@@ -385,7 +390,7 @@ func submit_lobby_ready(deck: Dictionary, player_name: String) -> void:
 			action_rejected.emit(str(check["errors"][0]))
 			return
 		var copies := _ready_copy_counts(deck, all_access)
-		if rpc_id(1, &"_rpc_submit_ready", deck, player_name, copies) != OK:
+		if rpc_id(1, &"_rpc_submit_ready", deck, player_name, copies, game_version) != OK:
 			action_rejected.emit("Could not send your Wardeck to the host.")
 
 
@@ -405,6 +410,13 @@ func _ready_copy_counts(deck: Dictionary, all_access: bool) -> Dictionary:
 
 
 func send_match_action(action: Dictionary) -> void:
+	# A delayed double click must never become the player's *next* order.
+	if current_view.get("phase") == "action" and action.get("type") != "FORFEIT":
+		if _order_pending:
+			return
+		action = action.duplicate()
+		action["order_id"] = action.get("order_id", current_view.order_id)
+		_order_pending = mode == Mode.CLIENT
 	if mode == Mode.SOLO:
 		if engine == null:
 			return
@@ -423,7 +435,9 @@ func send_match_action(action: Dictionary) -> void:
 	elif mode == Mode.HOST:
 		_server_execute_action(1, action)
 	elif mode == Mode.CLIENT:
-		_rpc_request_action.rpc_id(1, action)
+		if rpc_id(1, "_rpc_request_action", action) != OK:
+			_order_pending = false
+			action_rejected.emit("Could not send your order to the host.")
 
 
 # ------------------------------------------------------------------------------
@@ -486,10 +500,13 @@ func _on_server_disconnected() -> void:
 
 
 @rpc("any_peer", "reliable")
-func _rpc_submit_ready(deck: Dictionary, player_name: String, copies: Dictionary) -> void:
+func _rpc_submit_ready(deck: Dictionary, player_name: String, copies: Dictionary, version := "") -> void:
 	if mode != Mode.HOST:
 		return
 	var sender := multiplayer.get_remote_sender_id()
+	if version != game_version:
+		_rpc_action_rejected.rpc_id(sender, "Version mismatch. Join with Jade Monsoon %s." % game_version)
+		return
 	_server_receive_ready(sender, deck, player_name, copies)
 
 
@@ -598,6 +615,11 @@ func _sync_clocks() -> void:
 
 @rpc("authority", "call_local", "reliable")
 func _rpc_sync_lobby(new_lobby: Dictionary) -> void:
+	# A direct IP connection can bypass the LAN beacon's version filter.
+	if mode == Mode.CLIENT and new_lobby.get("version") != game_version:
+		disconnect_session()
+		network_status_changed.emit("Version mismatch. Both players need Jade Monsoon %s." % game_version)
+		return
 	lobby = new_lobby
 	lobby_updated.emit(lobby)
 
@@ -612,6 +634,7 @@ func _rpc_match_started(view: Dictionary) -> void:
 
 @rpc("authority", "reliable")
 func _rpc_view_updated(view: Dictionary) -> void:
+	_order_pending = false
 	current_view = view
 	view_updated.emit(view)
 
@@ -625,6 +648,7 @@ func _rpc_sync_clocks(c0: float, c1: float) -> void:
 
 @rpc("authority", "reliable")
 func _rpc_action_rejected(msg: String) -> void:
+	_order_pending = false
 	action_rejected.emit(msg)
 
 

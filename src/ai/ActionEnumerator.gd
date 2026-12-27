@@ -3,8 +3,8 @@ extends RefCounted
 
 const ObsBuilder = preload("res://src/ai/ObservationBuilder.gd")
 
-## Single source of truth for legal action enumeration and candidate-action featurization.
-## Shared identically by Desktop Teacher training, Desktop Inference, and future Browser Student distillation.
+## Encodes legal decisions for the training worker and both runtime models.
+## Operations and Attacks share their legal order list with the player controls.
 
 const ACTION_DIM := 68
 const COORD_DIM := 4
@@ -14,7 +14,7 @@ const VERB_CHOOSE_BATTLE := 1
 const VERB_COMBAT_PASS := 2
 const VERB_COMBAT_FATE := 3
 const VERB_COMBAT_CARD := 4
-const VERB_END_ACTION_PHASE := 5
+const VERB_PASS := 5
 const VERB_DRAW_CARD := 6
 const VERB_DEVELOP_TACTIC := 7
 const VERB_CONVERT_RESOURCE := 8
@@ -32,8 +32,9 @@ const VERB_SILO_BOMBARD := 19
 const VERB_COVERT_OP := 20
 const VERB_BRIBE_ENCLAVE := 21
 const VERB_DEFOLIATE_HEX := 22
+const VERB_SMOKE_HEX := 33 # Repurposed action cost slot
 
-const RES_KEYS := ["manpower", "alloy", "juice", "resin"]
+const RES_KEYS := OrderOptions.RES_KEYS
 
 
 static func enumerate(engine: MatchEngine, player_idx: int, view: Dictionary = {}) -> Dictionary:
@@ -42,7 +43,7 @@ static func enumerate(engine: MatchEngine, player_idx: int, view: Dictionary = {
 	##   "feats": PackedFloat32Array (len = N * ACTION_DIM),
 	##   "coords": PackedInt32Array (len = N * 4, [src_gx, src_gy, tgt_gx, tgt_gy] or -1),
 	## }
-	var v: Dictionary = view if not view.is_empty() else engine.get_view_for_player(player_idx)
+	var v: Dictionary = view if not view.is_empty() else engine.get_view_for_player(player_idx, false)
 	var state: Dictionary = engine.state
 	var phase := str(state.get("phase", ""))
 	var actions: Array[Dictionary] = []
@@ -55,7 +56,7 @@ static func enumerate(engine: MatchEngine, player_idx: int, view: Dictionary = {
 		"combat_priority":
 			_enum_combat_priority(state, player_idx, actions)
 		"action":
-			_enum_action_phase(engine, state, v, player_idx, actions)
+			OrderOptions.collect(engine, v, player_idx, actions)
 
 	var n := actions.size()
 	var feats := PackedFloat32Array()
@@ -78,7 +79,6 @@ static func enumerate(engine: MatchEngine, player_idx: int, view: Dictionary = {
 
 static func match_action_index(actions: Array[Dictionary], target_action: Dictionary, hand: Array) -> int:
 	## Finds the index in `actions` matching `target_action` (handling duplicate card IDs in hand).
-	var ttype := str(target_action.get("type", ""))
 	for i in range(actions.size()):
 		if _actions_equal(actions[i], target_action, hand, false):
 			return i
@@ -86,13 +86,6 @@ static func match_action_index(actions: Array[Dictionary], target_action: Dictio
 	for i in range(actions.size()):
 		if _actions_equal(actions[i], target_action, hand, true):
 			return i
-	if ttype == "MOVE_ARMY":
-		# MatchEngine routes MOVE_ARMY onto a hostile tile into STAGE_ATTACK
-		var as_atk := target_action.duplicate()
-		as_atk["type"] = "STAGE_ATTACK"
-		for i in range(actions.size()):
-			if _actions_equal(actions[i], as_atk, hand, true):
-				return i
 	return -1
 
 
@@ -118,7 +111,7 @@ static func _actions_equal(a: Dictionary, b: Dictionary, hand: Array, match_card
 			if ca == "card" or ca == "tactic" or ca == "event":
 				return _same_hand_card(int(a.get("card_index", -1)), int(b.get("card_index", -1)), hand, match_card_id)
 			return true
-		"END_ACTION_PHASE", "DRAW_CARD", "DEVELOP_TACTIC":
+		"PASS", "DRAW_CARD", "DEVELOP_TACTIC":
 			return true
 		"CONVERT_RESOURCE":
 			return str(a.get("from", "")) == str(b.get("from", "")) and str(a.get("to", "")) == str(b.get("to", ""))
@@ -233,276 +226,6 @@ static func _enum_combat_priority(state: Dictionary, player_idx: int, out: Array
 		if CombatResolver.is_card_playable_in_combat(c, combat, p["resources"], side):
 			seen_ids[cid] = true
 			out.append({"type": "COMBAT_RESPONSE", "choice": "card", "card_index": i})
-
-
-static func _enum_action_phase(engine: MatchEngine, state: Dictionary, view: Dictionary, player_idx: int, out: Array[Dictionary]) -> void:
-	if player_idx != int(state.get("active_player", -1)):
-		return
-	var p: Dictionary = state["players"][player_idx]
-	var ap := int(p["ap"])
-	var res: Dictionary = p["resources"]
-	var tiles: Dictionary = state["map"]["tiles"]
-	var width := int(state["map"]["width"])
-	var height := int(state["map"]["height"])
-	var enemy_idx := 1 - player_idx
-	var hand: Array = p["hand"]
-	var hand_limit := int(view["players"][player_idx]["hand_limit"])
-	var supplied := engine.compute_supplied_hexes(player_idx)
-	var vis_keys: Dictionary = view.get("visible_keys", {})
-	var vis_armies: Dictionary = view.get("armies", {})
-
-	# 1. Always legal: end action phase
-	out.append({"type": "END_ACTION_PHASE"})
-
-	# 2. Draw card (1 AP, capped per turn by MatchEngine.MAX_AP_DRAWS_PER_TURN)
-	if ap >= 1 and hand.size() < hand_limit and not p["deck"].is_empty() and int(p.get("ap_draws_this_round", 0)) < MatchEngine.MAX_AP_DRAWS_PER_TURN:
-		out.append({"type": "DRAW_CARD"})
-
-	# 3. Develop tactic (1 AP + 1 Resin + doctrine)
-	if ap >= 1 and int(res.get("resin", 0)) >= 1 and hand.size() < hand_limit:
-		if MatchEngine.has_tactic_doctrine(state, player_idx):
-			for dc in p["deck"]:
-				var dct := str(dc.get("card_type", ""))
-				if dct == "tactic" or dct == "event":
-					out.append({"type": "DEVELOP_TACTIC"})
-					break
-
-	# 4. Market convert (0 AP, once per round)
-	if not bool(p.get("market_used_this_round", false)) and engine._player_has_facility_kind(player_idx, "market"):
-		for rf in RES_KEYS:
-			if int(res.get(rf, 0)) >= 2:
-				for rt in RES_KEYS:
-					if rf != rt:
-						out.append({"type": "CONVERT_RESOURCE", "from": rf, "to": rt})
-
-	# Precompute friendly armies, army-by-hex lookup, spawn facilities, and valid FOB hexes
-	var my_armies: Array[Dictionary] = []
-	var my_army_by_key: Dictionary = {}
-	var enemy_army_by_key: Dictionary = {}
-	for aid in state["armies"].keys():
-		var ar: Dictionary = state["armies"][aid]
-		var ak_i := HexMath.key(Vector2i(int(ar["x"]), int(ar["y"])))
-		if int(ar["owner"]) == player_idx:
-			my_armies.append(ar)
-			my_army_by_key[ak_i] = ar
-		else:
-			enemy_army_by_key[ak_i] = ar
-
-	var vis_enemy_by_key: Dictionary = {}
-	for eaid in vis_armies.keys():
-		var ea: Dictionary = vis_armies[eaid]
-		if int(ea["owner"]) == enemy_idx:
-			vis_enemy_by_key[HexMath.key(Vector2i(int(ea["x"]), int(ea["y"])))] = ea
-
-	var spawn_hexes_base := MatchEngine.base_spawn_hexes(state, player_idx, supplied)
-
-	# 5. Hand cards (deduplicated by card ID — first index kept)
-	var seen_card_ids: Dictionary = {}
-	var fob_hexes_cached := false
-	var fob_hexes: Array[String] = []
-
-	for ci in range(hand.size()):
-		var card: Dictionary = hand[ci]
-		var cid := str(card.get("id", ""))
-		if seen_card_ids.has(cid):
-			continue
-		seen_card_ids[cid] = true
-
-		var ct := str(card.get("card_type", ""))
-		var cost: Dictionary = card.get("cost", {})
-		if not MatchEngine.can_afford(res, cost):
-			continue
-
-		if ct == "event":
-			var timing := str(card.get("timing", ""))
-			if timing == "action_or_pre":
-				out.append({"type": "PLAY_SUPPLY_DROP", "card_index": ci})
-			elif timing == "action_op" and ap >= int(card.get("ap_cost", 1)):
-				out.append({"type": "PLAY_OPERATION", "card_index": ci})
-			elif MatchEngine.is_smoke_cover_card(card):
-				for tk_s in tiles.keys():
-					var vt_s: Dictionary = view["map"]["tiles"].get(tk_s, {})
-					if str(vt_s.get("fog", "unexplored")) == "unexplored" or MatchEngine.is_tile_smoked(tiles[tk_s]):
-						continue
-					var has_e_rng := vis_enemy_by_key.has(tk_s) and MatchEngine.get_army_attack_range(vis_enemy_by_key[tk_s]) >= 2
-					if my_army_by_key.has(tk_s) or has_e_rng or bool(tiles[tk_s].get("is_grove", false)):
-						out.append({"type": "SMOKE_HEX", "card_index": ci, "target_key": tk_s})
-			continue
-
-		if ct == "tech":
-			var ap_need := MatchEngine.tech_ap_cost(engine.state, player_idx, card)
-			if ap >= ap_need:
-				for ar in my_armies:
-					if not ar["units"].is_empty() or not ar["hero"].is_empty():
-						out.append({"type": "ATTACH_TECH", "card_index": ci, "army_id": str(ar["id"])})
-			continue
-
-		if ct == "facility":
-			var ap_f := int(card.get("ap_cost", 1))
-			if ap < ap_f:
-				continue
-			var fkind := str(card.get("facility_kind", ""))
-			if MatchEngine.is_fob_kind(fkind):
-				if not fob_hexes_cached:
-					fob_hexes_cached = true
-					for fk in tiles.keys():
-						if MatchEngine.is_valid_fob_hex_in_state(state, player_idx, fk):
-							fob_hexes.append(fk)
-				for fk in fob_hexes:
-					out.append({"type": "DEPLOY_CARD", "card_index": ci, "target_key": fk})
-			else:
-				for sk in supplied.keys():
-					var t: Dictionary = tiles[sk]
-					if not t.get("facility", {}).is_empty() or not t.get("enclave", {}).is_empty():
-						continue
-					if enemy_army_by_key.has(sk):
-						continue
-					if fkind == "collector" and t.get("resource", {}).is_empty():
-						continue
-					out.append({"type": "DEPLOY_CARD", "card_index": ci, "target_key": sk})
-			continue
-
-		if ct == "unit" or ct == "hero":
-			var ap_u := int(card.get("ap_cost", 1))
-			if ap < ap_u:
-				continue
-			var drops := MatchEngine.orbital_drop_targets(view, player_idx, card)
-			var modes := MatchEngine.troop_deployment_modes(state, player_idx, card, supplied, spawn_hexes_base, drops)
-			for tk in modes:
-				out.append({"type": "DEPLOY_CARD", "card_index": ci, "target_key": tk})
-
-	# 6. Army actions: MOVE_ARMY, STAGE_ATTACK, UNLOAD_CARGO, TOGGLE_STEALTH, COVERT_OP, DEFOLIATE_HEX
-	var free_cov: bool = engine._player_has_ability(player_idx, "shadow_ledger") and not bool(p.get("free_covert_used", false))
-	var can_pay_cov: bool = ap >= 1 and (free_cov or int(res.get("juice", 0)) >= 1)
-	var can_pay_juice: bool = ap >= 1 and int(res.get("juice", 0)) >= 1
-
-	for ar in my_armies:
-		var aid := str(ar["id"])
-		var apos := Vector2i(int(ar["x"]), int(ar["y"]))
-
-		# 0-AP Unload Cargo
-		var cargo: Array = ar.get("cargo", [])
-		if not cargo.is_empty():
-			var unload_hexes := engine.get_valid_unload_hexes(player_idx, aid)
-			if not unload_hexes.is_empty():
-				var seen_cargo: Dictionary = {}
-				for cgi in range(cargo.size()):
-					var cgid := str(cargo[cgi].get("id", cargo[cgi].get("card_id", "")))
-					if seen_cargo.has(cgid):
-						continue
-					seen_cargo[cgid] = true
-					for uh in unload_hexes:
-						out.append({"type": "UNLOAD_CARGO", "army_id": aid, "cargo_index": cgi, "target_key": uh})
-
-		# 1-AP Re-Cloak: requires not committed, not adjacent to enemy, and skips attack this turn (no infinite-Ambush cheese!)
-		if MatchEngine.can_army_enter_stealth(state, player_idx, ar):
-			out.append({"type": "TOGGLE_STEALTH", "army_id": aid})
-
-		if ap >= 1:
-			# Move
-			var move_hexes := engine.get_valid_move_hexes(player_idx, aid)
-			for mk in move_hexes.keys():
-				out.append({"type": "MOVE_ARMY", "army_id": aid, "target_key": mk})
-
-			# Attack (Fog-of-War safe: only attack hexes where player knows a hostile unit/facility/enclave exists!)
-			var atk_hexes := engine.get_valid_attack_hexes(player_idx, aid)
-			for ak in atk_hexes.keys():
-				if _is_known_hostile(view, vis_enemy_by_key, ak, enemy_idx):
-					out.append({"type": "STAGE_ATTACK", "army_id": aid, "target_key": ak})
-
-		# Covert Ops
-		if can_pay_cov:
-			var has_spy := engine._best_ability_stat(ar, "spy", "stealth") > 0
-			var has_sab := engine._best_ability_stat(ar, "sabotage", "stealth") > 0
-			var has_ass := engine._best_ability_stat(ar, "assassinate", "stealth") > 0
-			if has_spy or has_sab or has_ass:
-				for pos in HexMath.hexes_in_radius(apos, 2, width, height):
-					var tk := HexMath.key(pos)
-					var vt: Dictionary = view["map"]["tiles"].get(tk, {})
-					var vfac: Dictionary = vt.get("facility", {})
-					var has_efac := (not vfac.is_empty()) and int(vfac.get("owner", -1)) == enemy_idx
-					if has_spy and has_efac:
-						out.append({"type": "COVERT_OP", "army_id": aid, "op": "spy", "target_key": tk})
-					if has_sab and has_efac and str(vfac.get("card_type", "")) != "hq":
-						out.append({"type": "COVERT_OP", "army_id": aid, "op": "sabotage", "target_key": tk})
-					if has_ass and vis_enemy_by_key.has(tk):
-						var ea_c: Dictionary = vis_enemy_by_key[tk]
-						if not ea_c.get("hero", {}).is_empty():
-							out.append({"type": "COVERT_OP", "army_id": aid, "op": "assassinate", "target_key": tk})
-
-		# Defoliate Hex (strip cover / expose stealth on non-clearing visible/explored tiles)
-		if can_pay_juice and engine._best_ability_stat(ar, "defoliate", "attack") > 0:
-			for pos in HexMath.hexes_in_radius(apos, 2, width, height):
-				var tk := HexMath.key(pos)
-				var vt: Dictionary = view["map"]["tiles"].get(tk, {})
-				var ter := str(vt.get("terrain", "unknown"))
-				if ter != "clearing" and ter != "unknown":
-					out.append({"type": "DEFOLIATE_HEX", "army_id": aid, "target_key": tk})
-
-		# Artillery / Mortar Smoke Shell (1 AP · 0 Juice, mutually exclusive with firing HE this round)
-		if MatchEngine.army_can_smoke(ar) and str(ar.get("committed_to", "")) == "" and not bool(ar.get("smoked_this_round", false)):
-			var sm_rng := MatchEngine.get_army_attack_range(ar)
-			for pos in HexMath.hexes_in_radius(apos, sm_rng, width, height):
-				if pos == apos:
-					continue
-				var tk := HexMath.key(pos)
-				if MatchEngine.is_tile_smoked(tiles[tk]):
-					continue
-				var has_e_rng := vis_enemy_by_key.has(tk) and MatchEngine.get_army_attack_range(vis_enemy_by_key[tk]) >= 2
-				if my_army_by_key.has(tk) or has_e_rng or bool(tiles[tk].get("is_grove", false)):
-					out.append({"type": "SMOKE_HEX", "army_id": aid, "target_key": tk})
-
-	# 7. Silo Bombardment
-	if can_pay_juice:
-		for sk in tiles.keys():
-			var sfac: Dictionary = tiles[sk].get("facility", {})
-			if sfac.is_empty() or int(sfac.get("owner", -1)) != player_idx or str(sfac.get("facility_kind", "")) != "silo":
-				continue
-			if int(sfac.get("disabled_rounds", 0)) > 0 or bool(sfac.get("fired_this_round", false)):
-				continue
-			if MatchEngine.is_tile_smoked(tiles[sk]):
-				continue
-			var spos := HexMath.parse_key(sk)
-			for pos in HexMath.hexes_in_radius(spos, MatchEngine.SILO_BOMBARD_RANGE, width, height):
-				var s_dist := HexMath.distance(spos, pos)
-				if s_dist < MatchEngine.ARTILLERY_MIN_RANGE:
-					continue
-				var tk := HexMath.key(pos)
-				if tk == sk or MatchEngine.is_tile_smoked(tiles[tk]):
-					continue
-				var vt: Dictionary = view["map"]["tiles"].get(tk, {})
-				var target_fac: Dictionary = vt.get("facility", {})
-				var has_efac := int(target_fac.get("owner", -1)) == enemy_idx and FogOfWar.facility_spotted(target_fac, tk, vis_keys)
-				var has_e_gnd: bool = vis_enemy_by_key.has(tk) and not MatchEngine.is_flying_army(vis_enemy_by_key[tk])
-				if has_efac or has_e_gnd:
-					out.append({"type": "SILO_BOMBARD", "from_key": sk, "target_key": tk})
-
-	# 8. Bribe Neutral Enclave
-	if ap >= 1:
-		for tk in view["map"]["tiles"].keys():
-			var vt: Dictionary = view["map"]["tiles"][tk]
-			if vt.get("enclave", {}).is_empty():
-				continue
-			var bcost := MatchEngine.effective_bribe_cost(view, player_idx, vt["enclave"]["bribe_cost"])
-			if not MatchEngine.can_afford(res, bcost):
-				continue
-			var tpos := HexMath.parse_key(tk)
-			for ar in my_armies:
-				if HexMath.distance(Vector2i(int(ar["x"]), int(ar["y"])), tpos) <= 1:
-					out.append({"type": "BRIBE_ENCLAVE", "target_key": tk})
-					break
-
-
-static func _is_known_hostile(view: Dictionary, vis_enemy_by_key: Dictionary, tk: String, enemy_idx: int) -> bool:
-	if vis_enemy_by_key.has(tk):
-		return true
-	var vt: Dictionary = view["map"]["tiles"].get(tk, {})
-	if not vt.get("enclave", {}).is_empty():
-		return true
-	var vfac: Dictionary = vt.get("facility", {})
-	if not vfac.is_empty() and int(vfac.get("owner", -1)) == enemy_idx:
-		return true
-	return false
 
 
 # ------------------------------------------------------------------------------
@@ -625,19 +348,17 @@ static func _featurize_action(
 					card = hand[ci]
 					_encode_combat_card_details(card, feats, off)
 
-		"END_ACTION_PHASE":
-			feats[off + VERB_END_ACTION_PHASE] = 1.0
+		"PASS":
+			feats[off + VERB_PASS] = 1.0
 			return
 
 		"DRAW_CARD":
 			feats[off + VERB_DRAW_CARD] = 1.0
-			feats[off + 33] = 1.0 / 3.0
 			return
 
 		"DEVELOP_TACTIC":
 			feats[off + VERB_DEVELOP_TACTIC] = 1.0
 			feats[off + 32] = 1.0 / 5.0
-			feats[off + 33] = 1.0 / 3.0
 			return
 
 		"CONVERT_RESOURCE":
@@ -718,8 +439,6 @@ static func _featurize_action(
 			if armies.has(aid_t):
 				army = armies[aid_t]
 				tgt_key = HexMath.key(Vector2i(int(army["x"]), int(army["y"])))
-			var ap_t := MatchEngine.tech_ap_cost(engine.state, player_idx, card)
-			feats[off + 33] = float(ap_t) / 3.0
 
 		"MOVE_ARMY":
 			feats[off + VERB_MOVE_ARMY] = 1.0
@@ -728,14 +447,9 @@ static func _featurize_action(
 			if armies.has(aid_m):
 				army = armies[aid_m]
 				src_key = HexMath.key(Vector2i(int(army["x"]), int(army["y"])))
-			feats[off + 33] = 1.0 / 3.0
 			var fa_m := "%d:%s" % [player_idx, tgt_key]
 			if ctx["vis_army_by_key"].has(fa_m):
 				feats[off + 49] = 1.0
-			# Check reinforcing friendly contested hex or moving adjacent to enemy
-			var bat_m: Dictionary = ctx["contested_map"].get(tgt_key, {})
-			if not bat_m.is_empty() and int(bat_m.get("defender_idx", -1)) == player_idx:
-				feats[off + 66] = 1.0
 
 		"STAGE_ATTACK":
 			feats[off + VERB_STAGE_ATTACK] = 1.0
@@ -744,7 +458,6 @@ static func _featurize_action(
 			if armies.has(aid_a):
 				army = armies[aid_a]
 				src_key = HexMath.key(Vector2i(int(army["x"]), int(army["y"])))
-			feats[off + 33] = 1.0 / 3.0
 			if ctx["contested_map"].has(tgt_key):
 				feats[off + 66] = 1.0
 			if src_key != "" and tgt_key != "":
@@ -779,7 +492,6 @@ static func _featurize_action(
 				src_key = HexMath.key(Vector2i(int(army["x"]), int(army["y"])))
 				tgt_key = src_key
 				var is_stl_s := bool(army.get("stealthed", false))
-				feats[off + 33] = 0.0 if is_stl_s else (1.0 / 3.0)
 				feats[off + 67] = -1.0 if is_stl_s else 1.0
 
 		"SILO_BOMBARD":
@@ -787,7 +499,6 @@ static func _featurize_action(
 			src_key = str(act.get("from_key", ""))
 			tgt_key = str(act.get("target_key", ""))
 			feats[off + 31] = 1.0 / 5.0
-			feats[off + 33] = 1.0 / 3.0
 
 		"COVERT_OP":
 			feats[off + VERB_COVERT_OP] = 1.0
@@ -797,7 +508,6 @@ static func _featurize_action(
 				army = armies[aid_c]
 				src_key = HexMath.key(Vector2i(int(army["x"]), int(army["y"])))
 			feats[off + 31] = 1.0 / 5.0
-			feats[off + 33] = 1.0 / 3.0
 			var op := str(act.get("op", ""))
 			if op == "assassinate":
 				feats[off + 67] = 1.0
@@ -809,7 +519,6 @@ static func _featurize_action(
 		"BRIBE_ENCLAVE":
 			feats[off + VERB_BRIBE_ENCLAVE] = 1.0
 			tgt_key = str(act.get("target_key", ""))
-			feats[off + 33] = 1.0 / 3.0
 			var vt_b: Dictionary = tiles.get(tgt_key, {})
 			if not vt_b.get("enclave", {}).is_empty():
 				var bc := MatchEngine.effective_bribe_cost(view, player_idx, vt_b["enclave"]["bribe_cost"])
@@ -825,16 +534,14 @@ static func _featurize_action(
 				army = armies[aid_df]
 				src_key = HexMath.key(Vector2i(int(army["x"]), int(army["y"])))
 			feats[off + 31] = 1.0 / 5.0
-			feats[off + 33] = 1.0 / 3.0
 
 		"SMOKE_HEX":
-			feats[off + VERB_DEFOLIATE_HEX] = 1.0
+			feats[off + VERB_SMOKE_HEX] = 1.0
 			tgt_key = str(act.get("target_key", ""))
 			if act.has("card_index") and int(act.get("card_index", -1)) >= 0:
 				var ci_sm := int(act.get("card_index", -1))
 				if ci_sm >= 0 and ci_sm < hand.size():
 					card = hand[ci_sm]
-				feats[off + 33] = 0.0
 				feats[off + 67] = 0.5
 			else:
 				var aid_sm := str(act.get("army_id", ""))
@@ -842,7 +549,6 @@ static func _featurize_action(
 					army = armies[aid_sm]
 					src_key = HexMath.key(Vector2i(int(army["x"]), int(army["y"])))
 				feats[off + 31] = 0.0
-				feats[off + 33] = 1.0 / 3.0
 				feats[off + 67] = 1.0
 
 	# Encode card stats & cost if card present
@@ -851,8 +557,6 @@ static func _featurize_action(
 		if atype != "BRIBE_ENCLAVE":
 			for ri in range(4):
 				feats[off + 29 + ri] = float(int(cost_c.get(RES_KEYS[ri], 0))) / 5.0
-		if atype != "ATTACH_TECH" and atype != "COMBAT_RESPONSE" and atype != "PLAY_SUPPLY_DROP" and atype != "UNLOAD_CARGO":
-			feats[off + 33] = float(int(card.get("ap_cost", 1))) / 3.0
 		_encode_entity_stats_and_flags(card, feats, off)
 	elif not army.is_empty():
 		_encode_army_stats_and_flags(army, feats, off)

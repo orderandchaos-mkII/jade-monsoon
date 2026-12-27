@@ -12,7 +12,7 @@ const ABILITIES := {
 	"bribe_master": "Reduce the largest component of an enclave bribe by one. The total cost stays at least one.",
 	"combined_arms": "Bring two different unit subtypes to one battle to gain one attack die and activate Surge.",
 	"command_aura": "Two attacking units or a joint assault activate Surge. Your HQ produces a second Resin instead of a second Juice.",
-	"defoliate": "Strip defensive cover from canopy and spore terrain. You can also clear a nearby hex during your action phase.",
+	"defoliate": "Strip defensive cover from canopy and spore terrain. You can also clear a nearby hex during Operations.",
 	"drop_pod": "Deploy on a visible hex within five hexes of HQ. An active airbase extends the range to seven from either site. Ion storms block drops.",
 	"flanker": "Attack the same hex with at least two armies to gain two extra attack dice and activate Surge.",
 	"hand_plus_1": "Raises your hand limit to nine cards. Multiple copies do not increase it further.",
@@ -25,9 +25,9 @@ const ABILITIES := {
 	"regen": "Recover one lost HP per upkeep while supplied. Disabled structures cannot regenerate.",
 	"river_mastery": "Cross rivers without the movement penalty. Gain an extra die when fighting on river terrain.",
 	"sabotage": "Disable a visible enemy facility within two hexes for two rounds on success. HQs are immune.",
-	"scientist": "Attach Tech for its printed AP cost without a Lab. Otherwise, attachment costs one extra AP.",
+	"scientist": "Attach more than one Tech per round without a Lab.",
 	"scrap_reclaim": "Recover one Alloy after a battle in which you lost at least one permanent piece.",
-	"shadow_ledger": "Your first covert operation each round costs no Juice. It still uses one AP.",
+	"shadow_ledger": "Your first covert operation each round costs no Juice.",
 	"siege": "Gain two hits when attacking a structure. Up to two damage bypasses its screen. Siege also pierces Heavy Armor.",
 	"sniper": "Direct one damage at the enemy hero before the front line, or at the back row if no hero is present.",
 	"spore_harvest": "Your HQ produces a second Resin instead of a second Juice each round.",
@@ -36,7 +36,7 @@ const ABILITIES := {
 	"spy": "Tap an enemy HQ or facility within two hexes. A successful wiretap reveals the opposing hand and resources for three rounds.",
 	"stealth_strike": "Attack from stealth for one extra attack die and Surge. Radar cover cancels this ambush bonus.",
 	"suppress": "Activate Surge and remove one enemy die if the opposing force has a back row. At least one die remains.",
-	"tactic_supply": "Unlock Develop Tactic during the action phase.",
+	"tactic_supply": "Unlock Develop Tactic during Operations.",
 	"tactician": "Unlock Develop Tactic without building a College.",
 	"volatile": "When destroyed, deal one damage to the opposing force. Volatile losses deal up to two damage per side in each battle.",
 }
@@ -44,8 +44,8 @@ const ABILITIES := {
 const TIMINGS := {
 	"counter": "COUNTER",
 	"pre_combat": "BEFORE DICE",
-	"action_op": "ACTION PHASE",
-	"action_or_pre": "ACTION PHASE OR BEFORE DICE",
+	"action_op": "OPERATIONS",
+	"action_or_pre": "OPERATIONS OR BEFORE DICE",
 	"post_roll": "AFTER DICE",
 	"any_stack": "EITHER COMBAT WINDOW",
 }
@@ -91,12 +91,12 @@ static func facility_rule(card: Dictionary, detailed := false) -> String:
 			return "BUILD BESIDE ADVANCED UNIT · SUPPLY %d" % int(card.get("supply_range", 2))
 		"market":
 			if detailed:
-				return "Once per round, trade two of one resource for one of another. This costs no AP."
-			return "TRADE 2 FOR 1 · 0 AP"
+				return "Once per round, trade two of one resource for one of another."
+			return "TRADE 2 FOR 1 · ONCE PER ROUND"
 		"silo":
 			if detailed:
-				return "Once per round, spend 1 AP and 1 Juice to bombard a spotted ground target %d–%d hexes away. Smoke blocks fire." % [MatchEngine.ARTILLERY_MIN_RANGE, MatchEngine.SILO_BOMBARD_RANGE]
-			return "BOMBARD %d–%d · 1 AP + 1 JU" % [MatchEngine.ARTILLERY_MIN_RANGE, MatchEngine.SILO_BOMBARD_RANGE]
+				return "Once per round, spend 1 Juice to bombard a spotted ground target %d–%d hexes away. Smoke blocks fire." % [MatchEngine.ARTILLERY_MIN_RANGE, MatchEngine.SILO_BOMBARD_RANGE]
+			return "BOMBARD %d–%d · 1 JU" % [MatchEngine.ARTILLERY_MIN_RANGE, MatchEngine.SILO_BOMBARD_RANGE]
 		"airbase":
 			if detailed:
 				return "Drop eligible units on visible hexes up to seven hexes from this airbase or HQ. Ion storms block drops."
@@ -107,15 +107,15 @@ static func facility_rule(card: Dictionary, detailed := false) -> String:
 			return "+1 RESIN PER ROUND"
 		"lab":
 			if detailed:
-				return "Attach Tech for its printed AP cost. Without an active Lab or Scientist, attachment costs one extra AP."
-			return "ATTACH TECH AT PRINTED AP COST"
+				return "Attach more than one Tech per round. Each attachment takes one order."
+			return "UNLIMITED TECH ORDERS"
 		"intel":
 			if detailed:
 				return "Spot nearby enemy forces with %d Recon." % int(card.get("recon", 0))
 			return "RECON %d" % int(card.get("recon", 0))
 		"college":
 			if detailed:
-				return "Spend 1 AP and 1 Resin to draw the next Tactic or Event from your deck."
+				return "Once per round, spend 1 Resin to draw the next Tactic or Event from your deck."
 			return "UNLOCK DEVELOP TACTIC"
 	return ""
 
@@ -134,7 +134,7 @@ static func body(card: Dictionary, detailed := false) -> String:
 	if kind in ["tactic", "event"]:
 		if MatchEngine.is_smoke_cover_card(card):
 			if detailed:
-				return "ACTION PHASE · Place smoke on an explored hex to block long-range fire. AFTER DICE · Extract your force and prevent casualties on both sides."
+				return "OPERATIONS · Place smoke on an explored hex to block long-range fire. AFTER DICE · Extract your force and prevent casualties on both sides."
 			return "PLACE SMOKE OR EXTRACT FORCE"
 		if detailed:
 			var timing := str(card.get("timing", "post_roll" if kind == "tactic" else "any_stack"))
@@ -154,18 +154,20 @@ static func body(card: Dictionary, detailed := false) -> String:
 	return " · ".join(parts) if not parts.is_empty() else "RECON %d" % int(card.get("recon", 0))
 
 
-static func action_label(card: Dictionary, effective_ap := -1) -> String:
-	var kind := str(card.get("card_type", "")).to_upper()
-	if kind == "EVENT":
-		kind = TIMINGS.get(card.get("timing", "any_stack"), "EVENT")
-		if MatchEngine.is_smoke_cover_card(card):
-			kind = "ACTION / POST"
-		elif kind == "ACTION PHASE OR BEFORE DICE":
-			kind = "ACTION / PRE"
-		elif kind == "EITHER COMBAT WINDOW":
-			kind = "COMBAT"
-	var cost := effective_ap if effective_ap >= 0 else int(card.get("ap_cost", 0))
-	return "%d AP · %s" % [cost, kind]
+static func action_label(card: Dictionary) -> String:
+	match str(card.get("card_type", "")):
+		"hq":
+			return "BASE"
+		"event", "tactic":
+			if MatchEngine.is_smoke_cover_card(card):
+				return "OPS / POST"
+			var timing := str(card.get("timing", "post_roll" if card.card_type == "tactic" else "any_stack"))
+			if timing == "action_or_pre":
+				return "OPS / PRE"
+			if timing == "any_stack":
+				return "COMBAT"
+			return TIMINGS.get(timing, "COMBAT")
+	return "OPERATIONS"
 
 
 ## Compact card names share a fixed-height strip. Reduce the size for long

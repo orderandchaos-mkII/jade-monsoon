@@ -89,14 +89,14 @@ static func play(cdb: Node, deck0: Dictionary, deck1: Dictionary, game_seed: int
 			_:
 				printerr("Unexpected phase ", state["phase"])
 				return {}
-		# The hand, AP and stack can all change within a single accepted move.
+		# The hand, order phase and stack can all change within a single accepted move.
 		var before: Dictionary
 		if observe.is_valid():
 			var hand: Array = state["players"][actor]["hand"]
 			var index := int(action.get("card_index", -1))
 			before = {
 				"card": hand[index] if index >= 0 and index < hand.size() else {},
-				"ap": state["players"][actor]["ap"],
+				"order_phase": state.order_phase,
 				"stack_depth": state["combat"].get("stack", []).size(),
 			}
 		var result := engine.execute_action(actor, action)

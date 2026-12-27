@@ -100,7 +100,7 @@
     if (gameFrame || !wasmViewport) return;
     if (wasmCover) wasmCover.remove();
     const iframe = document.createElement('iframe');
-    iframe.src = 'play/index.html';
+    iframe.src = document.getElementById('open-game').href;
     iframe.title = 'Jade Monsoon Playable WebAssembly Demo';
     iframe.allow = 'autoplay; fullscreen; gamepad';
     gameFrame = iframe;
@@ -266,7 +266,7 @@
   const STACK_STEPS = [
     {
       win: 'WINDOW 1 // PRE-COMBAT STACK',
-      log: 'Both players finish Action Phases. Contested battle opens at Resin Grove [6,4]. Defender holds priority and flashes [Mycelial Spore Podfall] onto the Stack!',
+      log: 'Both commanders pass in Attacks. Contested battle opens at Resin Grove [6,4]. Defender holds priority and flashes [Mycelial Spore Podfall] onto the Stack!',
       items: [
         { num: '#1 · DEFENDER', name: 'MYCELIAL SPORE PODFALL', eff: 'Spore-Hound Pack (2/2/3) joins the defense', top: true }
       ]

@@ -233,7 +233,7 @@ static func _project_combat(state: Dictionary, player_idx: int, armies: Dictiona
 	return combat
 
 
-static func project_for_player(state: Dictionary, player_idx: int) -> Dictionary:
+static func project_for_player(state: Dictionary, player_idx: int, include_history := true) -> Dictionary:
 	# Builds a strictly sanitized PlayerViewState for network transmission (no hidden info leakage!)
 	var width: int = int(state["map"]["width"])
 	var height: int = int(state["map"]["height"])
@@ -246,9 +246,8 @@ static func project_for_player(state: Dictionary, player_idx: int) -> Dictionary
 	var spy_active: bool = int(state["players"][player_idx].get("spy_intel_rounds", 0)) > 0
 	var sup0 := MatchEngine.compute_supplied_hexes_for_state(state, 0)
 	var sup1 := MatchEngine.compute_supplied_hexes_for_state(state, 1)
-	var inc0 := MatchEngine.compute_player_income_breakdown(state, 0, sup0, sup1)
-	var inc1 := MatchEngine.compute_player_income_breakdown(state, 1, sup0, sup1)
-	var incomes := [inc0, inc1]
+	# The player's public scoring breakdown already counts both sides' groves.
+	var income := MatchEngine.compute_player_income_breakdown(state, player_idx, sup0, sup1)
 
 	# Project armies before objectives to keep contacts hidden by stealth
 	# out of the Grove overlays as well as the units layer.
@@ -328,13 +327,15 @@ static func project_for_player(state: Dictionary, player_idx: int) -> Dictionary
 	for i in range(state["players"].size()):
 		var p: Dictionary = state["players"][i]
 		if i == player_idx:
-			var self_copy := p.duplicate(true)
+			# Exclude the hidden deck before copying the player's nested card data.
+			var self_copy := p.duplicate()
+			self_copy.erase("deck")
+			self_copy = self_copy.duplicate(true)
 			self_copy["hand_limit"] = MatchEngine.effective_hand_limit(state, player_idx)
 			self_copy["deck_count"] = p["deck"].size()
-			self_copy["income"] = incomes[i]
-			self_copy["vp_per_round"] = int(incomes[i]["vp_per_round"])
-			self_copy["groves_held"] = int(incomes[i]["groves_held"])
-			self_copy.erase("deck") # Don't even leak future draw order to client
+			self_copy["income"] = income
+			self_copy["vp_per_round"] = income.vp_per_round
+			self_copy["groves_held"] = income.groves_held
 			view_players.append(self_copy)
 		else:
 			var opp := {
@@ -343,10 +344,8 @@ static func project_for_player(state: Dictionary, player_idx: int) -> Dictionary
 				"primary_faction": p["primary_faction"],
 				"factions": p["factions"].duplicate(),
 				"vp": p["vp"],
-				"vp_per_round": int(incomes[i]["vp_per_round"]),
-				"groves_held": int(incomes[i]["groves_held"]),
-				"ap": p["ap"],
-				"max_ap": p["max_ap"],
+				"vp_per_round": maxi(0, income.opp_groves_held - income.groves_held),
+				"groves_held": income.opp_groves_held,
 				"hand_limit": p["hand_limit"],
 				"hand_count": p["hand"].size(),
 				"deck_count": p["deck"].size(),
@@ -371,9 +370,10 @@ static func project_for_player(state: Dictionary, player_idx: int) -> Dictionary
 		"max_rounds": state["map"]["max_rounds"],
 		"vp_target": state["map"]["vp_target"],
 		"phase": state["phase"],
+		"order_phase": state.get("order_phase", ""),
+		"order_id": state.get("order_id", 0),
+		"last_passer": state.get("last_passer", -1),
 		"active_player": state["active_player"],
-		"turn_order": state["turn_order"].duplicate(),
-		"turn_order_pos": state["turn_order_pos"],
 		"winner": state["winner"],
 		"win_type": str(state.get("win_type", "")),
 		"win_reason": state["win_reason"],
@@ -390,8 +390,8 @@ static func project_for_player(state: Dictionary, player_idx: int) -> Dictionary
 		"initiative": init_copy,
 		"contested_battles": view_contested,
 		"combat": _project_combat(state, player_idx, view_armies),
-		"recent_events": state["events_by_player"][player_idx].duplicate(true),
-		"log": state["logs_by_player"][player_idx].duplicate(),
+		"recent_events": state["events_by_player"][player_idx].duplicate(true) if include_history else [],
+		"log": state["logs_by_player"][player_idx].duplicate() if include_history else [],
 		"weather": str(state.get("weather", "")),
 		"weather_rounds": int(state.get("weather_rounds", 0)),
 		"visible_keys": visible,

@@ -7,7 +7,7 @@ extends Node
 ##   - Space Grotesk (Regular, Medium, Bold):
 ##       Contemporary geometric neo-grotesk for editorial copy, rules, pull-quotes & UI
 ##   - Geist Mono (Medium, Bold):
-##       Swiss precision micro-telemetry, serial codes, hex coordinates & AP counters
+##       Swiss precision micro-telemetry, serial codes, hex coordinates & order indicators
 
 # High-Contrast Industrial Print Signal Palette (Original Jade Monsoon Palette):
 #   - Deep Cold Slate-Carbon Neutrals (#07090B / #0D1115 / #13191F)

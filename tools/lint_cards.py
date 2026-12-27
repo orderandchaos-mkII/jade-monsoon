@@ -85,8 +85,8 @@ def validate_card(card, factions):
     tier_limit = 2 if gold or card["faction"] == "neutral" else 3
     if not valid_count(card["tier"], 1) or card["tier"] > tier_limit:
         raise ValueError(f"invalid tier {card['tier']}")
-    if not isinstance(card["unique"], bool) or not valid_count(card["ap_cost"]):
-        raise ValueError("invalid unique or ap_cost")
+    if not isinstance(card["unique"], bool):
+        raise ValueError("invalid unique flag")
     if not valid_count(card["deck_points"], 0 if kind == "hq" else 1):
         raise ValueError("invalid deck_points")
     cost = card["cost"]
@@ -249,9 +249,9 @@ def unit_power_score(card):
 
 
 def effective_cost(card):
-    # One card, printed resource pips and tempo for AP beyond the first.
+    # One order plus printed resource costs.
     # Resource scarcity depends on the HQ and deck, so no global premium.
-    return 1 + sum(card["cost"].values()) + max(0, card["ap_cost"] - 1) * 0.85
+    return 1 + sum(card["cost"].values())
 
 
 def report_balance(cards):

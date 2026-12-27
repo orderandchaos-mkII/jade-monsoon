@@ -1,4 +1,4 @@
-"""Stage 2: Asymmetric Actor-Critic PPO Self-Play + League Training for JadeMonsoonTeacher.
+"""PPO self-play and league training for the teacher or the compact student.
 
 Trains against a dynamic mix of:
   - Current self-play policy (both seats generate PPO data)
@@ -22,9 +22,10 @@ import torch
 import torch.nn.functional as F
 from torch.distributions import Categorical
 
-from eval_arena import eval_vs_skirmish, load_teacher_checkpoint, require_complete_eval
-from model import JadeMonsoonTeacher, count_parameters, select_device
-from protocol import ACTION_DIM, COORD_DIM, ParallelGodotEnv, StepObs
+from eval_arena import Policy, eval_vs_skirmish, load_policy_checkpoint, require_complete_eval
+from model import JadeMonsoonStudent, count_parameters, select_device, with_order_priors
+from protocol import ACTION_DIM, COORD_DIM, PROTOCOL_VERSION, ParallelGodotEnv, StepObs, rollout_layout
+from student_weights import export_jmnet
 
 
 @dataclass
@@ -42,13 +43,6 @@ class Transition:
     ret: float = 0.0
 
 
-def _rollout_layout(preset: str, seed: int) -> Tuple[str, int]:
-    """Alternate seats within each map, including when the maps alternate."""
-    if preset == "mixed":
-        return ("standard" if seed % 2 == 0 else "blitz"), (seed // 2) % 2
-    return preset, seed % 2
-
-
 def _minibatches(lengths: np.ndarray, batch_size: int) -> List[np.ndarray]:
     """Group similar action counts while retaining every transition once per epoch."""
     noisy = lengths + np.random.uniform(-3.0, 3.0, size=len(lengths))
@@ -59,7 +53,7 @@ def _minibatches(lengths: np.ndarray, batch_size: int) -> List[np.ndarray]:
 
 
 def _potential(obs: StepObs, seat: int) -> float:
-    """Zero-sum bounded strategic potential for smooth credit assignment on Blitz & Standard maps."""
+    """Zero-sum bounded strategic potential for smooth credit assignment on every map."""
     hq_diff = (obs.hq0_hp - obs.hq1_hp) if seat == 0 else (obs.hq1_hp - obs.hq0_hp)
     # Global + privileged critic features are strictly canonicalized from `obs.player_idx`'s perspective!
     g = obs.global_vec
@@ -90,9 +84,21 @@ def _compute_gae(traj: List[Transition], gamma: float, lam: float) -> None:
         next_val = tr.v_critic
 
 
+def _set_critic_warmup(model: Policy, warmup: bool) -> None:
+    """Keep the cloned policy fixed while fitting new values, including its shared state encoder."""
+    model.requires_grad_(not warmup)
+    if warmup:
+        if isinstance(model, JadeMonsoonStudent):
+            heads = (model.val_fc1, model.val_fc2)
+        else:
+            heads = (model.v_obs_head, model.v_critic_head, model.critic_priv_enc)
+        for head in heads:
+            head.requires_grad_(True)
+
+
 @torch.no_grad()
 def _batch_policy_step(
-    model: JadeMonsoonTeacher,
+    model: Policy,
     obs_list: List[StepObs],
     device: torch.device,
     temperature: float = 1.0,
@@ -129,7 +135,7 @@ def _batch_policy_step(
     return (
         [int(a) for a in actions.cpu().tolist()],
         [float(lp) for lp in logps.cpu().tolist()],
-        [float(v) for v in out["v_critic"].float().cpu().tolist()],
+        [float(v) for v in out.get("v_critic", out["v_obs"]).float().cpu().tolist()],
     )
 
 
@@ -166,6 +172,8 @@ def _collate_transitions(batch: List[Transition], device: torch.device) -> Dict[
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--init-ckpt", type=str, required=True, help="Starting checkpoint (BC or prior PPO)")
+    p.add_argument("--order-priors", nargs=4, type=float, metavar=("THRIFT", "GROVES", "TEMPO", "HQ"),
+                   help="Initialize extra trainable action channels on a distilled student before PPO")
     p.add_argument("--bc-ref-ckpt", type=str, default="", help="Optional separate KL anchor checkpoint (defaults to --init-ckpt)")
     p.add_argument("--godot", type=str, required=True)
     p.add_argument("--project", type=str, default=".")
@@ -181,10 +189,10 @@ def main() -> None:
     p.add_argument("--clip-eps", type=float, default=0.2)
     p.add_argument("--ent-coef", type=float, default=0.012)
     p.add_argument("--kl-coef", type=float, default=0.025, help="Gentle KL anchor to BC warm-start")
-    p.add_argument("--preset", type=str, default="blitz", choices=["blitz", "standard", "mixed"])
+    p.add_argument("--preset", type=str, default="blitz", choices=["blitz", "standard", "campaign", "mixed", "all"])
     p.add_argument("--eval-every", type=int, default=5)
     p.add_argument("--eval-pairs", type=int, default=16)
-    p.add_argument("--eval-mode", type=str, default="both", choices=["blitz", "standard", "both"])
+    p.add_argument("--eval-mode", type=str, default="both", choices=["blitz", "standard", "campaign", "both", "all"])
     p.add_argument("--critic-warmup", type=int, default=2, help="Initial updates training only value heads")
     p.add_argument("--rollout-temp", type=float, default=1.0, help="Sampling temperature during PPO rollouts")
     p.add_argument("--selfplay-frac", type=float, default=0.45, help="Fraction of pure self-play matches")
@@ -192,8 +200,12 @@ def main() -> None:
     p.add_argument("--seed", type=int, default=2026)
     p.add_argument("--device", default="auto", help="auto, cpu, mps, or a CUDA device")
     args = p.parse_args()
-    if min(args.updates, args.steps_per_update, args.ppo_epochs, args.minibatch, args.eval_every, args.eval_pairs) < 1:
-        p.error("Update, step, epoch, minibatch and evaluation counts must be positive")
+    if min(args.workers, args.updates, args.steps_per_update, args.ppo_epochs, args.minibatch, args.eval_every, args.eval_pairs) < 1:
+        p.error("Worker, update, step, epoch, minibatch and evaluation counts must be positive")
+    if not (0 <= args.selfplay_frac <= 1 and 0 <= args.league_frac and args.league_frac + args.selfplay_frac <= 1):
+        p.error("Self-play and league fractions must each be nonnegative and sum to at most one")
+    if not math.isfinite(args.rollout_temp) or args.rollout_temp <= 0:
+        p.error("--rollout-temp must be finite and positive")
 
     random.seed(args.seed)
     np.random.seed(args.seed)
@@ -204,71 +216,83 @@ def main() -> None:
     use_amp = device.type == "cuda"
     amp_dtype = torch.bfloat16 if (use_amp and torch.cuda.is_bf16_supported()) else torch.float16
 
-    model, init_ckpt = load_teacher_checkpoint(args.init_ckpt, device)
-    cfg = init_ckpt.get("config", {})
-    # Re-initialize final linear layers of value heads so overconfident BC value outputs don't corrupt early PPO GAE
-    if args.critic_warmup > 0:
-        for head in (model.v_obs_head, model.v_critic_head):
-            last = head[-1]
-            torch.nn.init.orthogonal_(last.weight, gain=0.05)
-            torch.nn.init.zeros_(last.bias)
-    if args.bc_ref_ckpt and os.path.exists(args.bc_ref_ckpt):
-        bc_ref, _ = load_teacher_checkpoint(args.bc_ref_ckpt, device)
-    else:
-        bc_ref = copy.deepcopy(model).to(device)
-    bc_ref.eval()
-    for param in bc_ref.parameters():
-        param.requires_grad_(False)
+    model, init_ckpt = load_policy_checkpoint(args.init_ckpt, device)
+    student = isinstance(model, JadeMonsoonStudent)
+    if args.order_priors:
+        if not student or not all(map(math.isfinite, args.order_priors)):
+            p.error("--order-priors requires a student checkpoint and four finite weights")
+        model = with_order_priors(model, *args.order_priors)
+    architecture = {"hidden_dim": model.hidden_dim} if student else {"config": init_ckpt["config"]}
 
-    # Historical opponent pool (always keeps KL anchor + starting policy)
+    def save_policy(update: int, scores: dict, best: bool) -> None:
+        kind = "student" if student else "ppo"
+        tag = "best" if best else "latest"
+        torch.save(
+            {
+                "protocol_version": PROTOCOL_VERSION, "model_state": model.state_dict(),
+                **architecture, "update": update, "eval": scores, "order_priors": args.order_priors,
+            },
+            os.path.join(args.out_dir, f"{kind}_{tag}.pt"),
+        )
+        if student and best:
+            export_jmnet(model, os.path.join(args.out_dir, "neural_student.jmnet"))
+
+    if args.bc_ref_ckpt:
+        bc_ref, _ = load_policy_checkpoint(args.bc_ref_ckpt, device)
+        if type(bc_ref) is not type(model) or any(a.shape != b.shape for a, b in zip(model.parameters(), bc_ref.parameters())):
+            p.error("The league reference must use the same architecture as the starting model")
+    else:
+        bc_ref = copy.deepcopy(model)
+    bc_ref.eval()
+    bc_ref.requires_grad_(False)
+
     league_pool: List[dict] = [copy.deepcopy(bc_ref.state_dict())]
-    if args.bc_ref_ckpt and os.path.exists(args.bc_ref_ckpt):
+    if args.bc_ref_ckpt:
         league_pool.append(copy.deepcopy(model.state_dict()))
-    opp_model = JadeMonsoonTeacher(**cfg).to(device)
-    opp_model.load_state_dict(league_pool[-1])
-    opp_model.eval()
+    opp_model = copy.deepcopy(model).eval()
 
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=1e-4)
     scaler = torch.amp.GradScaler("cuda", enabled=(use_amp and amp_dtype == torch.float16))
 
-    print(f"[PPO] Starting Asymmetric PPO on {device} | params={count_parameters(model):,} | workers={args.workers}")
+    print(f"[PPO] Starting {type(model).__name__} PPO on {device} | params={count_parameters(model):,} | workers={args.workers}")
     env = ParallelGodotEnv(args.workers, args.godot, args.project)
     n_decks = env.num_decks
 
     def run_eval_suite(seed_base: int) -> Tuple[float, Dict[str, dict], str]:
-        if args.eval_mode == "both":
-            pairs = max(6, args.eval_pairs // 2)
-            ev_b = eval_vs_skirmish(model, env, device, num_pairs=pairs, preset="blitz", temperature=0.0, base_seed=seed_base)
-            require_complete_eval(ev_b, pairs)
-            ev_s = eval_vs_skirmish(model, env, device, num_pairs=pairs, preset="standard", temperature=0.0, base_seed=seed_base + 500)
-            require_complete_eval(ev_s, pairs)
-            comb_w = ev_b["wins"] + ev_s["wins"]
-            comb_g = ev_b["games"] + ev_s["games"]
-            comb_wr = 100.0 * comb_w / max(1, comb_g)
-            msg = (
-                f"COMBINED {comb_w}/{comb_g} ({comb_wr:.1f}%) | "
-                f"Blitz {ev_b['wins']}/{ev_b['games']} ({ev_b['win_rate']:.1f}%, {ev_b['elo_vs_skirmish']:+.0f}) | "
-                f"Std {ev_s['wins']}/{ev_s['games']} ({ev_s['win_rate']:.1f}%, {ev_s['elo_vs_skirmish']:+.0f})"
-            )
-            return comb_wr, {"blitz": ev_b, "standard": ev_s, "combined_wr": comb_wr}, msg
-        pr = "standard" if args.eval_mode == "standard" else "blitz"
-        ev = eval_vs_skirmish(model, env, device, num_pairs=args.eval_pairs, preset=pr, temperature=0.0, base_seed=seed_base)
-        require_complete_eval(ev, args.eval_pairs)
-        msg = (
-            f"{pr} {ev['wins']}/{ev['games']} ({ev['win_rate']:.1f}%) | "
-            f"P0={ev['p0_win_rate']:.1f}% P1={ev['p1_win_rate']:.1f}% | "
-            f"Elo={ev['elo_vs_skirmish']:+.0f} | avg_rnd={ev['avg_rounds']:.1f}"
-        )
-        return ev["win_rate"], ev, msg
+        maps = {
+            "both": ("blitz", "standard"),
+            "all": ("blitz", "standard", "campaign"),
+        }.get(args.eval_mode, (args.eval_mode,))
+        pairs = args.eval_pairs if len(maps) == 1 else max(6, args.eval_pairs // len(maps))
+        results = {}
+        parts = []
+        wins = games = 0
+        for index, preset in enumerate(maps):
+            ev = eval_vs_skirmish(model, env, device, num_pairs=pairs, preset=preset, base_seed=seed_base + index * 500)
+            require_complete_eval(ev, pairs)
+            results[preset] = ev
+            wins += ev["wins"]
+            games += ev["games"]
+            parts.append(f"{preset} {ev['wins']}/{ev['games']} ({ev['win_rate']:.1f}%)")
+        if len(maps) == 1:
+            return ev["win_rate"], ev, parts[0]
+        rate = 100.0 * wins / games
+        results["combined_wr"] = rate
+        return rate, results, f"COMBINED {wins}/{games} ({rate:.1f}%) | " + " | ".join(parts)
 
     try:
         # Baseline eval before PPO begins (exact same mirrored seed suite 91000 as periodic evals for apples-to-apples comparison!)
         best_wr, base_eval, base_msg = run_eval_suite(91000)
         print(f"[PPO] Baseline Eval: {base_msg}", flush=True)
-        torch.save(
-            {"model_state": model.state_dict(), "config": cfg, "update": 0, "eval": base_eval},
-            os.path.join(args.out_dir, "ppo_best.pt"),
-        )
+        save_policy(0, base_eval, best=True)
+
+        # Keep the initial checkpoint intact if no update improves on it.
+        # Only reset demonstration values on the learner about to be refitted.
+        if args.critic_warmup > 0:
+            layers = (model.val_fc2,) if student else (model.v_obs_head[-1], model.v_critic_head[-1])
+            for layer in layers:
+                torch.nn.init.orthogonal_(layer.weight, gain=0.05)
+                torch.nn.init.zeros_(layer.bias)
 
         # Persistent worker match states across updates
         seed_counter = args.seed * 100
@@ -280,7 +304,7 @@ def main() -> None:
         def assign_match(w: int) -> Tuple[int, str, int, int, int]:
             nonlocal seed_counter
             seed_counter += 1
-            pr, seat = _rollout_layout(args.preset, seed_counter)
+            pr, seat = rollout_layout(args.preset, seed_counter)
             d0 = random.randrange(n_decks)
             d1 = random.randrange(n_decks)
             r = random.random()
@@ -328,7 +352,7 @@ def main() -> None:
                         o = env.reset_one(w, *spec, True)
                         worker_obs[w] = o
                         if o.done:
-                            continue
+                            raise RuntimeError(f"Worker {w} finished before its first PPO decision")
                     m = worker_mode[w]
                     is_opp_turn = (m == "league_p0" and o.player_idx == 1) or (m == "league_p1" and o.player_idx == 0)
                     if is_opp_turn:
@@ -379,26 +403,22 @@ def main() -> None:
 
                 for w, nxt in zip(step_indices, next_obs_list):
                     if nxt.done:
+                        if nxt.winner < 0:
+                            raise RuntimeError(f"Worker {w} stalled during PPO")
                         ep_games_total += 1
                         m = worker_mode[w]
-                        if nxt.winner >= 0:
-                            if m == "skirmish_p0":
-                                ep_games_skirmish += 1
-                                if nxt.winner == 0:
-                                    ep_wins_skirmish += 1
-                            elif m == "skirmish_p1":
-                                ep_games_skirmish += 1
-                                if nxt.winner == 1:
-                                    ep_wins_skirmish += 1
+                        if m in ("skirmish_p0", "skirmish_p1"):
+                            ep_games_skirmish += 1
+                            ep_wins_skirmish += int(m == f"skirmish_p{nxt.winner}")
 
-                            for seat in (0, 1):
-                                buf = worker_bufs[w][seat]
-                                if not buf:
-                                    continue
-                                term_r = 1.0 if nxt.winner == seat else -1.0
-                                buf[-1].reward += term_r
-                                _compute_gae(buf, args.gamma, args.gae_lambda)
-                                completed_trajs.extend(buf)
+                        for seat in (0, 1):
+                            buf = worker_bufs[w][seat]
+                            if not buf:
+                                continue
+                            term_r = 1.0 if nxt.winner == seat else -1.0
+                            buf[-1].reward += term_r
+                            _compute_gae(buf, args.gamma, args.gae_lambda)
+                            completed_trajs.extend(buf)
                         to_reset.append((w, assign_match(w)))
                     else:
                         worker_obs[w] = nxt
@@ -422,6 +442,7 @@ def main() -> None:
 
             # PPO Optimization Epochs
             t_opt = time.time()
+            _set_critic_warmup(model, upd <= args.critic_warmup)
             model.train()
             prog = float(upd - 1) / max(1.0, float(args.updates))
             cur_lr = args.lr * (0.15 + 0.85 * 0.5 * (1.0 + math.cos(math.pi * prog)))
@@ -461,10 +482,9 @@ def main() -> None:
                         surr2 = torch.clamp(ratio, 1.0 - args.clip_eps, 1.0 + args.clip_eps) * batch["adv"]
                         pi_loss = -torch.min(surr1, surr2).mean()
 
-                        v_loss = 0.5 * (
-                            F.mse_loss(out["v_critic"].float(), batch["ret"])
-                            + F.mse_loss(out["v_obs"].float(), batch["ret"])
-                        )
+                        v_loss = F.mse_loss(out["v_obs"].float(), batch["ret"])
+                        if "v_critic" in out:
+                            v_loss = 0.5 * (v_loss + F.mse_loss(out["v_critic"].float(), batch["ret"]))
 
                         # Gentle KL to BC reference on valid actions
                         with torch.no_grad():
@@ -524,17 +544,11 @@ def main() -> None:
                 ev_wr, ev_data, ev_msg = run_eval_suite(91000)
                 worker_obs = [None] * args.workers
                 tag = ""
-                if ev_wr >= best_wr:
+                if ev_wr > best_wr:
                     best_wr = ev_wr
-                    torch.save(
-                        {"model_state": model.state_dict(), "config": cfg, "update": upd, "eval": ev_data},
-                        os.path.join(args.out_dir, "ppo_best.pt"),
-                    )
+                    save_policy(upd, ev_data, best=True)
                     tag = "  <-- NEW BEST!"
-                torch.save(
-                    {"model_state": model.state_dict(), "config": cfg, "update": upd, "eval": ev_data},
-                    os.path.join(args.out_dir, "ppo_latest.pt"),
-                )
+                save_policy(upd, ev_data, best=False)
                 print(f"  [EVAL upd={upd:03d}] {ev_msg}{tag}", flush=True)
 
     finally:

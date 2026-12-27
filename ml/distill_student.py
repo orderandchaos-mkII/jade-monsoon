@@ -8,8 +8,8 @@ from __future__ import annotations
 import argparse
 import math
 import os
+from pathlib import Path
 import random
-import struct
 import time
 from typing import Dict, List, Tuple
 
@@ -20,57 +20,9 @@ from torch.utils.data import DataLoader, Dataset
 
 from eval_arena import eval_model_vs_model, eval_vs_skirmish, load_teacher_checkpoint, require_complete_eval
 from model import JadeMonsoonStudent, JadeMonsoonTeacher, count_parameters
-from protocol import ACTION_DIM, COORD_DIM, ParallelGodotEnv, StepObs
+from protocol import ACTION_DIM, COORD_DIM, PROTOCOL_VERSION, ParallelGodotEnv, StepObs, rollout_layout
+from student_weights import export_jmnet, load_student
 from train_bc import LengthBucketBatchSampler, split_sizes
-
-JMNT_MAGIC = b"JMNT"
-JMNT_VERSION = 1
-
-STUDENT_TENSOR_ORDER = [
-    "state_fc1.weight", "state_fc1.bias",
-    "state_fc2.weight", "state_fc2.bias",
-    "act_fc1.weight",   "act_fc1.bias",
-    "ctx_fc.weight",    "ctx_fc.bias",
-    "head_fc1.weight",  "head_fc1.bias",
-    "head_fc2.weight",  "head_fc2.bias",
-    "val_fc1.weight",   "val_fc1.bias",
-    "val_fc2.weight",   "val_fc2.bias",
-]
-
-
-def export_jmnet(student: JadeMonsoonStudent, out_path: str, quant_int16: bool = True) -> int:
-    """Exports JadeMonsoonStudent into compact little-endian .jmnet binary readable by DistilledNeuralAI.gd."""
-    os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
-    sd = {k: v.detach().cpu().float().contiguous().numpy() for k, v in student.state_dict().items()}
-    qmode = 1 if quant_int16 else 0
-
-    with open(out_path, "wb") as f:
-        f.write(JMNT_MAGIC)
-        f.write(
-            struct.pack(
-                "<6i",
-                JMNT_VERSION,
-                student.grid_c,
-                student.global_dim,
-                student.action_dim,
-                student.hidden_dim,
-                qmode,
-            )
-        )
-        for name in STUDENT_TENSOR_ORDER:
-            arr = sd[name].ravel().astype(np.float32)
-            n = int(arr.size)
-            if qmode == 0:
-                f.write(struct.pack("<if", n, 1.0))
-                f.write(arr.astype("<f4").tobytes())
-            else:
-                max_abs = float(np.max(np.abs(arr))) if n > 0 else 0.0
-                scale = (max_abs / 32767.0) if max_abs > 1e-12 else 1.0
-                q = np.clip(np.round(arr / scale), -32767, 32767).astype("<i2")
-                f.write(struct.pack("<if", n, float(scale)))
-                f.write(q.tobytes())
-
-    return os.path.getsize(out_path)
 
 
 class DistillDataset(Dataset):
@@ -144,8 +96,9 @@ def collect_teacher_rollouts(
     device: torch.device,
     target_steps: int,
     seed: int = 7777,
+    preset: str = "mixed",
 ) -> DistillDataset:
-    """Collects on-policy Teacher soft logits across mixed Blitz + Standard games (Teacher vs Teacher & vs SkirmishAI)."""
+    """Collects on-policy Teacher soft logits across the selected maps (Teacher vs Teacher & vs SkirmishAI)."""
     teacher.eval()
     rng = random.Random(seed)
     n_decks = env.num_decks
@@ -164,7 +117,7 @@ def collect_teacher_rollouts(
     def next_spec(w: int) -> Tuple[int, str, int, int, int, bool]:
         nonlocal match_counter
         match_counter += 1
-        pr = "standard" if (match_counter % 2 == 0) else "blitz"
+        pr, seat = rollout_layout(preset, match_counter)
         d0 = rng.randrange(n_decks)
         d1 = rng.randrange(n_decks)
         r = rng.random()
@@ -173,7 +126,7 @@ def collect_teacher_rollouts(
             opp = 0
         else:
             # Alternate seats independently of the alternating map.
-            opp = 1 + (match_counter // 2) % 2
+            opp = 1 + seat
         # Mild exploration on 35% of games so student also learns recovery from off-peak positions
         worker_temp[w] = 0.35 if (rng.random() < 0.35) else 0.0
         return (seed * 100 + match_counter * 31, pr, d0, d1, opp, False)
@@ -281,6 +234,7 @@ def main() -> None:
     p.add_argument("--teacher", type=str, required=True)
     p.add_argument("--godot", type=str, required=True)
     p.add_argument("--project", type=str, default=".")
+    p.add_argument("--preset", default="all", choices=["blitz", "standard", "campaign", "mixed", "all"])
     p.add_argument("--workers", type=int, default=10)
     p.add_argument("--steps", type=int, default=160000, help="Teacher rollout steps to collect")
     p.add_argument("--epochs", type=int, default=20)
@@ -311,7 +265,7 @@ def main() -> None:
 
     env = ParallelGodotEnv(args.workers, args.godot, args.project)
     try:
-        full_ds = collect_teacher_rollouts(teacher, env, device, target_steps=args.steps, seed=args.seed)
+        full_ds = collect_teacher_rollouts(teacher, env, device, target_steps=args.steps, seed=args.seed, preset=args.preset)
         n_train, n_val = split_sizes(len(full_ds))
         print(f"[DISTILL] train={n_train:,} val={n_val:,}", flush=True)
 
@@ -439,6 +393,7 @@ def main() -> None:
                 torch.save(
                     {
                         "model_state": student.state_dict(),
+                        "protocol_version": PROTOCOL_VERSION,
                         "hidden_dim": args.hidden_dim,
                         "epoch": ep,
                         "val_agree1": acc1,
@@ -456,8 +411,10 @@ def main() -> None:
             flush=True,
         )
 
-        # Benchmark distilled Student on Blitz (56g) & Standard (28g) vs SkirmishAI + H2H vs Teacher (28g)!
-        for preset, pairs in [("blitz", 28), ("standard", 14)]:
+        # Evaluate the actual quantized weights rather than the uncompressed checkpoint.
+        student = load_student(Path(args.out_jmnet)).to(device)
+        pairs = env.num_decks
+        for preset in ("blitz", "standard", "campaign"):
             res = eval_vs_skirmish(student, env, device, num_pairs=pairs, preset=preset, base_seed=92000)
             require_complete_eval(res, pairs)
             print(

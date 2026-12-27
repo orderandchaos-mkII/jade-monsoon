@@ -78,7 +78,7 @@ def main() -> None:
     p.add_argument("--out-dir", type=str, default=os.path.join(os.path.dirname(__file__), "data", "bc_shards"))
     p.add_argument("--workers", type=int, default=8)
     p.add_argument("--total-games", type=int, default=800)
-    p.add_argument("--preset", type=str, default="mixed", choices=["blitz", "standard", "mixed"])
+    p.add_argument("--preset", type=str, default="all", choices=["blitz", "standard", "campaign", "mixed", "all"])
     p.add_argument("--decks", type=str, default="all", choices=["starter", "all"])
     p.add_argument("--eps", type=float, default=0.05)
     p.add_argument("--seed", type=int, default=20000)

@@ -11,12 +11,12 @@ const DEFAULT_HOST := "127.0.0.1"
 const DEFAULT_PORT := 5577
 
 static var _peer: StreamPeerTCP = null
-static var _last_win_prob: float = 0.5
+static var _last_value: float = 0.0
 static var _last_failed_msec: int = -100000
 
 
-static func get_last_win_prob() -> float:
-	return _last_win_prob
+static func get_last_value() -> float:
+	return _last_value
 
 
 static func is_available(host: String = DEFAULT_HOST, port: int = DEFAULT_PORT) -> bool:
@@ -46,6 +46,7 @@ static func choose_action(engine: MatchEngine, player_idx: int, host: String = D
 		return actions[0]
 
 	var body := StreamPeerBuffer.new()
+	body.put_32(ObsBuilder.PROTOCOL_VERSION)
 	body.put_32(actions.size())
 	body.put_data((obs["grid"] as PackedFloat32Array).to_byte_array())
 	body.put_data((obs["global_vec"] as PackedFloat32Array).to_byte_array())
@@ -78,9 +79,11 @@ static func choose_action(engine: MatchEngine, player_idx: int, host: String = D
 	var rb := StreamPeerBuffer.new()
 	rb.data_array = resp_body
 	var best_idx := rb.get_32()
-	_last_win_prob = rb.get_float()
-	if best_idx < 0 or best_idx >= actions.size():
+	var value := rb.get_float()
+	if best_idx < 0 or best_idx >= actions.size() or not is_finite(value) or absf(value) > 1.0:
+		disconnect_client()
 		return {}
+	_last_value = value
 	return actions[best_idx]
 
 

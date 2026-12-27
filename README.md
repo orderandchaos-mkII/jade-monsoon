@@ -33,9 +33,15 @@ Choose one HQ from your primary faction and 30–45 other cards. The standard bu
 | Two factions | I–III for the primary, I–II for the secondary | 3 |
 | Three factions | I–II for each | 3 |
 
-Each round starts with a sealed bid. Spend Manpower, Alloy, Juice or Resin for extra dice, up to eight total. Each bidder's clock runs until they submit. The winner acts first with 10 action points (AP), followed by the other player with 7 AP.
+Each round starts with a sealed bid. Spend Manpower, Alloy, Juice or Resin for extra dice, up to eight total. Each bidder's clock runs until they submit. The winner opens **Operations**. Players alternate one order at a time. Cards still cost the resources printed on them.
 
-Assaults resolve after both action phases. During a battle, click or tap a highlighted card in your hand to play it. Dimmed cards are unavailable in the current window. You can still inspect them with a right-click or long press. Check your hand again after the dice roll, when new responses and Hero Fate become available. The last response on the stack resolves first.
+During **Operations**, deploy cards, move, unload troops, lay smoke or use abilities. Each player can draw one extra card and develop one tactic per round. A Lab or Scientist allows more than one Tech attachment. During **Attacks**, commit armies to assaults or fire silos. A unit that moved can still attack. A unit that fired smoke or entered stealth must wait until next round.
+
+Press **P** to pass once. Two consecutive passes close the phase. If your opponent acts after you pass, you can act again. The first of two consecutive passers opens Attacks or chooses the first battle. Players alternate battle picks when there are multiple engagements. Only participants can choose private battles.
+
+In skirmishes and multiplayer, **A** toggles **Auto Pass All**. **N** toggles **Auto Pass When No Actions** and keeps you in control whenever a legal order exists. Press the active button or key again to switch it off. Both modes reset at each phase change. Neither skips bidding or combat responses.
+
+During a battle, click or tap a highlighted card in your hand to play it. Dimmed cards are unavailable in the current window. You can still inspect them with a right-click or long press. Check your hand again after the dice roll, when new responses and Hero Fate become available. The last response on the stack resolves first.
 
 Hold more groves than your opponent at upkeep to score the difference in victory points (VP). Reach the VP goal or destroy the enemy HQ to win. At the round limit, VP breaks the tie first, then grove ownership, fielded forces and finally a random draw.
 

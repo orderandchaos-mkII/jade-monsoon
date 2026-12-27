@@ -12,11 +12,16 @@ var _all_access := false
 var _lobby: LobbyView
 var _joining := false
 var _submitted := false
+var _expect_version_rejection := false
 var _expect_rejection := false
+var _expect_stale_order := false
+var _draw_id := -1
 var _done := false
 var _timeout := 12.0
 var _sent_bid := false
-var _sent_end := false
+const AutoPass = preload("res://src/ui/match/AutoPass.gd")
+var _auto := AutoPass.new()
+var _phase_seen := ""
 
 
 func _ready() -> void:
@@ -27,6 +32,7 @@ func _ready() -> void:
 			_all_access = true
 	ProfileStore.reset_for_testing()
 	print("[P2P-%s] Booting on port %d..." % [_role.to_upper(), PORT])
+	add_child(_auto)
 	_lobby = LobbyView.new()
 	add_child(_lobby)
 	# Bypass the multiplayer tab's subnet scan and bind discovery to loopback.
@@ -57,7 +63,7 @@ func _on_beacon(room: Dictionary) -> void:
 	if _joining or room["room_name"] != "Loopback Test":
 		return
 	_joining = true
-	if int(room["port"]) != PORT or room["ip"] != LOOPBACK:
+	if int(room["port"]) != PORT or room["ip"] != LOOPBACK or room.get("version") != NetworkManager.game_version:
 		_fail("Beacon advertised the wrong endpoint")
 		return
 	print("[P2P-CLIENT] Joining advertised endpoint ", room["ip"], ":", int(room["port"]))
@@ -67,6 +73,7 @@ func _on_beacon(room: Dictionary) -> void:
 
 
 func _process(delta: float) -> void:
+	_auto.advance(delta)
 	_timeout -= delta
 	if _timeout <= 0.0 and not _done:
 		_fail("Timeout waiting for match sync")
@@ -74,6 +81,9 @@ func _process(delta: float) -> void:
 
 func _on_lobby_updated(lobby: Dictionary) -> void:
 	if _submitted:
+		return
+	if lobby.get("version") != NetworkManager.game_version:
+		_fail("Host did not advertise the game version")
 		return
 	if not _lobby._budget_opt.disabled or _lobby._preset_opt.selected != 0 or _lobby._clock_opt.selected != 0 or _lobby._all_access_chk.button_pressed != _all_access or _lobby._port_edit.text != str(PORT):
 		_fail("Host settings not reflected in lobby controls")
@@ -85,8 +95,8 @@ func _on_lobby_updated(lobby: Dictionary) -> void:
 		if _all_access:
 			deck["cards"].append({"id": "riv_napalm", "count": 1})
 		elif _role == "client":
-			# Simulate an in-flight guest submission without the ownership report.
-			_expect_rejection = true
+			# An older guest uses the original three-argument RPC.
+			_expect_version_rejection = true
 			_lobby._ready_pending = true
 			_lobby._refresh_briefing_widgets()
 			NetworkManager._rpc_submit_ready.rpc_id(1, deck, "GuestCmdr", {})
@@ -108,6 +118,25 @@ func _submit_guest_deck(index: int) -> void:
 
 
 func _on_rejected(message: String) -> void:
+	if _expect_stale_order:
+		if not message.contains("turn has already ended"):
+			_fail(message)
+			return
+		_expect_stale_order = false
+		print("[P2P-CLIENT] Host rejected a delayed pass from the previous turn")
+		_auto.toggle(AutoPass.Mode.ALL)
+		return
+	if _expect_version_rejection:
+		if not message.contains("Version mismatch"):
+			_fail(message)
+			return
+		_expect_version_rejection = false
+		print("[P2P-CLIENT] Host rejected incompatible rules")
+		_expect_rejection = true
+		_lobby._ready_pending = true
+		_lobby._refresh_briefing_widgets()
+		NetworkManager._rpc_submit_ready.rpc_id(1, CardDB.starter_decks[0], "GuestCmdr", {}, NetworkManager.game_version)
+		return
 	if not _expect_rejection or not message.contains("own"):
 		_fail(message)
 		return
@@ -120,8 +149,8 @@ func _on_rejected(message: String) -> void:
 
 
 func _on_match_started(view: Dictionary) -> void:
-	if _expect_rejection:
-		_fail("Host accepted a missing ownership report")
+	if _expect_rejection or _expect_version_rejection:
+		_fail("Host accepted an incompatible or incomplete Ready request")
 		return
 	if _lobby._ready_pending or not _lobby._player_deck_opt.disabled:
 		_fail("Acknowledged Wardeck did not lock")
@@ -142,14 +171,36 @@ func _on_match_started(view: Dictionary) -> void:
 
 func _on_view_updated(view: Dictionary) -> void:
 	var viewer := int(view["viewer"])
-	if view["phase"] == "action":
-		if int(view["active_player"]) == viewer and not _sent_end:
-			_sent_end = true
-			print("[P2P-%s] Active turn received (%d AP)! Ending Action Phase over ENet RPC..." % [
-				_role.to_upper(), int(view["players"][viewer]["ap"])
-			])
-			NetworkManager.send_match_action({"type": "END_ACTION_PHASE"})
+	_auto.refresh(view)
+	if view.phase == "action":
+		if view.has("order_options") != (view.active_player == viewer):
+			_fail("Only the active peer may receive the legal order summary")
+			return
+		if view.order_id < 2:
+			# Each player takes one real order before testing passes.
+			if view.active_player == viewer:
+				if _draw_id >= 0 or not view.order_options.verbs.has("DRAW_CARD"):
+					_fail("Draw did not alternate between players")
+					return
+				_draw_id = view.order_id
+				NetworkManager.send_match_action.call_deferred({"type": "DRAW_CARD", "order_id": _draw_id})
+			return
+		if view.order_phase != _phase_seen:
+			if _auto.all_button.button_pressed or _auto.empty_button.button_pressed:
+				_fail("Auto Pass carried into another phase")
+				return
+			_phase_seen = view.order_phase
+			if view.order_phase == "attacks":
+				_auto.toggle(AutoPass.Mode.NO_ACTIONS)
+			elif _role == "host":
+				_auto.toggle(AutoPass.Mode.ALL)
+		if _role == "client" and view.order_phase == "operations" and view.active_player == viewer:
+			_expect_stale_order = true
+			NetworkManager.send_match_action.call_deferred({"type": "PASS", "order_id": _draw_id})
 	elif view["phase"] == "initiative_bid" and int(view["round"]) == 2 and not _done:
+		if view.order_id != 6 or _draw_id < 0 or _expect_stale_order or _phase_seen != "attacks" or _auto.visible:
+			_fail("Expected two draws and two passes per phase")
+			return
 		if _role == "client":
 			NetworkManager.send_match_action({"type": "FORFEIT"})
 	elif view["phase"] == "game_over" and not _done:
@@ -158,7 +209,7 @@ func _on_view_updated(view: Dictionary) -> void:
 			_fail("Incorrect concession result or rewards")
 			return
 		_done = true
-		print("[P2P-%s] SUCCESS! Synced bids, both turns, round 2 and concession rewards." % _role.to_upper())
+		print("[P2P-%s] SUCCESS! Synced bids, both Auto Pass modes, round 2 and concession rewards." % _role.to_upper())
 		await get_tree().create_timer(0.25).timeout
 		NetworkManager.disconnect_session()
 		get_tree().quit(0)

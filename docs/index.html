@@ -9,7 +9,7 @@
   <meta property="og:description" content="5 factions, {{CARD_COUNT}} cards, 3D Sunpillar holographic foils, and LIFO combat stacks. Play the WebAssembly demo right in your browser.">
   <meta property="og:image" content="media/hero_poster.jpg">
   <meta property="og:type" content="website">
-  <link rel="stylesheet" href="styles.css?v=6">
+  <link rel="stylesheet" href="styles.css?v={{GAME_VERSION}}">
 </head>
 <body>
   <canvas id="rain-canvas" aria-hidden="true"></canvas>
@@ -102,13 +102,13 @@
           <span id="wasm-fs-hint" role="status" hidden>Fullscreen unavailable. Try again or open the full tab.</span>
           <div class="wasm-tools-right">
             <button type="button" class="tool-btn" id="wasm-fs-btn">⛶ FULLSCREEN</button>
-            <a class="tool-btn" href="play/index.html" target="_blank" rel="noopener">↗ OPEN FULL TAB</a>
+            <a class="tool-btn" id="open-game" href="play/index.html?v={{PACK_REVISION}}" target="_blank" rel="noopener">↗ OPEN FULL TAB</a>
           </div>
         </div>
         <div class="wasm-viewport" id="wasm-viewport">
           <div class="wasm-cover" id="wasm-cover">
             <div class="wasm-cover-card">
-              <span class="idx-pill cyan">WASM BUILD // 1280×720 ADAPTIVE</span>
+              <span class="idx-pill cyan">WASM V{{GAME_VERSION}} // 1280×720 ADAPTIVE</span>
               <div class="wasm-cover-title">DEPLOY TO VESPERA-IV</div>
               <p style="margin:0;color:#b9c6cf;font-size:14.5px;">
                 Your browser saves cards, foils and decks on this device. On a phone, rotate to landscape and use fullscreen for a larger board.
@@ -194,7 +194,7 @@
           <h2 class="sec-title">HEX WARFARE MEETS THE LIFO STACK</h2>
         </div>
         <p class="sec-desc">
-          Armies stage assaults during Action Phases, then every contested hex resolves in a dedicated Combat Phase where both commanders flash reinforcements, counter-ECM, and Hero Fate onto a real LIFO stack.
+          Alternate one order at a time. Deploy, move and use abilities during Operations. Commit armies and fire silos during Attacks. Two consecutive passes end each phase. In combat, the last response played resolves first.
         </p>
       </div>
 
@@ -203,7 +203,7 @@
           <article class="pillar">
             <div class="pillar-num">SYS // 01</div>
             <h3>SECRET INITIATIVE BIDDING</h3>
-            <p>Bid Manpower, Alloy, Juice or Resin in secret to roll up to eight dice. The winner takes the first turn with 10 AP. The other player gets 7 AP.</p>
+            <p>Bid Manpower, Alloy, Juice or Resin in secret to roll up to eight dice. The winner opens Operations. The first of two consecutive passers opens Attacks or chooses the first battle.</p>
           </article>
           <article class="pillar cyan">
             <div class="pillar-num">SYS // 02</div>
@@ -255,7 +255,7 @@
           </p>
           <div style="display:flex;flex-wrap:wrap;gap:12px;">
             <a href="#play" class="btn-volt btn-lg" id="packs-play-demo">▶ PLAY AND OPEN FREE PACKS</a>
-            <a href="play/index.html" target="_blank" rel="noopener" class="btn-ghost btn-lg">↗ STANDALONE FULLSCREEN CLIENT</a>
+            <a href="play/index.html?v={{PACK_REVISION}}" target="_blank" rel="noopener" class="btn-ghost btn-lg">↗ STANDALONE FULLSCREEN CLIENT</a>
             <a href="https://github.com/orderandchaos-mkII/jade-monsoon" target="_blank" rel="noopener" class="btn-ghost btn-lg">GITHUB // DESKTOP P2P ↗</a>
           </div>
         </div>
@@ -268,11 +268,11 @@
     <div style="display:flex;flex-wrap:wrap;gap:18px;align-items:center;">
       <a href="https://github.com/orderandchaos-mkII/jade-monsoon" target="_blank" rel="noopener" style="color:var(--bone);">GITHUB REPO ↗</a>
       <a href="https://github.com/orderandchaos-mkII/jade-monsoon/releases" target="_blank" rel="noopener" style="color:var(--bone);">RELEASES ↗</a>
-      <a href="play/index.html" target="_blank" rel="noopener" style="color:var(--volt);">WASM CLIENT ↗</a>
+      <a href="play/index.html?v={{PACK_REVISION}}" target="_blank" rel="noopener" style="color:var(--volt);">WASM CLIENT ↗</a>
       <span>GODOT 4.8 · WEBGL2</span>
     </div>
   </footer>
 
-  <script src="app.js?v=6"></script>
+  <script src="app.js?v={{GAME_VERSION}}"></script>
 </body>
 </html>

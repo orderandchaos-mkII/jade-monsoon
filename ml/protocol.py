@@ -18,7 +18,7 @@ from typing import Iterator, List, Optional, Tuple
 import numpy as np
 
 MAGIC_BC = b"JMBC"
-PROTOCOL_VERSION = 1
+PROTOCOL_VERSION = 2
 
 GRID_C = 42
 GRID_H = 11
@@ -78,6 +78,17 @@ class BCRecord:
     critic_vec: np.ndarray     # (40,) float32
     action_feats: np.ndarray   # (N, 68) float32
     action_coords: np.ndarray  # (N, 4) int32
+
+
+def rollout_layout(preset: str, seed: int) -> Tuple[str, int]:
+    """Alternate seats on each map independently of the map rotation."""
+    maps = {
+        "mixed": ("blitz", "standard"),
+        "all": ("blitz", "standard", "campaign"),
+    }.get(preset, (preset,))
+    if len(maps) == 1:
+        return preset, seed % 2
+    return maps[(seed - 1) % len(maps)], (seed // len(maps)) % 2
 
 
 def observation_bytes(n_actions: int, *, critic: bool = True) -> int:

@@ -112,7 +112,7 @@ func set_view(new_view: Dictionary) -> void:
 					"from_key": str(ev.get("from_key", "")),
 					"to_key": str(ev.get("to_key", "")),
 					"age": 0.0,
-					"duration": 1.65 if et in ["move", "stage_assault", "reinforce"] else 1.25,
+					"duration": 1.65 if et in ["move", "stage_assault"] else 1.25,
 				})
 			board_event_visualized.emit(ev)
 	queue_redraw()
@@ -803,9 +803,9 @@ func _draw_active_event_fx(tiles: Dictionary, r: float, viewer: int) -> void:
 		var is_mine: bool = int(fx.get("actor", 0)) == viewer
 		var tc := _hex_center(tk)
 
-		if et in ["move", "reinforce"] and fk != "" and tiles.has(fk):
+		if et == "move" and fk != "" and tiles.has(fk):
 			var fc := _hex_center(fk)
-			var col := ThemePalette.SIGNAL_CYAN if et == "reinforce" else (ThemePalette.SIGNAL_VOLT if is_mine else ThemePalette.SIGNAL_AMBER)
+			var col := ThemePalette.SIGNAL_VOLT if is_mine else ThemePalette.SIGNAL_AMBER
 			_draw_vector_arrow(fc, tc, col * Color(1, 1, 1, fade * 0.95), 2.4, true)
 			if age < 0.48:
 				var gt := 1.0 - pow(1.0 - clampf(age / 0.48, 0.0, 1.0), 3.0)

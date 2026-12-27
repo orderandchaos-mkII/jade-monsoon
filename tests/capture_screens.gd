@@ -146,6 +146,12 @@ func _run() -> void:
 	main_inst._current_screen._on_hex_clicked(HexMath.key(hero_pos), MOUSE_BUTTON_LEFT)
 	await get_tree().create_timer(0.15).timeout
 	await _snap("06_match_board.png")
+	var auto = main_inst._current_screen._auto_pass
+	auto.empty_button.pressed.emit()
+	await _snap("06b_no_actions.png")
+	auto.all_button.pressed.emit()
+	await _snap("06c_pass_all.png")
+	auto.all_button.pressed.emit()
 
 	# 6b. Combat Battle Arena QA (Pre-Combat, Post-Roll Dice + Stack + Casualty Preview, and Resolved KIA!)
 	var enemy_pos := Vector2i(unit_pos.x + 1, unit_pos.y)
@@ -286,16 +292,13 @@ func _run_tutorial_snaps(main_inst: Node) -> void:
 	await get_tree().create_timer(0.15).timeout
 	await _snap("18_tutorial_bid.png")
 
-	# Step 01 -> 02 (Hand Card Spotlight on Field Pump Station Collector!)
-	NetworkManager._ai_timer = 99.0
-	NetworkManager.send_match_action({"type": "BID_INITIATIVE", "bid": {"manpower": 1}})
+	# Run scripted replies through the same alternating solo loop as the game.
 	var teng := NetworkManager.engine
-	var ttut := NetworkManager.tutorial
-	var e1 := ttut.choose_enemy_action(teng)
-	_play(teng, 1, e1)
-	ttut.on_action_executed(teng, 1, e1)
-	NetworkManager._ai_timer = 99.0
-	NetworkManager._push_views_to_all()
+	var order := func(action: Dictionary) -> void:
+		NetworkManager.send_match_action(action)
+		NetworkManager._step_solo_ai(100.0)
+		NetworkManager._ai_timer = 99.0
+	order.call({"type": "BID_INITIATIVE", "bid": {"manpower": 1}})
 	await get_tree().create_timer(0.22).timeout
 	mv_t._board.center_board()
 	mv_t._refresh_inspector("1,3")
@@ -308,75 +311,54 @@ func _run_tutorial_snaps(main_inst: Node) -> void:
 				return hi
 		return -1
 
-	# Step 02 -> 03 (Collector deployed on [1,3], AL +5/R live! Spotlight on 0-AP Supply Drop!)
-	NetworkManager.send_match_action({"type": "DEPLOY_CARD", "card_index": find_h.call("riv_collector"), "target_key": "1,3"})
+	# Step 02 -> 03 (Collector deployed on [1,3], AL +5/R live! Spotlight on Supply Drop!)
+	order.call({"type": "DEPLOY_CARD", "card_index": find_h.call("riv_collector"), "target_key": "1,3"})
 	mv_t._refresh_inspector("1,3")
 	await get_tree().create_timer(0.18).timeout
 	await _snap("19b_tutorial_supply_drop.png")
 
-	# Step 03 -> 04 (Supply Drop fired for 0 AP! Spotlight on DRAW · 1AP!)
-	NetworkManager.send_match_action({"type": "PLAY_SUPPLY_DROP", "card_index": find_h.call("riv_event_airdrop")})
+	# Step 03 -> 04 (Supply Drop delivered. Spotlight on DRAW.)
+	order.call({"type": "PLAY_SUPPLY_DROP", "card_index": find_h.call("riv_event_airdrop")})
 	await get_tree().create_timer(0.18).timeout
 	await _snap("19c_tutorial_draw.png")
 
 	# Step 04 -> 05 -> 06 -> 07 (Draw Card + Deploy Barge & Hero -> Pulsing Hex Beacon + Arrow [1,2] -> [2,2])
-	NetworkManager.send_match_action({"type": "DRAW_CARD"})
-	NetworkManager.send_match_action({"type": "DEPLOY_CARD", "card_index": find_h.call("riv_gunboat"), "target_key": "1,2"})
-	NetworkManager.send_match_action({"type": "DEPLOY_CARD", "card_index": find_h.call("riv_hero_colonel"), "target_key": "1,2"})
+	order.call({"type": "DRAW_CARD"})
+	order.call({"type": "DEPLOY_CARD", "card_index": find_h.call("riv_gunboat"), "target_key": "1,2"})
+	order.call({"type": "DEPLOY_CARD", "card_index": find_h.call("riv_hero_colonel"), "target_key": "1,2"})
 	mv_t._refresh_inspector("3,2")
 	NetworkManager._ai_timer = 99.0
 	await get_tree().create_timer(0.20).timeout
 	await _snap("20_tutorial_move.png")
 
-	# Advance cleanly to Step 10 (Combat Hero Fate Spotlight) & Step 11 (Combat Counter Spotlight!)
+	# Advance cleanly to the Hero Fate and counter windows.
 	var a_tut := ""
 	for aid in teng.state["armies"].keys():
 		if int(teng.state["armies"][aid]["owner"]) == 0:
 			a_tut = aid
 			break
-	NetworkManager.send_match_action({"type": "MOVE_ARMY", "army_id": a_tut, "target_key": "2,2"})
-	NetworkManager.send_match_action({"type": "END_ACTION_PHASE"})
-	for _k in range(5):
-		if teng.state["phase"] == "action" and int(teng.state["active_player"]) == 1:
-			var ea := ttut.choose_enemy_action(teng)
-			_play(teng, 1, ea)
-			ttut.on_action_executed(teng, 1, ea)
-	NetworkManager.send_match_action({"type": "BID_INITIATIVE", "bid": {}})
-	var eb2 := ttut.choose_enemy_action(teng)
-	_play(teng, 1, eb2)
-	ttut.on_action_executed(teng, 1, eb2)
-	NetworkManager.send_match_action({"type": "MOVE_ARMY", "army_id": a_tut, "target_key": "3,2"})
-	NetworkManager.send_match_action({"type": "END_ACTION_PHASE"})
-	var ea2 := ttut.choose_enemy_action(teng)
-	_play(teng, 1, ea2)
-	ttut.on_action_executed(teng, 1, ea2)
-	NetworkManager._ai_timer = 99.0
-	NetworkManager._push_views_to_all()
+	order.call({"type": "MOVE_ARMY", "army_id": a_tut, "target_key": "2,2"})
+	order.call({"type": "PASS"}) # Operations
+	order.call({"type": "PASS"}) # Attacks
+	order.call({"type": "BID_INITIATIVE", "bid": {}})
+	order.call({"type": "PASS"})
+	order.call({"type": "STAGE_ATTACK", "army_id": a_tut, "target_key": "3,2"})
+	order.call({"type": "PASS"})
 	await get_tree().create_timer(0.25).timeout
 	await _snap("20b_tutorial_combat_pre.png")
 
-	NetworkManager.send_match_action({"type": "COMBAT_RESPONSE", "choice": "pass"})
-	var ec1 := ttut.choose_enemy_action(teng)
-	_play(teng, 1, ec1)
-	ttut.on_action_executed(teng, 1, ec1)
-	NetworkManager._ai_timer = 99.0
-	NetworkManager._push_views_to_all()
+	order.call({"type": "COMBAT_RESPONSE", "choice": "pass"})
 	await get_tree().create_timer(0.32).timeout
 	await _snap("21_tutorial_combat_fate.png")
 
-	NetworkManager.send_match_action({"type": "COMBAT_RESPONSE", "choice": "fate"})
-	var ec2 := ttut.choose_enemy_action(teng)
-	_play(teng, 1, ec2)
-	ttut.on_action_executed(teng, 1, ec2)
-	NetworkManager._ai_timer = 99.0
-	NetworkManager._push_views_to_all()
+	order.call({"type": "COMBAT_RESPONSE", "choice": "fate"})
 	await get_tree().create_timer(0.28).timeout
 	await _snap("22_tutorial_combat_counter.png")
 
 	# Counter Mist -> Resolve Counter -> Resolve Hero Fate -> Resolved Victory KIA screen!
-	NetworkManager.send_match_action({"type": "COMBAT_RESPONSE", "choice": "card", "card_index": find_h.call("riv_event_chaff")})
-	NetworkManager.send_match_action({"type": "COMBAT_RESPONSE", "choice": "pass"})
-	NetworkManager.send_match_action({"type": "COMBAT_RESPONSE", "choice": "pass"})
+	order.call({"type": "COMBAT_RESPONSE", "choice": "card", "card_index": find_h.call("riv_event_chaff")})
+	order.call({"type": "COMBAT_RESPONSE", "choice": "pass"})
+	order.call({"type": "COMBAT_RESPONSE", "choice": "pass"})
 	NetworkManager._ai_timer = 99.0
 	NetworkManager._push_views_to_all()
 	await get_tree().create_timer(0.32).timeout
@@ -386,7 +368,7 @@ func _run_tutorial_snaps(main_inst: Node) -> void:
 	NetworkManager.tutorial.active = false
 	teng.state["phase"] = "action"
 	teng.state["active_player"] = 0
-	teng.state["players"][0]["ap"] = 10
+	teng.state["order_phase"] = "operations"
 	teng.state["combat"] = {}
 	teng.state["contested_battles"] = []
 	teng.state["armies"] = {
@@ -394,7 +376,7 @@ func _run_tutorial_snaps(main_inst: Node) -> void:
 			"id": "qa_apc", "owner": 0, "x": 2, "y": 2,
 			"units": [teng._instantiate_entity(CardDB.get_card("riv_amtrac_apc"), 0)],
 			"hero": {}, "cargo": [teng._instantiate_entity(CardDB.get_card("riv_lrrp"), 0), teng._instantiate_entity(CardDB.get_card("riv_lrrp"), 0)],
-			"stealthed": false, "moved_this_round": false, "unloaded_this_round": false, "committed_to": "3,2",
+			"stealthed": false, "moved_this_round": false, "unloaded_this_round": false, "committed_to": "",
 		},
 		"qa_chopper": {
 			"id": "qa_chopper", "owner": 0, "x": 1, "y": 1,
@@ -413,10 +395,6 @@ func _run_tutorial_snaps(main_inst: Node) -> void:
 			"hero": {}, "cargo": [], "stealthed": false, "moved_this_round": false, "unloaded_this_round": false, "committed_to": "",
 		},
 	}
-	teng.state["contested_battles"] = [{
-		"id": "bat_qa", "target_key": "3,2", "attacker_idx": 0, "defender_idx": 1,
-		"attacker_army_ids": ["qa_apc"], "from_keys": {"qa_apc": "2,2"},
-	}]
 	NetworkManager._push_views_to_all()
 	await get_tree().create_timer(0.18).timeout
 	mv_t._board.center_board()

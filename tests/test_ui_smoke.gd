@@ -97,7 +97,7 @@ func _run() -> void:
 	NetworkManager.engine.execute_action(1, SkirmishAI.choose_initiative_bid(NetworkManager.engine, 1))
 	NetworkManager._push_views_to_all()
 	await get_tree().process_frame
-	_assert(NetworkManager.current_view["phase"] == "action", "Initiative resolved cleanly into Action Phase on MatchView")
+	_assert(NetworkManager.current_view.order_phase == "operations", "Initiative opened Operations on MatchView")
 
 	# Verify hex selection & inspector rendering on HQ hex
 	var hq_key := str(NetworkManager.current_view["players"][0]["hq_key"])
