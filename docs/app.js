@@ -262,26 +262,64 @@
   });
   renderFaction(facTabs[0]);
 
-  /* ---------- 6. Interactive 2-Window LIFO Combat Stack Stepper ---------- */
+  /* ---------- 6. A round at the Resin Grove ---------- */
+  const ORDER_STEPS = [
+    {
+      win: 'OPERATIONS',
+      log: 'You win the initiative roll and open Operations. Every order hands the next turn to your rival.',
+      items: [
+        { num: '01 · YOU', name: 'MOVE A SQUAD', eff: 'Advance to the grove’s edge.' },
+        { num: '02 · RIVAL', name: 'DEPLOY A GUARD', eff: 'The Choir reinforces the grove.' },
+        { num: '03 · YOU', name: 'YOUR TURN AGAIN', eff: 'Give another order or pass.', top: true }
+      ]
+    },
+    {
+      win: 'OPERATIONS',
+      log: 'A single pass gives up just one turn. Your rival acts, so the pass count goes back to zero.',
+      items: [
+        { num: '01 · YOU', name: '[P] PASS', eff: 'Wait and see what happens.' },
+        { num: '02 · RIVAL', name: 'MOVE A SECOND SQUAD', eff: 'The Choir advances on your flank.' },
+        { num: '03 · YOU', name: 'YOU CAN STILL ACT', eff: 'Respond to the move or pass again.', top: true }
+      ]
+    },
+    {
+      win: 'END OF OPERATIONS',
+      log: 'Two consecutive passes close Operations. You passed first, so you open Attacks. Auto Pass switches off.',
+      items: [
+        { num: '01 · YOU', name: '[A] ALL', eff: 'Auto Pass covers every turn.' },
+        { num: '02 · RIVAL', name: '[P] END OPERATIONS', eff: 'Your rival passes right after you.' },
+        { num: '03 · YOU', name: 'TAKE INITIATIVE', eff: 'Choose the first attack.', top: true }
+      ]
+    },
+    {
+      win: 'ATTACKS',
+      log: 'Auto Pass ends Attacks for you. You could also use [P] END ATTACKS. Your rival passed first, so they pick the grove battle.',
+      items: [
+        { num: '01 · YOU', name: 'COMMIT TO THE GROVE', eff: 'Send your last squad to attack.' },
+        { num: '02 · RIVAL', name: '[P] PASS', eff: 'The Choir has staged its attacks.' },
+        { num: '03 · YOU', name: '[N] IF NO ORDERS', eff: 'No legal attacks remain for you.', top: true }
+      ]
+    }
+  ];
   const STACK_STEPS = [
     {
-      win: 'WINDOW 1 // PRE-COMBAT STACK',
-      log: 'Both commanders pass in Attacks. Contested battle opens at Resin Grove [6,4]. Defender holds priority and flashes [Mycelial Spore Podfall] onto the Stack!',
+      win: 'PRE-COMBAT',
+      log: 'The defender responds first. The Choir calls in a Spore-Hound Pack. Auto Pass never skips bids or combat responses.',
       items: [
         { num: '#1 · DEFENDER', name: 'MYCELIAL SPORE PODFALL', eff: 'Spore-Hound Pack (2/2/3) joins the defense', top: true }
       ]
     },
     {
-      win: 'WINDOW 1 // PRE-COMBAT STACK',
-      log: 'Attacker responds in priority! Casts [Zero-Day Override] on TOP of the Stack to counter the reinforcement and gain +1 Hero Fate.',
+      win: 'PRE-COMBAT',
+      log: 'Play a highlighted card from your hand. If your counter resolves, you stop the reinforcement and gain one Hero Fate.',
       items: [
         { num: '#2 · ATTACKER (NEXT ▶)', name: 'ZERO-DAY OVERRIDE', eff: 'COUNTER TOP STACK CARD · +1 HERO FATE', top: true },
         { num: '#1 · DEFENDER', name: 'MYCELIAL SPORE PODFALL', eff: 'Spore-Hound Pack (2/2/3)', top: false }
       ]
     },
     {
-      win: 'WINDOW 1 // COUNTER-WAR (LIFO)',
-      log: 'Defender fires back with [Choir Neural Static] on top of Zero-Day Override! Both players pass — Stack resolves Last-In, First-Out!',
+      win: 'PRE-COMBAT',
+      log: 'The Choir counters your card. Both sides pass. The last response played resolves first, starting with Choir Neural Static.',
       items: [
         { num: '#3 · DEFENDER (NEXT ▶)', name: 'CHOIR NEURAL STATIC', eff: 'COUNTER TOP STACK CARD', top: true },
         { num: '#2 · ATTACKER', name: 'ZERO-DAY OVERRIDE', eff: 'COUNTER TOP STACK CARD · +1 FATE', top: false },
@@ -289,57 +327,49 @@
       ]
     },
     {
-      win: 'LIFO RESOLUTION -> ENGAGEMENT DICE',
-      log: '#3 counters #2! Zero-Day Override fizzles, so #1 resolves cleanly and Spore-Hound Pack drops in before the dice roll. Two hits get through.',
+      win: 'DICE ROLL',
+      log: 'Choir Neural Static cancels your counter. The Spore-Hound Pack joins the defense. Both sides roll and two of your hits get through.',
       items: [
         { num: '#2 · COUNTERED', name: 'ZERO-DAY OVERRIDE', eff: 'NEUTRALIZED BY CHOIR NEURAL STATIC', countered: true },
         { num: '#1 · RESOLVED ✓', name: 'MYCELIAL SPORE PODFALL', eff: 'SPORE-HOUND PACK JOINS THE DEFENSE', top: true }
       ]
     },
     {
-      win: 'WINDOW 2 // DAMAGE ON THE STACK',
-      log: 'Damage is on the Stack (Defender taking 2 DMG). Before casualties lock in, Defender flashes [Hallucinogenic Mist] to cancel 2 hits — or spends Hero Fate to reroll up to three blanks.',
+      win: 'DAMAGE',
+      log: 'After the roll, play a tactic or spend Hero Fate to reroll up to three blanks. The Choir cancels both hits and holds the grove.',
       items: [
         { num: '#1 · DEFENDER (DAMAGE STACK)', name: 'HALLUCINOGENIC MIST', eff: 'CANCEL 2 INCOMING HITS BEFORE CASUALTIES LOCK', top: true }
       ]
     }
   ];
 
-  let stackIdx = 0;
+  const steps = [...ORDER_STEPS, ...STACK_STEPS];
+  const ordersBtn = document.getElementById('orders-demo');
+  const combatBtn = document.getElementById('combat-demo');
   const stackItemsEl = document.getElementById('stack-items');
   const stackLogEl = document.getElementById('stack-log');
   const stackWinEl = document.getElementById('stack-window');
   const stackNextBtn = document.getElementById('stack-next-btn');
-  const stackResetBtn = document.getElementById('stack-reset-btn');
 
-  function renderStackStep() {
-    const st = STACK_STEPS[stackIdx];
-    if (!stackItemsEl) return;
-    stackWinEl.textContent = st.win;
+  function renderStep(index) {
+    const st = steps[index];
+    const combat = index >= ORDER_STEPS.length;
+    ordersBtn.setAttribute('aria-pressed', String(!combat));
+    combatBtn.setAttribute('aria-pressed', String(combat));
+    stackWinEl.textContent = `${index + 1}/${steps.length} · ${st.win}`;
     stackLogEl.textContent = st.log;
     stackItemsEl.innerHTML = st.items.map((it) => `
       <div class="stack-item ${it.top ? 'top' : ''} ${it.countered ? 'countered' : ''}">
-        <div class="stack-item-hdr"><span>${it.num}</span><span>LIFO</span></div>
+        <div class="stack-item-hdr"><span>${it.num}</span><span>${combat ? 'STACK' : 'TURN'}</span></div>
         <div class="stack-item-name">${it.name}</div>
         <div class="stack-item-eff">${it.eff}</div>
       </div>`).join('');
-    if (stackNextBtn) {
-      stackNextBtn.textContent = stackIdx < STACK_STEPS.length - 1
-        ? `STEP ${stackIdx + 2}/${STACK_STEPS.length} // ADVANCE STACK ▶`
-        : 'REPLAY STACK SEQUENCE ↺';
-    }
+    const next = (index + 1) % steps.length;
+    stackNextBtn.textContent = next ? 'NEXT STEP ▶' : 'REPLAY ROUND ↺';
+    stackNextBtn.onclick = () => renderStep(next);
   }
-  if (stackNextBtn) {
-    stackNextBtn.addEventListener('click', () => {
-      stackIdx = (stackIdx + 1) % STACK_STEPS.length;
-      renderStackStep();
-    });
-  }
-  if (stackResetBtn) {
-    stackResetBtn.addEventListener('click', () => {
-      stackIdx = 0;
-      renderStackStep();
-    });
-  }
-  renderStackStep();
+  ordersBtn.addEventListener('click', () => renderStep(0));
+  combatBtn.addEventListener('click', () => renderStep(ORDER_STEPS.length));
+  document.getElementById('stack-reset-btn').addEventListener('click', () => renderStep(0));
+  renderStep(0);
 })();

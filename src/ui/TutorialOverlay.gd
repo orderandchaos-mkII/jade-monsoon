@@ -17,6 +17,8 @@ var _spotlight_layer: Control
 
 var _target_ctrl: Control = null
 var _pulse: float = 0.0
+var _compact := false
+var _touch := DisplayServer.is_touchscreen_available()
 
 
 func _ready() -> void:
@@ -142,7 +144,11 @@ func _build_ui() -> void:
 	_action_pill.add_child(_action_lbl)
 
 
-func apply_directive(directive: Dictionary, target_ctrl: Control, phase: String) -> void:
+func set_compact(compact: bool) -> void:
+	_compact = compact
+
+
+func apply_directive(directive: Dictionary, target_ctrl: Control, phase: String, board_target := Vector2.INF) -> void:
 	if directive.is_empty():
 		visible = false
 		_target_ctrl = null
@@ -159,6 +165,9 @@ func apply_directive(directive: Dictionary, target_ctrl: Control, phase: String)
 	_body_lbl.text = str(directive.get("body", ""))
 
 	var act_txt := str(directive.get("action_badge", ""))
+	if _touch:
+		_body_lbl.text = _body_lbl.text.replace("Click ", "Tap ").replace("click ", "tap ")
+		act_txt = act_txt.replace("CLICK ", "TAP ")
 	if bool(directive.get("waiting_enemy", false)):
 		_action_pill.visible = true
 		_action_lbl.text = "◆ OPPONENT EXECUTING FIXED MOVE..."
@@ -170,29 +179,36 @@ func apply_directive(directive: Dictionary, target_ctrl: Control, phase: String)
 	else:
 		_action_pill.visible = false
 
-	_position_briefing_card(phase)
+	_position_briefing_card(phase, board_target)
 	_spotlight_layer.queue_redraw()
 
 
-func _position_briefing_card(phase: String) -> void:
+func _position_briefing_card(phase: String, board_target: Vector2) -> void:
 	var vp := size
 	if vp.x < 100.0:
 		vp = Vector2(1280.0, 720.0)
-	var cw := 468.0
-	_card_panel.custom_minimum_size = Vector2(cw, 118.0)
-	var ch := clampf(_card_panel.get_combined_minimum_size().y, 118.0, 166.0)
-	_card_panel.size = Vector2(cw, ch)
+	_card_panel.custom_minimum_size = Vector2(468.0, 118.0)
+	_card_panel.size = _card_panel.get_combined_minimum_size()
+	# Leave the bid and combat buttons above the hand reachable on phones.
+	var factor := 1.0
+	if _compact:
+		factor = 1.3 if phase == "action" else minf(1.3, 212.0 / _card_panel.size.y)
+	_card_panel.scale = Vector2.ONE * factor
+	var cw := _card_panel.size.x * factor
+	var ch := _card_panel.size.y * factor
 
 	if phase == "initiative_bid":
 		_card_panel.position = Vector2(roundf((vp.x - cw) * 0.5), vp.y - ch - 14.0)
 	elif phase == "combat_priority" or phase == "combat_resolved":
-		var x := 468.0
+		var x := roundf((vp.x - cw) * 0.5)
 		if _target_ctrl is CardWidget:
 			# Leave the highlighted hand card and its click area unobstructed.
 			x = vp.x - cw - 14.0 if _target_ctrl.get_global_rect().get_center().x < vp.x * 0.5 else 14.0
 		_card_panel.position = Vector2(x, vp.y - ch - 12.0)
 	else:
 		_card_panel.position = Vector2(14.0, 68.0)
+		if _card_panel.get_global_rect().grow(40.0).has_point(board_target):
+			_card_panel.position.x = vp.x - cw - 14.0
 
 
 func _process(delta: float) -> void:
@@ -211,7 +227,7 @@ func _draw_spotlight() -> void:
 
 	var local_pos := gr.position - global_position
 	var p := 0.5 + 0.5 * sin(_pulse)
-	var expand := 3.0 + p * 3.5
+	var expand := 1.0 + p * 1.5 if gr.position.y < 60.0 else 3.0 + p * 3.5
 	var r := Rect2(local_pos - Vector2(expand, expand), gr.size + Vector2(expand * 2.0, expand * 2.0))
 	var orange := ThemePalette.SIGNAL_VOLT
 
@@ -235,12 +251,12 @@ func _draw_spotlight() -> void:
 
 	# Stark floating pointer pill cleanly above (or below if near top edge) target control
 	var fm: Font = ThemePalette.font_mono_bold if ThemePalette.font_mono_bold != null else ThemeDB.fallback_font
-	var tag := "CLICK HERE"
-	var tw := 78.0
-	var th := 17.0
+	var tag := "TAP HERE" if _touch else "CLICK HERE"
+	var tw := 96.0 if _compact else 78.0
+	var th := 21.0 if _compact else 17.0
 	var cx := clampf(r.position.x + r.size.x * 0.5, tw * 0.5 + 6.0, size.x - tw * 0.5 - 6.0)
 	var place_above := (r.position.y > 42.0)
 	var py := (r.position.y - th - 6.0 - p * 3.0) if place_above else (r.position.y + r.size.y + 6.0 + p * 3.0)
 	var pill := Rect2(cx - tw * 0.5, py, tw, th)
 	_spotlight_layer.draw_rect(pill, orange, true)
-	_spotlight_layer.draw_string(fm, Vector2(pill.position.x, pill.position.y + 12.0), ("▼ " if place_above else "▲ ") + tag, HORIZONTAL_ALIGNMENT_CENTER, int(tw), 8, ThemePalette.BG_CARBON)
+	_spotlight_layer.draw_string(fm, Vector2(pill.position.x, pill.end.y - 5.0), ("▼ " if place_above else "▲ ") + tag, HORIZONTAL_ALIGNMENT_CENTER, int(tw), 11 if _compact else 8, ThemePalette.BG_CARBON)

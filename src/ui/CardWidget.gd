@@ -16,6 +16,12 @@ var selected: bool = false
 var badge_text: String = ""
 var is_foil: bool = false
 var in_hand_tray: bool = false
+var compact_hand := false:
+	set(value):
+		if compact_hand != value:
+			compact_hand = value
+			if is_node_ready():
+				_rebuild_ui()
 var base_tray_y: float = 0.0
 var tray_rest_scale := Vector2.ONE
 var base_z_idx: int = 0
@@ -281,7 +287,7 @@ func _rebuild_ui() -> void:
 	add_child(_frame_overlay)
 
 	# 4. Crisp Editorial Nameplate (Left-Aligned Tactical Graphic-Realism Typography!)
-	var name_y := h * 0.535
+	var name_y := h * (0.475 if compact_hand else 0.535)
 	var name_lbl := Label.new()
 	name_lbl.position = Vector2(9, name_y)
 	name_lbl.size = Vector2(w - 18, 17)
@@ -290,7 +296,14 @@ func _rebuild_ui() -> void:
 	name_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	name_lbl.text = CardText.title(card_data, is_foil)
-	CardText.fit_line(name_lbl, ThemePalette.font_card_title, 12, 10)
+	if compact_hand:
+		# Name, costs and stats stay readable in the small tray. Hold to
+		# inspect the complete rules, which would be only a few pixels tall.
+		name_lbl.size.y = 44
+		name_lbl.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+		CardText.fit_hand_title(name_lbl, ThemePalette.font_card_title)
+	else:
+		CardText.fit_line(name_lbl, ThemePalette.font_card_title, 12, 10)
 	name_lbl.add_theme_color_override("font_color", Color("#FFF6DA") if (is_foil or _rarity == "epic") else ThemePalette.BONE_WHITE)
 	name_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.95))
 	name_lbl.add_theme_constant_override("shadow_offset_x", 0)
@@ -299,13 +312,13 @@ func _rebuild_ui() -> void:
 
 	# Technical Sub-Header Strip (DINish Expanded wide stance!)
 	var sub_lbl := Label.new()
-	sub_lbl.position = Vector2(9, name_y + 15)
+	sub_lbl.position = Vector2(9, name_y + (45 if compact_hand else 15))
 	sub_lbl.size = Vector2(w - 18, 12)
 	sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	sub_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	sub_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	sub_lbl.text = CardText.subheader(card_data)
-	CardText.fit_line(sub_lbl, ThemePalette.font_expanded, 7, 6)
+	CardText.fit_line(sub_lbl, ThemePalette.font_expanded, 11 if compact_hand else 7, 6)
 	sub_lbl.add_theme_color_override("font_color", _accent.lightened(0.15))
 	add_child(sub_lbl)
 
@@ -314,6 +327,7 @@ func _rebuild_ui() -> void:
 	var rules_top := name_y + 27
 	var rules_h := (h - bh_est - 10.0) - rules_top
 	var rules_vb := VBoxContainer.new()
+	rules_vb.visible = not compact_hand
 	rules_vb.position = Vector2(9, rules_top)
 	rules_vb.size = Vector2(w - 18, maxf(14.0, rules_h))
 	rules_vb.clip_contents = true
@@ -408,8 +422,8 @@ func _draw_card_graphics() -> void:
 	var font_m: Font = ThemePalette.font_mono_bold if ThemePalette.font_mono_bold != null else ThemeDB.fallback_font
 
 	# 1. Clean Smoked Carbon Gradient Fade blending Full-Bleed Art into Lower Plate
-	var fade_top := h * 0.42
-	var fade_bot := h * 0.67
+	var fade_top := h * (0.34 if compact_hand else 0.42)
+	var fade_bot := h * (0.57 if compact_hand else 0.67)
 	for i in range(12):
 		var t0 := float(i) / 12.0
 		var t1 := float(i + 1) / 12.0
@@ -419,7 +433,7 @@ func _draw_card_graphics() -> void:
 	c.draw_rect(Rect2(3, fade_bot, w - 6, h - fade_bot - 3), dark_plate, true)
 
 	# 2. Asymmetric Asymmetric Tactical Seam Bar & Rarity Signal Diamond
-	var seam_y := h * (0.53)
+	var seam_y := h * (0.46 if compact_hand else 0.53)
 	c.draw_line(Vector2(3, seam_y), Vector2(w - 3, seam_y), ThemePalette.LINE_CRISP, 1.0)
 	c.draw_rect(Rect2(3, seam_y - 1.5, w * 0.34, 3.0), _accent, true)
 	# Rarity signal diamond + 4-bar micro-glyph on right side of seam
@@ -469,7 +483,7 @@ func _draw_card_graphics() -> void:
 
 	# 5. Top-Right Color-Coded Resource Cost Pips (cleanly inset inside border; missing resources flash Vermilion!)
 	var cost: Dictionary = card_data.get("cost", {})
-	var pip_s := 15.0
+	var pip_s := 21.0 if compact_hand else 15.0
 	var rx2 := w - 6.0 - pip_s
 	var ry2 := 6.0
 	for rk in ["resin", "juice", "alloy", "manpower"]:
@@ -482,11 +496,22 @@ func _draw_card_graphics() -> void:
 		c.draw_rect(prect, Color(0.16, 0.03, 0.04, 0.96) if is_short else Color(0.03, 0.04, 0.05, 0.92), true)
 		c.draw_rect(prect, rcol, false, 1.6 if is_short else 1.4)
 		c.draw_rect(Rect2(rx2, ry2, pip_s, 2.5), rcol, true)
-		c.draw_string(font_m, Vector2(rx2, ry2 + pip_s - 3.2), str(amt), HORIZONTAL_ALIGNMENT_CENTER, int(pip_s), 10, Color("#FF9E96") if is_short else Color.WHITE)
+		c.draw_string(font_m, Vector2(rx2, ry2 + pip_s - 3.2), str(amt), HORIZONTAL_ALIGNMENT_CENTER, int(pip_s), 15 if compact_hand else 10, Color("#FF9E96") if is_short else Color.WHITE)
 		rx2 -= (pip_s + 2.5)
 
 	# 5b. Live Hand Playability Top-Edge Hardware Signifier (STRICTLY in MatchView hand tray — never DeckBuilder!)
-	if in_hand_tray:
+	if compact_hand:
+		# Give the badge its own row below the costs, including four-cost cards.
+		var message := "ARMED" if selected else combat_badge_text
+		if not message.is_empty():
+			var ink := ThemePalette.SIGNAL_VOLT if selected or is_combat_ready() else ThemePalette.TEXT_MUTED
+			if play_state == "combat_counter_ready":
+				ink = ThemePalette.SIGNAL_RED
+			c.draw_rect(Rect2(5, 31, 88, 21), Color("#080B0F"), true)
+			c.draw_string(font_m, Vector2(5, 47), message, HORIZONTAL_ALIGNMENT_CENTER, 88, 13, ink)
+		elif play_state == "ready":
+			c.draw_rect(Rect2(30, 2, 12, 4), ThemePalette.SIGNAL_VOLT, true)
+	elif in_hand_tray:
 		if selected:
 			c.draw_rect(Rect2(30.0, 2.0, 38.0, 11.0), ThemePalette.SIGNAL_VOLT, true)
 			c.draw_string(font_m, Vector2(30.0, 10.2), "ARMED", HORIZONTAL_ALIGNMENT_CENTER, 38, 7, ThemePalette.BG_CARBON)
@@ -527,8 +552,8 @@ func _draw_card_graphics() -> void:
 		var mr_w := 24.0
 		var inner_w := w - pad_x * 2.0 - mr_w - gap * 3.0
 		var bw := floorf(inner_w / 3.0)
-		var bfsz := 13
-		var lfsz := 6
+		var bfsz := 18 if compact_hand else 13
+		var lfsz := 8 if compact_hand else 6
 		var x0 := pad_x
 		var x1 := x0 + bw + gap
 		var x2 := x1 + bw + gap
@@ -556,7 +581,7 @@ func _draw_card_graphics() -> void:
 		c.draw_rect(Rect2(bar_r.position.x, bar_r.position.y, bar_r.size.x, 2.2), b_accent, true)
 		c.draw_rect(bar_r, b_accent * Color(1, 1, 1, 0.65), false, 1.0)
 		var timing_text := CardText.action_label(card_data)
-		c.draw_string(font_m, Vector2(bar_r.position.x, bar_r.position.y + bar_r.size.y * 0.72), timing_text, HORIZONTAL_ALIGNMENT_CENTER, int(bar_r.size.x), 8, b_accent.lightened(0.15))
+		c.draw_string(font_m, Vector2(bar_r.position.x, bar_r.position.y + bar_r.size.y * 0.72), timing_text, HORIZONTAL_ALIGNMENT_CENTER, int(bar_r.size.x), 12 if compact_hand else 8, b_accent.lightened(0.15))
 
 
 func _has_point(point: Vector2) -> bool:
@@ -598,7 +623,14 @@ func _gui_input(event: InputEvent) -> void:
 			_touch_started = -1
 			if started < 0 or event.canceled or event.global_position.distance_to(_touch_origin) > TOUCH_SLOP:
 				return
-			inspect = Time.get_ticks_msec() - started >= TOUCH_HOLD_MS
+			var duration := Time.get_ticks_msec() - started
+			if OS.has_feature("web"):
+				# The shell records hardware event times before a slow frame can
+				# delay processing a release. Native builds use the engine clock.
+				var elapsed = JavaScriptBridge.get_interface("window").jadeTouchDuration
+				if elapsed != null and elapsed >= 0:
+					duration = int(elapsed)
+			inspect = duration >= TOUCH_HOLD_MS
 		elif not event.pressed or (not inspect and event.button_index != MOUSE_BUTTON_LEFT):
 			return
 		NoirAudio.play_sfx("click")

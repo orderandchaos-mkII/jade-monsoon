@@ -252,6 +252,7 @@ main, footer { position: relative; z-index: 2; }
   font-size: 15px;
   margin: 0;
 }
+.sec-desc a { color: var(--volt); text-decoration: underline; text-underline-offset: 3px; }
 .hatch-rule {
   height: 7px;
   width: 100%;
@@ -313,6 +314,11 @@ main, footer { position: relative; z-index: 2; }
   flex-wrap: wrap;
   gap: 12px;
   margin-bottom: 32px;
+}
+.hero-ctas .btn-lg {
+  flex: 1;
+  padding-inline: 12px;
+  font-size: clamp(17px, 1.5vw, 20px);
 }
 .hero-specs {
   display: grid;
@@ -887,12 +893,11 @@ main, footer { position: relative; z-index: 2; }
   color: var(--bone);
 }
 
-/* ---- SYSTEMS + INTERACTIVE LIFO COMBAT STACK ---- */
+/* ---- ROUND WALKTHROUGH ---- */
 .systems-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
   gap: 32px;
-  align-items: start;
 }
 .pillar-list {
   display: grid;
@@ -923,12 +928,17 @@ main, footer { position: relative; z-index: 2; }
   text-transform: uppercase;
 }
 .pillar p {
-  margin: 0;
-  font-size: 13.5px;
+  margin: 14px 0 0;
+  font-size: 15px;
   color: var(--muted);
 }
+.pillar kbd {
+  padding: 1px 4px;
+  border: 1px solid var(--line-bright);
+  color: var(--bone);
+  font: 700 12px var(--f-mono);
+}
 
-/* Interactive LIFO Stack Widget */
 .stack-sim {
   border: 1px solid var(--line-bright);
   border-top: 3px solid var(--red);
@@ -937,6 +947,7 @@ main, footer { position: relative; z-index: 2; }
 }
 .stack-top {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: 12px;
@@ -958,11 +969,30 @@ main, footer { position: relative; z-index: 2; }
   color: #ff9c96;
   letter-spacing: 0.08em;
 }
+.walkthrough-chapters {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+.walkthrough-chapters button {
+  flex: 1;
+  min-height: 40px;
+  background: var(--carbon);
+  color: var(--muted);
+  border: 1px solid var(--line-bright);
+  font: 700 11px var(--f-mono);
+}
+.walkthrough-chapters button:hover { color: var(--bone); }
+.walkthrough-chapters [aria-pressed="true"] {
+  color: var(--volt);
+  border-color: var(--volt);
+  background: rgba(200, 255, 46, 0.07);
+}
 .stack-items {
   display: flex;
   flex-direction: column;
   gap: 9px;
-  min-height: 228px;
+  min-height: 286px;
   margin-bottom: 16px;
 }
 .stack-item {
@@ -978,8 +1008,8 @@ main, footer { position: relative; z-index: 2; }
   background: rgba(200, 255, 46, 0.07);
 }
 .stack-item.countered {
-  opacity: 0.42;
   text-decoration: line-through;
+  color: var(--muted);
   border-left-color: var(--red);
 }
 .stack-item-hdr {
@@ -1005,10 +1035,11 @@ main, footer { position: relative; z-index: 2; }
   background: #050709;
   border: 1px solid var(--line);
   padding: 11px 13px;
-  min-height: 54px;
+  min-height: 80px;
   margin-bottom: 14px;
 }
 .stack-controls { display: flex; gap: 10px; }
+#stack-next-btn { flex: 1; }
 
 /* ---- COLLECT & FOOTER ---- */
 .collect-band {
@@ -1059,6 +1090,7 @@ footer {
 
 /* ---- Responsive ---- */
 @media (max-width: 1100px) {
+  .brand-tag { display: none; }
   .wasm-viewport:has(.wasm-cover) { aspect-ratio: auto; }
   .wasm-cover { position: relative; }
   .hero { grid-template-columns: 1fr; padding-top: 44px; min-height: auto; }
@@ -1067,26 +1099,39 @@ footer {
   .faction-stage { grid-template-columns: 1fr; }
   .faction-stage .holo-card-wrap { max-width: 300px; margin: 0 auto; width: 100%; }
 }
+@media (max-width: 900px) {
+  .nav-links { display: none; }
+}
 @media (max-width: 760px) {
   .topbar-inner { padding: 0 14px; height: 56px; gap: 10px; }
   .brand-name { font-size: 20px; white-space: nowrap; }
   .topbar .btn-volt { padding: 8px 12px; font-size: 14px; white-space: nowrap; }
-  .brand-tag, .nav-links { display: none; }
   .section { padding: 56px 16px; }
+  .idx-row { flex-wrap: wrap; gap: 6px 12px; }
   .wasm-cover { padding: 10px; }
   .wasm-cover-card { padding: 18px 14px; }
   .wasm-cover-card .btn-lg { white-space: normal; font-size: 16px; width: 100%; justify-content: center; }
   .wasm-pills { gap: 5px; margin: 12px 0; }
   .wasm-pill { font-size: 10px; }
   .hero { padding: 36px 16px 48px; }
+  .hero-ctas .btn-lg { flex-basis: 100%; }
   .hero-specs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .foil-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
   .faction-tabs { grid-template-columns: 1fr; }
   .fac-tab { border-right: none; border-bottom: 1px solid var(--line); }
   .pillar-list { grid-template-columns: 1fr; }
+  .pillar, .stack-sim { padding: 16px; }
+  .stack-top { align-items: start; flex-direction: column; gap: 6px; }
+  .stack-title { font-size: 23px; }
+  .stack-item { padding: 9px 10px; }
+  .stack-controls button { padding: 10px 12px; }
   .fac-meta-grid { grid-template-columns: 1fr; }
   .collect-band { grid-template-columns: 1fr; padding: 24px; }
   .pack-showcase { max-width: 240px; margin: 0 auto; width: 100%; }
+}
+
+@media (max-width: 460px) {
+  .stack-log { min-height: 111px; }
 }
 
 

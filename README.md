@@ -37,9 +37,9 @@ Each round starts with a sealed bid. Spend Manpower, Alloy, Juice or Resin for e
 
 During **Operations**, deploy cards, move, unload troops, lay smoke or use abilities. Each player can draw one extra card and develop one tactic per round. A Lab or Scientist allows more than one Tech attachment. During **Attacks**, commit armies to assaults or fire silos. A unit that moved can still attack. A unit that fired smoke or entered stealth must wait until next round.
 
-Press **P** to pass once. Two consecutive passes close the phase. If your opponent acts after you pass, you can act again. The first of two consecutive passers opens Attacks or chooses the first battle. Players alternate battle picks when there are multiple engagements. Only participants can choose private battles.
+Press **P** to pass once. If your opponent acts after you pass, you can act again. If they have already passed, the button changes to **End Operations** or **End Attacks**. Its second line tells you what happens next. Two consecutive passes close the phase. The first passer opens Attacks or gets the first battle pick. Players alternate battle picks when there are multiple engagements. Only participants can choose private battles.
 
-In skirmishes and multiplayer, **A** toggles **Auto Pass All**. **N** toggles **Auto Pass When No Actions** and keeps you in control whenever a legal order exists. Press the active button or key again to switch it off. Both modes reset at each phase change. Neither skips bidding or combat responses.
+Under **Auto Pass**, select **All** (**A**) to pass every turn or **If No Orders** (**N**) to pass only when you have no legal orders. An empty hand can still leave you with a move, ability, draw or attack. Select the active button or press its key again to switch it off. Both modes reset at each phase change. Neither skips bidding or combat responses. Practise both in round two of Field Bootcamp.
 
 During a battle, click or tap a highlighted card in your hand to play it. Dimmed cards are unavailable in the current window. You can still inspect them with a right-click or long press. Check your hand again after the dice roll, when new responses and Hero Fate become available. The last response on the stack resolves first.
 
@@ -97,7 +97,20 @@ For a two-peer loopback test, run `godot --headless --path . res://tests/TestP2P
 
 For visual checks, launch `tests/CaptureScreens.tscn` or `tests/PlaytestUI.tscn` at 1280 × 720 with a rendering display. Before taking screenshots, `CaptureScreens` checks all four foil styles at three angles. It fails if the foil changes pixels beyond the card face or disappears from the face.
 
-Set `SNAP_OUT_DIR` to choose the output directory. The default is a scene-specific folder under the OS cache. The optional `tests/PromoRecorder.tscn` uses `--fixed-fps 30` and writes 1920 × 1080 JPEG frames.
+Set `SNAP_OUT_DIR` to choose the output directory. The default is a scene-specific folder under the OS cache.
+
+### Refresh the launch trailer
+
+The recorder stages a bid, alternating orders, Auto Pass and two combat windows through the game UI. To replace the gameplay and closing titles, use the original trailer for the opening, HQ montage and audio track. The editor needs FFmpeg with `drawtext` and `libx264`.
+
+```sh
+mkdir -p build/trailer
+git show v0.10.0:docs/media/jade_monsoon_promo.mp4 > build/trailer/master.mp4
+SNAP_OUT_DIR="$PWD/build/trailer/frames" godot --path . --fixed-fps 30 res://tests/PromoRecorder.tscn
+python3 tools/build_trailer.py build/trailer/frames build/trailer/master.mp4 build/trailer/preview.mp4
+```
+
+Review the preview before copying it to `docs/media/jade_monsoon_promo.mp4`. The website uses the game version to refresh cached copies.
 
 ### Simulations
 

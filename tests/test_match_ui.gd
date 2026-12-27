@@ -512,6 +512,9 @@ func _check_auto_pass() -> void:
 	_check(auto.visible and not auto.all_button.button_pressed and not auto.empty_button.button_pressed, "Auto Pass starts off in Operations")
 	_check(auto.get_global_rect().end.x < _match._pass_button.get_global_rect().position.x
 		and _match._pass_button.get_global_rect().end.x <= 1280, "Both pass controls fit beside the manual pass at 1280")
+	_check(_match._pass_button.text == "[P]  PASS" and _match._pass_hint.text == "You open Attacks if they pass",
+		"The first pass explains the conditional initiative transfer")
+	await _check_pass_layout()
 	await _click(auto.all_button)
 	_match._process(0.1)
 	_check(auto.all_button.button_pressed and auto.passing() and st.active_player == 0, "All shows its active state before passing")
@@ -536,16 +539,18 @@ func _check_auto_pass() -> void:
 	_engine.execute_action(1, {"type": "PLAY_SUPPLY_DROP", "card_index": 0})
 	NetworkManager._push_views_to_all()
 	_match._process(1.0)
-	_check(st.active_player == 0 and st.last_passer == -1 and not auto.passing(), "No actions keeps control when a legal draw or deployment exists")
+	_check(st.active_player == 0 and st.last_passer == -1 and not auto.passing(), "If no orders keeps control when a legal draw or deployment exists")
+	_check(auto.empty_button.text == "[N] IF NO ORDERS" and auto._status.text == "AUTO PASS / THIS PHASE"
+		and _match._phase_sub_lbl.text == "ONE ORDER", "Conditional passing cannot be mistaken for an empty turn")
 	await _key(KEY_P)
 	_check(st.active_player == 1 and st.last_passer == 0 and auto.empty_button.button_pressed, "P passes once without changing the selected mode")
 	st.players[0].hand.clear()
 	st.players[0].deck.clear()
 	_engine.execute_action(1, {"type": "PLAY_SUPPLY_DROP", "card_index": 0})
 	NetworkManager._push_views_to_all()
-	_check(auto.passing() and _match._phase_sub_lbl.text == "NO ACTIONS", "An empty turn shows No actions before passing")
+	_check(auto.passing() and _match._phase_sub_lbl.text == "NO ORDERS", "An empty turn shows No orders before passing")
 	_match._process(1.0)
-	_check(st.active_player == 1 and st.order_phase == "operations", "No actions passes a turn with no order")
+	_check(st.active_player == 1 and st.order_phase == "operations", "If no orders passes a turn with no order")
 	_engine.execute_action(1, {"type": "PASS"})
 	NetworkManager._push_views_to_all()
 	_match._process(1.0)
@@ -559,3 +564,40 @@ func _check_auto_pass() -> void:
 	NetworkManager._push_views_to_all()
 	_match._process(1.0)
 	_check(st.round == 2 and st.phase == "initiative_bid" and not auto.visible and not auto.empty_button.button_pressed, "No setting carries through upkeep or into the new bid")
+	_check(_match._pass_hint.text.is_empty(), "Pass advice clears before bidding")
+
+
+func _check_pass_layout() -> void:
+	var original := _match.view
+	var preview := original.duplicate()
+	preview.last_passer = 1
+	_match.apply_view(preview)
+	await _settle()
+	_check(_match._pass_button.text == "[P]  END OPERATIONS" and _match._pass_hint.text == "Opponent opens Attacks",
+		"A second pass names the phase and next commander")
+	preview.order_phase = "attacks"
+	_match.apply_view(preview)
+	_check(_match._pass_button.text == "[P]  END ATTACKS" and _match._pass_hint.text.contains("Upkeep"),
+		"Attacks with no visible fights points to upkeep")
+	# Only project battles visible to this player. Another player's private
+	# enclave cannot be inferred from their choice of battle order.
+	var choice := {"defender_idx": 1}
+	preview.contested_battles = [choice, choice]
+	_match._refresh_pass_button()
+	_check(_match._pass_hint.text == "Opponent picks first battle", "Multiple shared fights explain battle priority")
+	preview.contested_battles = [choice, {"defender_idx": -1}]
+	_match._refresh_pass_button()
+	_check(not _match._pass_hint.text.contains("Opponent"), "A private battle does not promise the opponent a choice")
+	_match.apply_view(original)
+	for resolution in [Vector2i(640, 360), Vector2i(844, 390), Vector2i(1280, 720)]:
+		get_tree().root.size = resolution
+		await _settle()
+		var compact: bool = resolution.y < 585
+		var auto := _match._auto_pass
+		_check(auto.vertical != compact and _match._hand_dock._hand_cards[0].compact_hand == compact,
+			"Hand and Auto Pass adapt to %s" % resolution)
+		_check(auto.empty_button.size.y >= (44 if compact else 26)
+			and auto.get_global_rect().end.x <= _match._pass_button.get_global_rect().position.x
+			and _match._hud.size.x <= _match.size.x + 1
+			and _match._pass_button.get_global_rect().encloses(_match._pass_hint.get_global_rect()),
+			"Pass controls fit the top bar at %s" % resolution)

@@ -37,6 +37,25 @@ async function checkBootFailures(browser) {
   await page.goto(site + 'play/index.html');
   assert.equal(await page.locator('#status-text').innerText(), 'BOOT INTERRUPTED');
   assert.match(await page.locator('#status-err').innerText(), /WebAssembly is not available/);
+  // This shell has no engine listeners. Replay a tap, a hold and a cancelled
+  // gesture in one frame to verify input timing independent of rendering.
+  const durations = await page.locator('#canvas').evaluate(canvas => {
+    const send = (kind, ms) => {
+      const event = new Event(kind);
+      Object.defineProperty(event, 'timeStamp', { value: ms });
+      Object.defineProperty(event, 'touches', { value: kind === 'touchstart' ? [{}] : [] });
+      canvas.dispatchEvent(event);
+      return window.jadeTouchDuration;
+    };
+    send('touchstart', 120);
+    const tap = send('touchend', 135);
+    send('touchstart', 200);
+    const hold = send('touchend', 800);
+    send('touchstart', 900);
+    send('touchcancel', 920);
+    return [tap, hold, send('touchend', 930)];
+  });
+  assert.deepEqual(durations, [15, 600, -1]);
   await page.close();
 }
 
@@ -96,7 +115,9 @@ async function checkShowcase(page) {
   const project = require('node:fs').readFileSync(require.resolve('../project.godot'), 'utf8');
   const version = project.match(/^config\/version="([^"]+)"$/m)[1];
   assert.ok((await page.locator('#wasm-cover .idx-pill').innerText()).includes('V' + version));
+  assert.equal(await page.locator('#hero-video source').getAttribute('src'), 'media/jade_monsoon_promo.mp4?v=' + version);
   const cards = require('../data/cards.json').cards;
+  assert.equal(await page.locator('.hero-specs .spec-v').last().textContent(), String(cards.length));
   const { factions } = require('../data/factions.json');
   const tabs = page.getByRole('tab');
   assert.equal(await tabs.count(), factions.length);
@@ -114,10 +135,33 @@ async function checkShowcase(page) {
   }
   await page.keyboard.press('Home');
   assert.equal(await tabs.first().getAttribute('aria-selected'), 'true');
-  await page.locator('#stack-next-btn').click();
-  assert.match(await page.locator('#stack-items').textContent(), /2\/2\/3/);
+  const next = page.locator('#stack-next-btn');
+  const items = page.locator('#stack-items');
+  const combat = page.locator('#combat-demo');
+  assert.match(await items.textContent(), /MOVE A SQUAD/);
+  await next.click();
+  assert.match(await items.textContent(), /\[P\] PASS.*YOU CAN STILL ACT/s);
+  await next.click();
+  assert.match(await items.textContent(), /\[A\] ALL.*\[P\] END OPERATIONS.*TAKE INITIATIVE/s);
+  await next.click();
+  assert.match(await items.textContent(), /\[N\] IF NO ORDERS/);
+  assert.match(await page.locator('#stack-log').textContent(), /\[P\] END ATTACKS/);
+  await next.click();
+  assert.equal(await combat.getAttribute('aria-pressed'), 'true');
+  await next.click();
+  assert.match(await items.textContent(), /ZERO-DAY OVERRIDE.*2\/2\/3/s);
+  await next.click();
+  assert.equal(await items.locator('.stack-item').count(), 3);
+  await next.click();
+  assert.match(await items.locator('.countered').textContent(), /ZERO-DAY OVERRIDE/);
+  await next.click();
+  assert.match(await items.textContent(), /HALLUCINOGENIC MIST/);
+  await next.click();
+  assert.equal(await page.locator('#orders-demo').getAttribute('aria-pressed'), 'true');
+  await combat.click();
+  assert.equal(await items.locator('.stack-item').count(), 1);
   await page.locator('#stack-reset-btn').click();
-  assert.equal(await page.locator('.stack-item').count(), 1);
+  assert.match(await items.textContent(), /MOVE A SQUAD/);
 }
 
 async function run() {

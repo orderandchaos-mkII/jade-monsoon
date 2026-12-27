@@ -18,6 +18,8 @@ var _tactic_dev_sub: Label
 var _tray_bg: Control
 var _tray_status_lbl: Label
 var _hand_stage: Control
+var _compact := false
+var _inspect_hint: Label
 var _hand_cards: Array[CardWidget] = []
 var _hand_card_centers: Array[float] = []
 var count_label: Label
@@ -79,6 +81,7 @@ func _ready() -> void:
 	tray_hdr.add_child(_tray_status_lbl)
 
 	var inspect_hint := Label.new()
+	_inspect_hint = inspect_hint
 	inspect_hint.text = "HOLD TO INSPECT" if DisplayServer.is_touchscreen_available() else "RIGHT-CLICK TO INSPECT"
 	inspect_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ThemePalette.style_mono_label(inspect_hint, 9, ThemePalette.TEXT_MUTED)
@@ -302,6 +305,9 @@ func refresh(view: Dictionary, selection: int, intel_rounds: int) -> void:
 	var me: Dictionary = view["players"][viewer]
 	var my_turn := str(view["phase"]) == "action" and int(view["active_player"]) == viewer
 	var options: Dictionary = view.get("order_options", {}).get("verbs", {})
+	if NetworkManager.is_tutorial_active():
+		var allowed: String = NetworkManager.tutorial.get_current_step().get("allowed", {}).get("type", "")
+		options = {allowed: true} if options.has(allowed) else {}
 	draw_button.disabled = not my_turn or not options.has("DRAW_CARD")
 	if int(me.get("deck_count", 0)) <= 0:
 		draw_button.text = "DECK EMPTY"
@@ -343,6 +349,18 @@ func refresh(view: Dictionary, selection: int, intel_rounds: int) -> void:
 		_coalition_pips_box.add_child(pip)
 
 	show_selection(view, selection)
+
+
+func set_compact(compact: bool) -> void:
+	if compact == _compact:
+		return
+	_compact = compact
+	_tray_status_lbl.add_theme_font_size_override("font_size", 14 if compact else 10)
+	_inspect_hint.add_theme_font_size_override("font_size", 13 if compact else 9)
+	draw_button.add_theme_font_size_override("font_size", 15 if compact else 11)
+	_tactic_dev_title.add_theme_font_size_override("font_size", 16 if compact else 13)
+	for card in _hand_cards:
+		card.compact_hand = compact
 
 
 func find_card(card_id: String) -> Control:
@@ -387,6 +405,9 @@ func show_selection(view: Dictionary, selection: int) -> void:
 		removed.queue_free()
 	var res: Dictionary = me.get("resources", {})
 	var playable: Dictionary = view.get("order_options", {}).get("cards", {})
+	if my_turn and NetworkManager.is_tutorial_active():
+		var lesson_card: String = NetworkManager.tutorial.get_current_step().get("allowed", {}).get("card_id", "")
+		playable = {lesson_card: true} if playable.has(lesson_card) else {}
 	var ready_cnt: int = 0
 	var combat_counter_wait_cnt: int = 0
 
@@ -462,6 +483,7 @@ func show_selection(view: Dictionary, selection: int) -> void:
 		relayout = true
 		var cw := CardWidget.new()
 		cw.in_hand_tray = true
+		cw.compact_hand = _compact
 		cw.play_state = pstate
 		cw.combat_badge_text = cbadge
 		cw.missing_res = miss
@@ -498,13 +520,17 @@ func show_selection(view: Dictionary, selection: int) -> void:
 	else:
 		if _selected_hand_idx >= 0 and _selected_hand_idx < hand.size():
 			var sc: Dictionary = hand[_selected_hand_idx]
-			_tray_status_lbl.text = "SELECTED: %s — CLICK HIGHLIGHTED HEX" % str(sc.get("name", "")).to_upper()
+			var confirm: bool = sc.get("card_type") == "event" and sc.get("timing") in ["action_or_pre", "action_op"]
+			var instruction := "SELECT AGAIN OR CHOOSE HQ" if confirm else "CHOOSE HIGHLIGHTED HEX"
+			_tray_status_lbl.text = "%s  /  %s" % [str(sc.get("name", "")).to_upper(), instruction]
 			_tray_status_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_VOLT)
 		elif phase == "initiative_bid":
 			_tray_status_lbl.text = "OPENING HAND PREVIEW"
 			_tray_status_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_AMBER)
 		elif my_turn and not view.get("order_options", {}).get("can_act", true):
-			_tray_status_lbl.text = "NO ORDERS AVAILABLE  /  [P] PASS"
+			_tray_status_lbl.text = "NO ORDERS AVAILABLE"
+			if not NetworkManager.is_tutorial_active():
+				_tray_status_lbl.text += "  /  [P] " + ("END " + str(view.order_phase).to_upper() if int(view.last_passer) >= 0 else "PASS")
 			_tray_status_lbl.add_theme_color_override("font_color", ThemePalette.TEXT_MUTED)
 		elif my_turn and view.order_phase == "attacks":
 			var verbs: Dictionary = view.order_options.verbs
@@ -515,6 +541,9 @@ func show_selection(view: Dictionary, selection: int) -> void:
 			else:
 				_tray_status_lbl.text = "SELECT AN ARMY OR SILO"
 			_tray_status_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_AMBER)
+		elif my_turn and NetworkManager.is_tutorial_active() and ready_cnt == 0:
+			_tray_status_lbl.text = "FOLLOW THE HIGHLIGHTED STEP"
+			_tray_status_lbl.add_theme_color_override("font_color", ThemePalette.TEXT_MUTED)
 		elif my_turn:
 			_tray_status_lbl.text = "%d PLAYABLE" % ready_cnt
 			_tray_status_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_VOLT if ready_cnt > 0 else ThemePalette.TEXT_MUTED)

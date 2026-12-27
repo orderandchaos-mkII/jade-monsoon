@@ -170,15 +170,33 @@ static func action_label(card: Dictionary) -> String:
 	return "OPERATIONS"
 
 
-## Compact card names share a fixed-height strip. Reduce the size for long
-## names and condense only the remaining overflow so no title loses its ending.
+## Split a phone-sized card title once at a word boundary. Automatic wrapping
+## may trim the second line at fractional canvas scales.
+static func fit_hand_title(line: Label, font: Font) -> void:
+	var best := line.text
+	var width := font.get_string_size(best, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
+	if width > line.size.x:
+		for i in line.text.length():
+			if line.text[i] != " ":
+				continue
+			var title := line.text.left(i) + "\n" + line.text.substr(i + 1)
+			var longest := font.get_multiline_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
+			if longest < width:
+				best = title
+				width = longest
+	line.text = best
+	line.add_theme_constant_override("line_spacing", -3)
+	fit_line(line, font, 18, 14)
+
+
+## Reduce the size for long names and condense only the remaining overflow.
 static func fit_line(line: Label, font: Font, preferred: int, minimum: int) -> void:
 	var width := line.size.x
 	var font_size := preferred
-	var measured := font.get_string_size(line.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	var measured := font.get_multiline_string_size(line.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 	while measured > width and font_size > minimum:
 		font_size -= 1
-		measured = font.get_string_size(line.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+		measured = font.get_multiline_string_size(line.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 	line.add_theme_font_override("font", font)
 	line.add_theme_font_size_override("font_size", font_size)
 	if measured > width:

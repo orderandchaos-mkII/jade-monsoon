@@ -167,18 +167,18 @@
     {
       "id": "adv_06_end_r1",
       "tag": "06 // OPERATIONS",
-      "headline": "PASS TO FINISH OPERATIONS",
+      "headline": "END OPERATIONS",
       "body": "You hold [3,1] and [3,3] against the enemy’s [3,2]. They passed, so pressing P ends Operations and gives them the first turn in Attacks.",
       "allowed": { "type": "PASS" },
-      "reject_hint": "Click PASS at the top right or press P."
+      "reject_hint": "Click END OPERATIONS at the top right or press P."
     },
     {
       "id": "adv_pass_attacks",
       "tag": "07 // ATTACKS",
       "headline": "HOLD THE GROVES",
-      "body": "Leave the enemy alone this round. Pass again to enter upkeep with two Groves against one. The difference earns you 1 VP.",
+      "body": "Choose END ATTACKS or press P to enter upkeep with two Groves against one. The difference earns you 1 VP.",
       "allowed": { "type": "PASS" },
-      "reject_hint": "Click PASS at the top right or press P."
+      "reject_hint": "Click END ATTACKS at the top right or press P."
     },
     {
       "id": "adv_07_bid_r2",
@@ -207,10 +207,10 @@
     {
       "id": "adv_pass_operations",
       "tag": "11 // OPERATIONS",
-      "headline": "PASS TO OPEN ATTACKS",
+      "headline": "END OPERATIONS TO OPEN ATTACKS",
       "body": "Both of your units are in range. Press P to finish Operations. In Attacks, commit one unit at a time. A pass from your opponent still lets you add a second attacker.",
       "allowed": { "type": "PASS" },
-      "reject_hint": "Click PASS at the top right or press P."
+      "reject_hint": "Click END OPERATIONS at the top right or press P."
     },
     {
       "id": "adv_10_siege_hq",
@@ -231,10 +231,10 @@
     {
       "id": "adv_12_end_r2",
       "tag": "14 // EXECUTE DECAPITATION STRIKE",
-      "headline": "PASS TO OPEN THE HQ SIEGE",
+      "headline": "END ATTACKS TO OPEN THE HQ SIEGE",
       "body": "The Crawler and Rotor-Skiff are committed to HQ [5,2]. Your opponent passed. Press P to finish Attacks and open the siege.",
       "allowed": { "type": "PASS" },
-      "reject_hint": "Click PASS at the top right or press P."
+      "reject_hint": "Click END ATTACKS at the top right or press P."
     },
     {
       "id": "adv_13_hq_kill",

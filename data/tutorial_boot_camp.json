@@ -173,18 +173,18 @@
     {
       "id": "r1_end_phase",
       "tag": "08 // OPERATIONS",
-      "headline": "PASS TO FINISH OPERATIONS",
-      "body": "Your opponent just passed. Two passes in a row end a phase. Press P to end Operations. The first player to pass opens Attacks.",
+      "headline": "END OPERATIONS WITH A SECOND PASS",
+      "body": "Your opponent just passed. Two consecutive passes end a phase. Choose END OPERATIONS or press P. The first player to pass opens Attacks.",
       "allowed": { "type": "PASS" },
-      "reject_hint": "Click PASS at the top right or press P."
+      "reject_hint": "Click END OPERATIONS at the top right or press P."
     },
     {
       "id": "r1_pass_attacks",
       "tag": "09 // UPKEEP & VP CONTROL",
       "headline": "HOLD FIRE AND PASS",
-      "body": "The enemy passed again. Save your attack for round two. Press P to enter upkeep. The enemy scores 1 VP for holding [3,2]. Your HQ and Collector pay 2 MP, 5 AL, 2 JU and 1 RS.",
+      "body": "The enemy passed again. Save your attack for round two. Choose END ATTACKS or press P to enter upkeep. They score 1 VP for [3,2]. Your HQ and Collector pay 2 MP, 5 AL, 2 JU and 1 RS.",
       "allowed": { "type": "PASS" },
-      "reject_hint": "Click PASS at the top right or press P."
+      "reject_hint": "Click END ATTACKS at the top right or press P."
     },
     {
       "id": "r2_bid",
@@ -196,27 +196,27 @@
     },
     {
       "id": "r2_pass_operations",
-      "tag": "11 // CHANGE PHASE",
-      "headline": "PASS TO OFFER THE FIRST ORDER",
-      "body": "You are already in range. Press P. If the opponent gives an order, you can act again. If they pass, you open Attacks. In a full match, A passes every turn and N passes only when you have no orders. Both reset each phase.",
-      "allowed": { "type": "PASS" },
-      "reject_hint": "Click PASS at the top right or press P."
+      "tag": "11 // AUTO PASS",
+      "headline": "PASS ALL REMAINING OPERATIONS",
+      "body": "You still have orders, but the Barge is in range. Choose [A] ALL to pass every turn until Attacks. Press A again to cancel before a pass goes through.",
+      "allowed": { "type": "PASS", "auto_pass": "all" },
+      "reject_hint": "Click [A] ALL or press A to pass the rest of Operations."
     },
     {
       "id": "r2_assault",
       "tag": "12 // CONTEST THE VP GROVE",
       "headline": "ATTACK ENEMY ON RESIN GROVE [3,2]",
-      "body": "Click your army on [2,2], then click the enemy holding Resin Grove [3,2] to stage a Contested Battle! Taking [3,2] stops their VP income and flips +1 VP/R to you.",
+      "body": "Auto Pass resets each phase. You passed first, so you open Attacks. Click your army on [2,2], then the enemy on [3,2]. Capturing the Grove shifts 1 VP per round to you.",
       "allowed": { "type": "STAGE_ATTACK", "from_key": "2,2", "target_key": "3,2" },
       "reject_hint": "Click your army on [2,2], then click the enemy hex [3,2] to stage the assault."
     },
     {
       "id": "r2_end_phase",
-      "tag": "13 // OPEN BATTLE ARENA",
-      "headline": "PASS TO RESOLVE THE ASSAULT",
-      "body": "Your assault is committed. The enemy passed. Press P to enter combat. Battle cards and Hero Fate have their own response windows.",
-      "allowed": { "type": "PASS" },
-      "reject_hint": "Click PASS at the top right or press P."
+      "tag": "13 // AUTO PASS",
+      "headline": "PASS ONLY WHEN OUT OF ORDERS",
+      "body": "Your only attacker is committed. Choose [N] IF NO ORDERS. It passes only when you have no legal orders this phase. Press N again to cancel. You still choose your battle cards and Hero Fate.",
+      "allowed": { "type": "PASS", "auto_pass": "if_no_orders" },
+      "reject_hint": "Click [N] IF NO ORDERS or press N to pass into combat."
     },
     {
       "id": "c_pre_roll",

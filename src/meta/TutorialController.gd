@@ -302,6 +302,17 @@ func _resolve_enemy_combat_response(engine: MatchEngine, responses: Array) -> Di
 # LIVE DYNAMIC UI HIGHLIGHT TARGET CALCULATOR
 # ------------------------------------------------------------------------------
 
+## Auto Pass is a local control. Both lessons still advance only after the
+## engine accepts the player's PASS, so cancelling never consumes a step.
+func auto_pass_lesson(view: Dictionary) -> String:
+	if view.get("phase") != "action" or view.active_player != view.viewer:
+		return ""
+	var lesson := str(get_current_step().get("allowed", {}).get("auto_pass", ""))
+	if lesson == "all" or (lesson == "if_no_orders" and not view.get("order_options", {}).get("can_act", true)):
+		return lesson
+	return ""
+
+
 func compute_ui_directive(view: Dictionary, selected_card_id: String, selected_army_key: String, bid_vals: Dictionary, inspected_hex_key: String = "") -> Dictionary:
 	# Returns exact highlight instruction for MatchView / HexBoardView / TutorialOverlay!
 	if not active or completed or view.is_empty():
@@ -415,8 +426,21 @@ func compute_ui_directive(view: Dictionary, selected_card_id: String, selected_a
 				out["action_badge"] = "2. CLICK HIGHLIGHTED HEX [%s]" % tk
 
 		"PASS":
-			out["highlight_kind"] = "pass_order"
-			out["action_badge"] = "CLICK PASS OR PRESS [P]"
+			var lesson := auto_pass_lesson(view)
+			if lesson == "all":
+				out["highlight_kind"] = "auto_pass_all"
+				out["action_badge"] = "CLICK [A] ALL OR PRESS A"
+			elif lesson == "if_no_orders":
+				out["highlight_kind"] = "auto_pass_empty"
+				out["action_badge"] = "CLICK [N] IF NO ORDERS OR PRESS N"
+			else:
+				var label := "PASS" if int(view.get("last_passer", -1)) < 0 else "END " + str(view.order_phase).to_upper()
+				out["highlight_kind"] = "pass_order"
+				out["action_badge"] = "CLICK %s OR PRESS [P]" % label
+				if allowed.has("auto_pass"):
+					# A changed scenario may still have an order available.
+					out["headline"] = "PASS TO RESOLVE THE ASSAULT"
+					out["body"] = "Conditional Auto Pass waits for an empty turn. Press P to pass this turn yourself."
 
 		"COMBAT_RESPONSE":
 			var ch := str(allowed.get("choice", "pass"))

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>JADE MONSOON — Collectible Hex Wardeck Strategy | Playable WebAssembly Demo</title>
-  <meta name="description" content="Build 1–3 faction coalitions across {{CARD_COUNT}} cards, bid resources in secret, and battle across a true two-window LIFO combat stack on Vespera-IV. Play the live WebAssembly demo in your browser.">
+  <meta name="description" content="Build a wardeck from {{CARD_COUNT}} cards, bid for initiative and alternate orders in a two-player hex strategy game. Play Jade Monsoon in your browser.">
   <meta property="og:title" content="JADE MONSOON — Collectible Hex Wardeck Strategy">
   <meta property="og:description" content="5 factions, {{CARD_COUNT}} cards, 3D Sunpillar holographic foils, and LIFO combat stacks. Play the WebAssembly demo right in your browser.">
   <meta property="og:image" content="media/hero_poster.jpg">
@@ -26,7 +26,7 @@
         <a href="#play">PLAY DEMO</a>
         <a href="#foils">3D FOILS</a>
         <a href="#factions">FACTIONS</a>
-        <a href="#systems">COMBAT STACK</a>
+        <a href="#systems">HOW TO PLAY</a>
         <a href="https://github.com/orderandchaos-mkII/jade-monsoon" target="_blank" rel="noopener">GITHUB ↗</a>
       </nav>
       <a href="#play" id="top-play-demo" class="btn-volt">▶ PLAY WASM DEMO</a>
@@ -49,7 +49,7 @@
           <div class="hatch-rule"></div>
           <div class="hero-sub">COLLECTIBLE HEX WARDECK STRATEGY · 1–3 FACTION COALITIONS</div>
           <p class="hero-copy">
-            Bring your own 200-point coalition wardeck to a 45–90 minute hex theater. Bid scarce resources in secret for initiative, anchor supply lines with Forward Outposts, and outplay your opponent across a true two-window LIFO combat stack.
+            Capture the Amber-Resin Groves or destroy the enemy HQ. Bring a 200-point wardeck to Vespera-IV, bid for the first move and take turns giving one order at a time.
           </p>
           <div class="hero-ctas">
             <a href="#play" id="hero-play-demo" class="btn-volt btn-lg">01 // PLAY LIVE WASM DEMO</a>
@@ -65,12 +65,12 @@
 
         <div class="monitor-frame">
           <div class="monitor-bar">
-            <span><span class="live-dot"></span>LAUNCH TRAILER // 1080P 60FPS · 128 BPM</span>
-            <span>00:58 // STEREO AAC</span>
+            <span><span class="live-dot"></span>LAUNCH TRAILER</span>
+            <span>VESPERA-IV // FIELD FOOTAGE</span>
           </div>
           <div class="video-stage">
             <video id="hero-video" preload="metadata" playsinline poster="media/hero_poster.webp">
-              <source src="media/jade_monsoon_promo.mp4" type="video/mp4">
+              <source src="media/jade_monsoon_promo.mp4?v={{GAME_VERSION}}" type="video/mp4">
             </video>
             <button type="button" id="hero-play-btn" class="video-overlay-play" aria-label="Play Launch Trailer with Sound">
               <span class="play-diamond">▶</span>
@@ -92,7 +92,7 @@
           <h2 class="sec-title">PLAY THE FULL DEMO IN YOUR BROWSER</h2>
         </div>
         <p class="sec-desc">
-          Runs natively via single-threaded WebAssembly on GitHub Pages. Rip your 3 free Welcome Supply Drops, forge 3D Sunpillar Foils, assemble a 1–3 faction coalition, and battle the Tactical AI right here.
+          Try both Auto Pass modes in Field Bootcamp or challenge the AI in a solo skirmish. New commanders get three free Supply Drops. <a href="#systems">Walk through a round ↓</a>
         </p>
       </div>
 
@@ -155,10 +155,10 @@
             <span class="idx-pill amber">03 // COALITION ARCHITECT</span>
             <span class="idx-meta">MONO · DUAL · TRI-FACTION WARDECKS + NEUTRAL MERCENARIES</span>
           </div>
-          <h2 class="sec-title">FIVE FACTIONS. INFINITE COALITIONS.</h2>
+          <h2 class="sec-title">BUILD YOUR COALITION</h2>
         </div>
         <p class="sec-desc">
-          Choose one faction for an extra initiative die, two for Gold Coalition cards and primary Tier III units, or three for a wider choice of Tier I and II cards. Mercenaries can join any coalition.
+          Take one HQ and 30–45 other cards, up to three copies each or one per Unique. One faction gets an extra initiative die. Two keep Tier III for the primary faction. Three draw from Tiers I and II. Gold cards need both named factions.
         </p>
       </div>
 
@@ -183,54 +183,58 @@
       <div class="faction-stage" id="faction-stage" role="tabpanel" tabindex="0"></div>
     </section>
 
-    <!-- SECTION 04: TACTICAL ARCHITECTURE + INTERACTIVE LIFO STACK -->
+    <!-- SECTION 04: ROUND WALKTHROUGH -->
     <section class="section" id="systems">
       <div class="sec-head">
         <div>
           <div class="idx-row">
-            <span class="idx-pill red">04 // COMBAT ARCHITECTURE</span>
-            <span class="idx-meta">DEFERRED STAGED ASSAULTS · 2-WINDOW LIFO PRIORITY</span>
+            <span class="idx-pill red">04 // HOW TO PLAY</span>
+            <span class="idx-meta">INITIATIVE · OPERATIONS · ATTACKS · COMBAT</span>
           </div>
-          <h2 class="sec-title">HEX WARFARE MEETS THE LIFO STACK</h2>
+          <h2 class="sec-title">HOW A ROUND WORKS</h2>
         </div>
         <p class="sec-desc">
-          Alternate one order at a time. Deploy, move and use abilities during Operations. Commit armies and fire silos during Attacks. Two consecutive passes end each phase. In combat, the last response played resolves first.
+          At upkeep, score one victory point for each extra grove you hold. If you hold three and your rival holds one, you score two. Reach the map’s target or destroy the enemy HQ to win.
         </p>
       </div>
 
       <div class="systems-grid">
         <div class="pillar-list">
           <article class="pillar">
-            <div class="pillar-num">SYS // 01</div>
-            <h3>SECRET INITIATIVE BIDDING</h3>
-            <p>Bid Manpower, Alloy, Juice or Resin in secret to roll up to eight dice. The winner opens Operations. The first of two consecutive passers opens Attacks or chooses the first battle.</p>
+            <div class="pillar-num">01 // INITIATIVE</div>
+            <h3>BID FOR THE FIRST MOVE</h3>
+            <p>Secretly spend Manpower, Alloy, Juice or Resin for extra dice, up to eight total. The winner of the roll opens Operations.</p>
           </article>
           <article class="pillar cyan">
-            <div class="pillar-num">SYS // 02</div>
-            <h3>FORWARD OUTPOSTS &amp; SUPPLY</h3>
-            <p>Advance a unit at least two hexes from HQ to build an adjacent outpost. Extend your supply lines, deploy reinforcements and hold the Amber-Resin Groves.</p>
+            <div class="pillar-num">02 // ORDERS</div>
+            <h3>TAKE TURNS</h3>
+            <p>Alternate single orders. Deploy, move or use an ability during Operations. In Attacks, commit armies or fire silos. A squad that moved can still attack.</p>
           </article>
           <article class="pillar amber">
-            <div class="pillar-num">SYS // 03</div>
-            <h3>200-POINT WARDECKS</h3>
-            <p>Build a standard deck with 30–45 cards and a separate HQ. Include up to three copies of each card and one of each Unique. Share your deck with a JM1 code.</p>
+            <div class="pillar-num">03 // PASSING</div>
+            <h3>PASS ONCE</h3>
+            <p>Press <kbd>P</kbd> to pass. If your rival acts, you can act again. Two passes in a row end the phase. The first passer opens Attacks or picks the first battle. Alternate picks after that.</p>
           </article>
           <article class="pillar red">
-            <div class="pillar-num">SYS // 04</div>
-            <h3>DISTILLED NEURAL AI &amp; P2P</h3>
-            <p>Play the embedded neural or heuristic AI in your browser. On desktop, host a match over LAN or invite a friend by IP address.</p>
+            <div class="pillar-num">04 // AUTO PASS</div>
+            <h3>CHOOSE WHEN TO PASS</h3>
+            <p>Choose <kbd>A</kbd> All to pass every turn or <kbd>N</kbd> If No Orders to pass only when you have no legal orders. Select the same control again to stop. Both modes reset each phase.</p>
           </article>
         </div>
 
-        <aside class="stack-sim" aria-label="Interactive LIFO Combat Stack Demo">
+        <aside class="stack-sim" aria-label="Interactive round walkthrough">
           <div class="stack-top">
-            <h3 class="stack-title">INTERACTIVE LIFO STACK</h3>
-            <span class="stack-window-tag" id="stack-window">WINDOW 1 // PRE-COMBAT</span>
+            <h3 class="stack-title">GROVE ASSAULT</h3>
+            <span class="stack-window-tag" id="stack-window">OPERATIONS</span>
+          </div>
+          <div class="walkthrough-chapters" role="group" aria-label="Jump to a phase">
+            <button type="button" id="orders-demo" aria-pressed="true">01 // ORDERS</button>
+            <button type="button" id="combat-demo" aria-pressed="false">02 // COMBAT STACK</button>
           </div>
           <div class="stack-items" id="stack-items"></div>
-          <div class="stack-log" id="stack-log" aria-live="polite"></div>
+          <div class="stack-log" id="stack-log" aria-live="polite" aria-atomic="true"></div>
           <div class="stack-controls">
-            <button type="button" class="btn-volt" id="stack-next-btn" style="flex:1">STEP 2/5 // ADVANCE STACK ▶</button>
+            <button type="button" class="btn-volt" id="stack-next-btn">NEXT STEP ▶</button>
             <button type="button" class="btn-ghost" id="stack-reset-btn">RESET</button>
           </div>
         </aside>

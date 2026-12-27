@@ -148,7 +148,13 @@ func _run() -> void:
 	await _snap("06_match_board.png")
 	var auto = main_inst._current_screen._auto_pass
 	auto.empty_button.pressed.emit()
-	await _snap("06b_no_actions.png")
+	await _snap("06b_if_no_orders.png")
+	var original_size := get_window().size
+	get_window().size = Vector2i(844, 390)
+	await get_tree().create_timer(0.15).timeout
+	await _snap("06b_phone.png")
+	get_window().size = original_size
+	await get_tree().create_timer(0.15).timeout
 	auto.all_button.pressed.emit()
 	await _snap("06c_pass_all.png")
 	auto.all_button.pressed.emit()
@@ -338,14 +344,24 @@ func _run_tutorial_snaps(main_inst: Node) -> void:
 			a_tut = aid
 			break
 	order.call({"type": "MOVE_ARMY", "army_id": a_tut, "target_key": "2,2"})
+	await _snap("20a_end_operations.png")
 	order.call({"type": "PASS"}) # Operations
 	order.call({"type": "PASS"}) # Attacks
 	order.call({"type": "BID_INITIATIVE", "bid": {}})
-	order.call({"type": "PASS"})
+	var auto := mv_t._auto_pass
+	await _snap("20b_practice_all.png")
+	auto.all_button.pressed.emit()
+	auto.advance(1.0)
+	NetworkManager._step_solo_ai(100.0)
+	NetworkManager._ai_timer = 99.0
 	order.call({"type": "STAGE_ATTACK", "army_id": a_tut, "target_key": "3,2"})
-	order.call({"type": "PASS"})
+	await _snap("20c_practice_if_no_orders.png")
+	auto.empty_button.pressed.emit()
+	auto.advance(1.0)
+	NetworkManager._step_solo_ai(100.0)
+	NetworkManager._ai_timer = 99.0
 	await get_tree().create_timer(0.25).timeout
-	await _snap("20b_tutorial_combat_pre.png")
+	await _snap("20d_tutorial_combat_pre.png")
 
 	order.call({"type": "COMBAT_RESPONSE", "choice": "pass"})
 	await get_tree().create_timer(0.32).timeout

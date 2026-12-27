@@ -1,4 +1,4 @@
-extends VBoxContainer
+extends BoxContainer
 
 ## A local preference for this player's current Operations or Attacks phase.
 ## Only individual, turn-stamped passes ever go over the wire.
@@ -23,7 +23,8 @@ var _empty := false
 
 
 func _ready() -> void:
-	custom_minimum_size.x = 170
+	vertical = true
+	custom_minimum_size.x = 188
 	alignment = BoxContainer.ALIGNMENT_CENTER
 	add_theme_constant_override("separation", 3)
 	var header := HBoxContainer.new()
@@ -35,17 +36,29 @@ func _ready() -> void:
 	_icon.draw.connect(_draw_icon)
 	header.add_child(_icon)
 	_status = Label.new()
-	ThemePalette.style_mono_label(_status, 9, ThemePalette.TEXT_MUTED, true)
+	ThemePalette.style_mono_label(_status, 10, ThemePalette.TEXT_MUTED, true)
 	header.add_child(_status)
 	var buttons := HBoxContainer.new()
+	buttons.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	buttons.add_theme_constant_override("separation", 4)
 	add_child(buttons)
-	all_button = _button("[A] ALL", Mode.ALL, "Pass every turn for the rest of this phase. Press A again to stop.")
-	empty_button = _button("[N] NO ACTIONS", Mode.NO_ACTIONS, "Pass only when you have no legal orders this phase. Press N again to stop.")
+	all_button = _button("[A] ALL", Mode.ALL, "Pass every turn until this phase ends. Select again or press A to stop.")
+	empty_button = _button("[N] IF NO ORDERS", Mode.NO_ACTIONS, "Pass only when you have no legal orders this phase. Select again or press N to stop.")
 	buttons.add_child(all_button)
 	buttons.add_child(empty_button)
 	_update_status()
 	hide()
+
+
+func set_compact(compact: bool) -> void:
+	# A single row lets the toggles use the full height of the bar on phones.
+	vertical = not compact
+	custom_minimum_size.x = 232 if compact else 188
+	_status.add_theme_font_size_override("font_size", 13 if compact else 10)
+	for button in [all_button, empty_button]:
+		button.add_theme_font_override("font", ThemePalette.font_display if compact else ThemePalette.font_mono_bold)
+		button.add_theme_font_size_override("font_size", 17 if compact else 11)
+	_update_status()
 
 
 func _button(title: String, choice: Mode, tip: String) -> Button:
@@ -55,12 +68,13 @@ func _button(title: String, choice: Mode, tip: String) -> Button:
 	button.toggle_mode = true
 	button.custom_minimum_size.y = 26
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	button.size_flags_stretch_ratio = 0.62 if choice == Mode.ALL else 1.0
+	button.size_flags_stretch_ratio = 0.52 if choice == Mode.ALL else 1.0
 	button.add_theme_font_override("font", ThemePalette.font_mono_bold)
-	button.add_theme_font_size_override("font_size", 10)
+	button.add_theme_font_size_override("font_size", 11)
 	var accent := ThemePalette.SIGNAL_AMBER if choice == Mode.ALL else ThemePalette.SIGNAL_CYAN
 	button.add_theme_stylebox_override("normal", ThemePalette.make_panel_style(ThemePalette.BG_PANEL, ThemePalette.LINE_BRIGHT, 1, 0, 2))
 	button.add_theme_stylebox_override("hover", ThemePalette.make_panel_style(ThemePalette.BG_PANEL, accent, 1, 0, 2))
+	button.add_theme_stylebox_override("disabled", ThemePalette.make_panel_style(ThemePalette.BG_CARBON, ThemePalette.LINE_CRISP, 1, 0, 2))
 	for style in ["pressed", "hover_pressed"]:
 		button.add_theme_stylebox_override(style, ThemePalette.make_panel_style(accent, accent, 1, 0, 2))
 		button.add_theme_color_override("font_" + style + "_color", ThemePalette.BG_CARBON)
@@ -84,14 +98,20 @@ func _draw_icon() -> void:
 func _update_status() -> void:
 	all_button.set_pressed_no_signal(mode == Mode.ALL)
 	empty_button.set_pressed_no_signal(mode == Mode.NO_ACTIONS)
-	_status.text = "AUTO PASS / " + ["OFF", "ALL", "NO ACTIONS"][mode]
+	_status.text = "AUTO\nPASS"
+	if vertical:
+		_status.text = "AUTO PASS / OFF" if mode == Mode.OFF else "AUTO PASS / THIS PHASE"
 	_status.add_theme_color_override("font_color", [ThemePalette.TEXT_MUTED, ThemePalette.SIGNAL_AMBER, ThemePalette.SIGNAL_CYAN][mode])
 	_icon.queue_redraw()
 
 
 func refresh(view: Dictionary) -> void:
 	var phase := str(view.get("order_phase", ""))
-	visible = not NetworkManager.is_tutorial_active() and view.get("phase") == "action" and phase in ["operations", "attacks"]
+	var tutorial := NetworkManager.is_tutorial_active()
+	var lesson := NetworkManager.tutorial.auto_pass_lesson(view) if tutorial else ""
+	all_button.disabled = tutorial and lesson != "all"
+	empty_button.disabled = tutorial and lesson != "if_no_orders"
+	visible = view.get("phase") == "action" and phase in ["operations", "attacks"] and (not tutorial or lesson != "")
 	if not visible or phase != _phase or view.round != _round or view.viewer != _viewer:
 		mode = Mode.OFF
 		_phase = phase
@@ -109,7 +129,8 @@ func refresh(view: Dictionary) -> void:
 
 
 func toggle(choice: Mode) -> void:
-	if not visible:
+	# Keyboard shortcuts obey the same lesson restrictions as the buttons.
+	if not visible or (all_button if choice == Mode.ALL else empty_button).disabled:
 		return
 	mode = Mode.OFF if choice == mode else choice
 	_remaining = DELAY

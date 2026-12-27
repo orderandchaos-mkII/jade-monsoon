@@ -45,6 +45,7 @@ var _res_inc_lbls: Dictionary = {}
 var _res_cell_panels: Dictionary = {}
 var _auto_pass: AutoPass
 var _pass_button: Button
+var _pass_hint: Label
 var _log_count_lbl: Label
 var _log_rtl: RichTextLabel
 var _log_frame: PanelContainer
@@ -75,6 +76,8 @@ var _spy_intel: SpyIntel
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_build_ui()
+	get_window().size_changed.connect(_refresh_screen_size)
+	_refresh_screen_size()
 	NetworkManager.view_updated.connect(apply_view)
 	NetworkManager.action_rejected.connect(func(reason: String):
 		_combat_input_pending = false
@@ -85,6 +88,31 @@ func _ready() -> void:
 	NetworkManager.peer_disconnected_notice.connect(_on_peer_disconnected)
 	if not NetworkManager.current_view.is_empty():
 		apply_view(NetworkManager.current_view)
+
+
+func _refresh_screen_size() -> void:
+	# The canvas stretches from 1280 × 720. Use the displayed size so a high
+	# pixel density phone gets the same controls as a low density one.
+	var pixels := get_window().size
+	if OS.has_feature("web"):
+		var browser := JavaScriptBridge.get_interface("window")
+		pixels = Vector2i(browser.innerWidth, browser.innerHeight)
+	var compact := pixels.x < 1040 or pixels.y < 585
+	_auto_pass.set_compact(compact)
+	_hand_dock.set_compact(compact)
+	_tutorial_overlay.set_compact(compact)
+	if _tutorial_overlay.visible:
+		_refresh_tutorial_overlay.call_deferred()
+	for cell in _res_cell_panels.values():
+		cell.custom_minimum_size.x = 58 if compact else 67
+	_phase_pill_lbl.add_theme_font_size_override("font_size", 12 if compact else 10)
+	_phase_sub_lbl.add_theme_font_size_override("font_size", 12 if compact else 10)
+	_pass_hint.add_theme_font_size_override("font_size", 15 if compact else 13)
+	_log_toggle_btn.custom_minimum_size = Vector2(78, 44) if compact else Vector2(46, 18)
+	_log_toggle_btn.add_theme_font_size_override("font_size", 14 if compact else 9)
+	for style in ["normal_font_size", "bold_font_size", "mono_font_size"]:
+		_log_rtl.add_theme_font_size_override(style, 17 if compact else 12)
+	_log_frame.size_flags_stretch_ratio = 1.8 if compact else 1.0
 
 
 func _process(delta: float) -> void:
@@ -128,6 +156,8 @@ func _order_view() -> Dictionary:
 func _on_auto_pass_changed() -> void:
 	if _auto_pass.passing():
 		_clear_selection()
+	elif NetworkManager.is_tutorial_active():
+		_refresh_tutorial_overlay()
 	_refresh_pass_button()
 	_hand_dock.refresh(_order_view(), _selected_hand_idx, int(view.get("spy_intel_rounds", 0)))
 	if _inspector.inspected_key != "":
@@ -138,17 +168,53 @@ func _refresh_pass_button() -> void:
 	var my_turn: bool = view.phase == "action" and view.active_player == view.viewer
 	_pass_button.disabled = not my_turn or _auto_pass.passing()
 	_pass_button.tooltip_text = ""
-	if _auto_pass.visible:
+	_pass_hint.text = ""
+	if view.phase == "action":
 		var closes: bool = int(view.last_passer) >= 0
-		_pass_button.tooltip_text = "Pass once. Two consecutive passes end %s. The first passer gets initiative." % str(view.order_phase).capitalize()
+		_pass_button.tooltip_text = "Two consecutive passes end %s. If your opponent acts, you get another turn.\nThe first to pass opens Attacks or gets the first battle pick." % str(view.order_phase).capitalize()
 		if _auto_pass.passing():
 			_pass_button.text = "AUTO PASSING  »"
 		elif my_turn:
-			_pass_button.text = "[P]  PASS & END" if closes else "[P]  PASS"
+			_pass_button.text = "[P]  END " + str(view.order_phase).to_upper() if closes else "[P]  PASS"
 		else:
 			_pass_button.text = "YOU PASSED" if closes else "STANDBY"
+		_pass_hint.text = _pass_outcome(my_turn, closes)
 	else:
-		_pass_button.text = "[P]  PASS" if my_turn else "STANDBY"
+		_pass_button.text = "STANDBY"
+	if my_turn and NetworkManager.is_tutorial_active():
+		var step := NetworkManager.tutorial.get_current_step()
+		if _auto_pass.visible or step.get("allowed", {}).get("type") != "PASS":
+			_pass_button.disabled = true
+			_pass_button.tooltip_text = step.get("reject_hint", "")
+			if not _auto_pass.visible:
+				_pass_button.text = "FOLLOW GUIDE"
+				_pass_hint.text = ""
+			elif not _auto_pass.passing():
+				_pass_button.text = "◀ AUTO PASS"
+	_pass_hint.add_theme_color_override("font_color", ThemePalette.TEXT_MUTED if _pass_button.disabled else ThemePalette.BG_CARBON)
+	_pass_button.get_theme_stylebox("disabled").content_margin_bottom = 1 if _pass_hint.text.is_empty() else 18
+	_pass_button.accessibility_description = _pass_hint.text
+
+
+func _pass_outcome(my_turn: bool, closes: bool) -> String:
+	if not my_turn and not closes:
+		return "Opponent has one order"
+	if view.order_phase == "operations":
+		return "Opponent opens Attacks" if my_turn and closes else "You open Attacks if they pass"
+	# Use only the projected battles. Private enclave fights may be hidden,
+	# and a commander cannot choose the order of someone else's fights.
+	var battles: Array = view.get("contested_battles", [])
+	if not my_turn or not closes:
+		return "You pick first if they pass" if battles.size() > 1 else "Two passes end Attacks"
+	if battles.is_empty():
+		return "Upkeep after any battles"
+	var shared := 0
+	for battle in battles:
+		if int(battle.defender_idx) >= 0:
+			shared += 1
+	if shared > 1:
+		return "Opponent picks first battle"
+	return "Resolve battles before upkeep" if battles.size() > 1 else "Resolve battle before upkeep"
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -490,8 +556,21 @@ func _build_ui() -> void:
 	_pass_button.custom_minimum_size = Vector2(0, 42)
 	ThemePalette.apply_solid_cta_button(_pass_button, ThemePalette.SIGNAL_VOLT)
 	_pass_button.add_theme_font_size_override("font_size", 19)
+	for state in ["normal", "hover", "pressed", "disabled"]:
+		var style := _pass_button.get_theme_stylebox(state)
+		style.content_margin_top = 1
+		style.content_margin_bottom = 18
 	_pass_button.pressed.connect(_pass_turn)
 	tr_hb.add_child(_pass_button)
+	_pass_hint = Label.new()
+	_pass_hint.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	_pass_hint.offset_top = -22
+	_pass_hint.offset_bottom = -4
+	_pass_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_pass_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_pass_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ThemePalette.style_grotesk_label(_pass_hint, 13, ThemePalette.BG_CARBON)
+	_pass_button.add_child(_pass_hint)
 
 	var quit_btn := Button.new()
 	quit_btn.text = "✕"
@@ -935,7 +1014,7 @@ func apply_view(new_view: Dictionary) -> void:
 		if int(view.last_passer) >= 0:
 			_phase_sub_lbl.text = "FOE PASSED" if my_turn else "YOU PASSED"
 		elif my_turn and not view.get("order_options", {}).get("can_act", true):
-			_phase_sub_lbl.text = "NO ACTIONS"
+			_phase_sub_lbl.text = "NO ORDERS"
 		else:
 			_phase_sub_lbl.text = "ONE ORDER" if view.order_phase == "operations" else "%d CONTESTED" % contested_cnt
 		_banner_lbl.text = str(view.order_phase).to_upper()
@@ -1620,6 +1699,8 @@ func _enter_smoke_mode(army_id: String, army: Dictionary) -> void:
 func _on_board_event_visualized(ev: Dictionary) -> void:
 	if _ai_banner_panel == null or view.is_empty():
 		return
+	if NetworkManager.is_tutorial_active() and _auto_pass.visible:
+		return
 	var viewer: int = int(view.get("viewer", 0))
 	var actor: int = int(ev.get("actor", -1))
 	var etype: String = str(ev.get("type", ""))
@@ -1714,12 +1795,24 @@ func _refresh_tutorial_overlay() -> void:
 			beacon_txt = "ASSAULT!" if _board.attack_highlights.has(active_hex) else "MARCH HERE"
 		"pass_order":
 			target_ctrl = _pass_button
+		"auto_pass_all", "auto_pass_empty":
+			# The pointer sits just below the toggles, over the event banner.
+			_ai_banner_panel.hide()
+			target_ctrl = _auto_pass.all_button if kind == "auto_pass_all" else _auto_pass.empty_button
+			if _auto_pass.passing():
+				var key := "A" if kind == "auto_pass_all" else "N"
+				dir["action_badge"] = "PASS QUEUED · PRESS [%s] AGAIN TO CANCEL" % key
 
 		"combat_fate", "combat_cta":
 			target_ctrl = _combat_modal.tutorial_target(kind)
 
+	if DisplayServer.is_touchscreen_available():
+		beacon_txt = beacon_txt.replace("CLICK ", "TAP ")
 	_board.set_tutorial_guide(active_hex, arrow_from, arrow_to, beacon_txt)
-	_tutorial_overlay.apply_directive(dir, target_ctrl, phase)
+	var board_target := Vector2.INF
+	if active_hex != "" and target_ctrl == null:
+		board_target = _board.global_position + _board._hex_center(active_hex)
+	_tutorial_overlay.apply_directive(dir, target_ctrl, phase, board_target)
 
 
 func _inspect_combat_entity(ent: Dictionary) -> void:
@@ -1749,6 +1842,8 @@ func _hide_toast() -> void:
 
 func _show_toast(msg: String) -> void:
 	var message := msg.to_upper()
+	if DisplayServer.is_touchscreen_available():
+		message = message.replace("CLICK ", "TAP ")
 	var font := _toast_lbl.get_theme_font("font")
 	var font_size := _toast_lbl.get_theme_font_size("font_size")
 	var width := font.get_string_size(message, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
