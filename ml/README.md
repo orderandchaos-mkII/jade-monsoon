@@ -14,6 +14,25 @@ Players alternate single orders. The bid winner opens Operations. Two consecutiv
 
 Observation version 2 encodes the active order phase, the initiative winner, the opponent’s pass and smoke. The layout changed even though the tensor sizes stayed the same. Generate new demonstration shards and retrain both networks. The worker, inference server and embedded model loader reject incompatible data.
 
+## v0.11.1 model
+
+Desktop and WebAssembly use the same 302,904-byte int16 student with 151,370 parameters. The model keeps the eight range coefficients and the artillery smoke check. It uses the existing observation format and legal orders.
+
+We continued from the full precision parent of the previous student. Three PPO training runs covered 191,424 decisions in 1,218 games. Between the first two runs, we added 22 features derived from the player’s view and fitted 39 coefficients using paired game outcomes. The later runs included 330 generated decks and six supply-heavy lists. The learner played all 15 HQs and selected all 335 hand cards at least once. Some expensive cards saw only a few plays.
+
+We froze the selected weights before scoring the final benchmark. Each of the 741 pairs among 39 decks played on three maps with both seats and deck assignments swapped. Ten decks were reserved for testing. The heuristic comparisons used identical deals under the v0.11.0 rules.
+
+| Map | Games per comparison | Previous vs heuristic | New vs heuristic | New vs previous |
+| --- | ---: | ---: | ---: | ---: |
+| Blitz Delta | 2,964 | 1,674 | 1,762 | 1,627 |
+| Monsoon Sector | 2,964 | 1,610 | 1,734 | 1,639 |
+| Deep Canopy | 2,964 | 1,619 | 1,740 | 1,653 |
+| **All maps** | **8,892** | **4,903 (55.1%)** | **5,236 (58.9%)** | **4,919 (55.3%)** |
+
+The paired gain against SkirmishAI was 3.74 percentage points (95% interval 2.8 to 4.7). The direct win rate had a 95% interval of 54.6% to 56.0%. We resampled intact deck pairs 20,000 times within matchup groups. Against the heuristic, point wins rose from 4,455 to 4,923. The new model destroyed 170 enemy HQs, down from 303. It lost its own HQ 1,039 times, up from 848.
+
+The standard Godot and PyTorch comparison passed. Across 12 additional games, browser and desktop scores matched exactly on 44,806 legal actions. Two scores differed from the higher-precision PyTorch reference beyond the usual tolerance. Replaying the four-wide sums in Godot’s order reproduced both scores exactly. All 1,778 top choices agreed.
+
 ## v0.10.3 decisions
 
 Desktop and WebAssembly use the same weights as v0.10.2. The embedded AI now checks its highest-ranked order before firing an artillery smoke shell. If that battery can already hit a visible enemy player’s force, the AI takes its highest-ranked order outside artillery smoke. Smoke cards remain available. This preserves the option to fire during Attacks. The check uses the player's view of the board and leaves the model scores unchanged.

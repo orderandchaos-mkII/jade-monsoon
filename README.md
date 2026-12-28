@@ -18,6 +18,13 @@ Use `godot --editor --path .` to open the project. No Python setup is needed to 
 - **Supply Requisition** opens packs. New players receive two starter decks, every HQ, four foils, three free drops, 250 Scrip and 120 Scrap. Cards beyond the copy limit yield Scrap. Forfeiting grants no rewards or contract progress to the player who concedes.
 
 <details>
+<summary><strong>What changed in v0.11.1</strong></summary>
+
+The default Neural AI on desktop and web has trained on all 350 cards under the v0.11.0 rules. It spends more on initiative and wins more games on grove points. Look for chances to attack its HQ when it commits to a grove. See the [match results](ml/README.md#v0111-model).
+
+</details>
+
+<details>
 <summary><strong>What changed in v0.11.0</strong></summary>
 
 Artillery can still bombard a formation beyond its return range. Defenders can answer with fixed card hits, shield the approach, land troops forward or attack the battery with aircraft. Flak blocks overflight. See [Breaking an artillery line](#breaking-an-artillery-line) for the five faction plans.
