@@ -101,11 +101,9 @@ static func choose_combat_response(engine: MatchEngine, ai_idx: int) -> Dictiona
 				"terraform_combat":
 					sc = 48 if (not is_att and str(combat.get("terrain", "")) == "clearing") else (28 if not is_att else 0)
 				"add_defense_and_cancel":
-					sc = 40 if not is_att else 0
-				"add_defense_dice":
-					sc = 32 if not is_att else 0
-				"add_attack_dice":
-					sc = 32 if is_att else 0
+					sc = 40
+				"add_defense_dice", "add_attack_dice":
+					sc = 32
 				"sniper_strike":
 					sc = 42 if is_att else 20
 				"silence_fate":
@@ -155,22 +153,29 @@ static func choose_combat_response(engine: MatchEngine, ai_idx: int) -> Dictiona
 					sc2 = 60
 				elif my_taking >= 2:
 					sc2 = 42
-			"add_defense_dice", "add_defense_and_cancel":
+				if sc2 > 0:
+					sc2 += mini(my_taking, CombatResolver.ward_strength(c.effect, side, combat))
+			"add_attack_dice", "add_defense_dice", "add_defense_and_cancel":
 				if not is_att and my_taking >= 2:
 					sc2 = 38
-			"air_strike", "sniper_strike":
-				if is_att and opp_taking < opp_total_hp:
-					sc2 = 55 if (opp_taking + 2 >= opp_front_hp) else 35
-				elif (not is_att) and opp_taking + 2 >= opp_front_hp:
-					sc2 = 40
-			"add_attack_dice":
-				if is_att and opp_taking < opp_total_hp:
+				elif is_att and opp_taking < opp_total_hp:
 					sc2 = 36
+				if et2 == "add_defense_and_cancel" and my_taking == my_front_hp:
+					sc2 = 56
+			"air_strike", "sniper_strike":
+				var hits := int(c.effect.get("impact", c.effect.get("value", 0)))
+				if opp_taking < opp_total_hp:
+					if opp_taking < opp_front_hp and opp_taking + hits >= opp_front_hp:
+						sc2 = 55
+					elif is_att or CombatResolver.beyond_return_range(combat):
+						sc2 = 35
+				if not is_att and et2 == "sniper_strike" and my_taking >= my_front_hp:
+					sc2 = maxi(sc2, 42)
 			"damage_both_front":
 				if opp_taking + 2 >= opp_front_hp and my_taking + 2 < my_front_hp:
 					sc2 = 48
 			"bonus_fate":
-				if my_taking >= 2 or (is_att and opp_taking <= 1):
+				if (my_taking >= 2 or (is_att and opp_taking <= 1)) and not CombatResolver.fate_reroll_indices(combat, side).is_empty():
 					sc2 = 30
 			"silence_fate":
 				var opp_fate2 := int(combat["def_fate"]) if is_att else int(combat["att_fate"])
@@ -317,7 +322,13 @@ static func choose_next_action(engine: MatchEngine, ai_idx: int) -> Dictionary:
 			var fk := str(c.get("facility_kind", ""))
 			if str(c.get("card_type", "")) == "facility" and fk in ["lab", "college", "intel", "market", "silo", "airbase", "wormhole"]:
 				if _count_facilities(engine, ai_idx, fk) == 0 and _can_play_before_deploy(p, c, keep_unit):
-					var sup_tile := _find_forward_silo_tile(engine, ai_idx, supplied) if fk == "silo" else _find_support_facility_tile(engine, ai_idx, supplied, hq_pos)
+					var forward := fk in ["silo", "airbase", "intel"]
+					var sup_tile := _find_forward_support_tile(engine, ai_idx, supplied) if forward else ""
+					if sup_tile.is_empty():
+						sup_tile = _find_support_facility_tile(engine, ai_idx, supplied, hq_pos)
+					var relays := MatchEngine.spore_relay_targets(view, ai_idx, c, supplied)
+					if not relays.is_empty():
+						sup_tile = relays.keys()[0]
 					if sup_tile != "":
 						return {"type": "DEPLOY_CARD", "card_index": i, "target_key": sup_tile}
 
@@ -326,7 +337,7 @@ static func choose_next_action(engine: MatchEngine, ai_idx: int) -> Dictionary:
 	if base_spawn_hex != "":
 		var best_card_idx := -1
 		var best_target_hex := base_spawn_hex
-		var bases := MatchEngine.base_spawn_hexes(view, ai_idx, supplied)
+		var plan := MatchEngine.deployment_plan(engine.state, ai_idx, supplied, view.visible_keys)
 		var best_score := -1
 		for i in range(p["hand"].size()):
 			var c: Dictionary = p["hand"][i]
@@ -336,7 +347,7 @@ static func choose_next_action(engine: MatchEngine, ai_idx: int) -> Dictionary:
 			if not MatchEngine.can_afford(p["resources"], c.get("cost", {})):
 				continue
 
-			var tgt_hex := _choose_spawn_hex_for_card(engine, ai_idx, c, base_spawn_hex, hq_pos, supplied, bases, view)
+			var tgt_hex := _choose_spawn_hex_for_card(engine, ai_idx, c, base_spawn_hex, hq_pos, plan, view)
 			if tgt_hex == "":
 				continue
 			var sc := int(c.get("attack", 2)) + int(c.get("defense", 2)) + int(c.get("hp", 2)) + (6 if ct == "hero" else 0) + (6 if int(c.get("tier", 1)) >= 3 else 0)
@@ -352,7 +363,7 @@ static func choose_next_action(engine: MatchEngine, ai_idx: int) -> Dictionary:
 		var c: Dictionary = p["hand"][i]
 		if str(c.get("card_type", "")) == "tech":
 			if MatchEngine.can_attach_tech(engine.state, ai_idx) and MatchEngine.can_afford(p["resources"], c.get("cost", {})):
-				var strongest := _find_strongest_army(engine, ai_idx)
+				var strongest := _equipment_target(view, ai_idx, c)
 				if strongest != "":
 					return {"type": "ATTACH_TECH", "card_index": i, "army_id": strongest}
 
@@ -560,12 +571,9 @@ static func choose_next_action(engine: MatchEngine, ai_idx: int) -> Dictionary:
 		return sm_act
 
 	# 7. Develop a Tactic/Event card if we have a War College, Bastion HQ (tactic_supply), or Tactician Hero + spare Resin
-	if not p.get("developed_this_round", false) and int(p["resources"].get("resin", 0)) >= 2 and p["hand"].size() < int(view["players"][ai_idx]["hand_limit"]):
-		if MatchEngine.has_tactic_doctrine(engine.state, ai_idx):
-			for dc in p["deck"]:
-				var dct := str(dc.get("card_type", ""))
-				if dct == "tactic" or dct == "event":
-					return {"type": "DEVELOP_TACTIC"}
+	if not p.get("developed_this_round", false) and int(p.resources.resin) >= 2 * MatchEngine.development_cost(p) and p.hand.size() < int(view.players[ai_idx].hand_limit):
+		if MatchEngine.has_tactic_doctrine(engine.state, ai_idx) and MatchEngine.next_card_index(p.deck, ["tactic", "event"]) >= 0:
+			return {"type": "DEVELOP_TACTIC"}
 
 	# 8. Refill a light hand.
 	if can_draw:
@@ -765,30 +773,39 @@ static func _choose_spawn_hex_for_card(
 	card: Dictionary,
 	base_spawn_hex: String,
 	hq_pos: Vector2i,
-	supplied: Dictionary,
-	bases: Dictionary,
+	plan: MatchEngine.DeploymentPlan,
 	view: Dictionary
 ) -> String:
 	var drops := MatchEngine.orbital_drop_targets(view, ai_idx, card)
-	var modes := MatchEngine.troop_deployment_modes(engine.state, ai_idx, card, supplied, bases, drops)
+	var modes := MatchEngine.troop_deployment_modes(engine.state, ai_idx, card, plan, drops)
 	if modes.is_empty():
 		return ""
 
-	# Prefer open orbital landing zones, particularly unclaimed Groves.
+	# Prefer special routes that take a grove or put a raider inside an
+	# unguarded battery's minimum range. Only score visible contacts.
 	var board: Dictionary = view["map"]
 	var width := int(board["width"])
 	var height := int(board["height"])
-	if not drops.is_empty():
+	if not drops.is_empty() or modes.values().any(func(mode): return mode in MatchEngine.FORWARD_MODES):
 		var mid := Vector2i(width / 2, height / 2)
 		var best_drop := ""
 		var best_drop_sc := -999
-		for k in drops:
-			if modes.get(k) != "new":
+		var contacts := MatchEngine.build_visible_armies_by_key(view.armies)
+		for k in modes:
+			if not (drops.has(k) and modes[k] == "new") and modes[k] not in MatchEngine.FORWARD_MODES:
 				continue
 			var t: Dictionary = board["tiles"][k]
-			var sc := -HexMath.distance(HexMath.parse_key(k), mid) * 3
+			var pos := HexMath.parse_key(k)
+			var sc := -HexMath.distance(pos, mid) * 3
 			if bool(t["is_grove"]) and int(t["owner"]) != ai_idx:
 				sc += 40
+			for neighbor in HexMath.neighbors(pos, width, height):
+				var key := HexMath.key(neighbor)
+				var contact: Dictionary = contacts.get(key, {})
+				if contact.get("owner", -1) == 1 - ai_idx and MatchEngine.get_army_indirect_range(contact) > 0:
+					if MatchEngine.defender_is_outranged(contact, board.tiles[key].facility, {}, 1, MatchEngine.is_flying_entity(card)):
+						sc += 45
+						break
 			if sc > best_drop_sc:
 				best_drop_sc = sc
 				best_drop = k
@@ -801,7 +818,7 @@ static func _choose_spawn_hex_for_card(
 		for army in view["armies"].values():
 			if int(army["owner"]) == ai_idx and MatchEngine.get_cargo_free_slots(army) > 0:
 				var key := HexMath.key(Vector2i(int(army["x"]), int(army["y"])))
-				if supplied.has(key) and not candidates.has(key):
+				if plan.supplied.has(key) and not candidates.has(key):
 					candidates.push_front(key)
 	candidates.append(HexMath.key(hq_pos))
 	# Try the hex facing the front first on either side. Reflect east/west
@@ -889,7 +906,7 @@ static func _find_forward_firebase_tile(engine: MatchEngine, ai_idx: int, enemy_
 	return best
 
 
-static func _find_forward_silo_tile(engine: MatchEngine, ai_idx: int, supplied: Dictionary) -> String:
+static func _find_forward_support_tile(engine: MatchEngine, ai_idx: int, supplied: Dictionary) -> String:
 	var tiles: Dictionary = engine.state["map"]["tiles"]
 	var mid := Vector2i(int(engine.state["map"]["width"]) / 2, int(engine.state["map"]["height"]) / 2)
 	var hq_pos := HexMath.parse_key(str(engine.state["players"][ai_idx]["hq_key"]))
@@ -938,16 +955,28 @@ static func _pick_best_spawn_hex(view: Dictionary, ai_idx: int, enemy_hq: Vector
 	return best
 
 
-static func _find_strongest_army(engine: MatchEngine, ai_idx: int) -> String:
+static func _equipment_target(view: Dictionary, ai_idx: int, card: Dictionary) -> String:
 	var best_id := ""
-	var best_pow := -1
-	for aid in engine.state["armies"].keys():
-		var a: Dictionary = engine.state["armies"][aid]
-		if int(a["owner"]) == ai_idx:
-			var pw := _army_strength(a)
-			if pw > best_pow:
-				best_pow = pw
-				best_id = aid
+	var best_pow := -1000
+	var traits: Array = card.bonuses.get("abilities", [])
+	for aid in view.armies:
+		var a: Dictionary = view.armies[aid]
+		if a.owner != ai_idx:
+			continue
+		var host := MatchEngine.tech_recipient(a)
+		if host.is_empty():
+			continue
+		var pw := _army_strength(a)
+		if MatchEngine.tech_spy_inactive(host, card):
+			pw -= 30
+		if traits.has("pavise") or traits.has("ablative"):
+			if _army_has_any_ability(a, ["pavise", "ablative"]):
+				pw -= 30
+			elif MatchEngine.get_army_attack_range(a) <= 2 and not MatchEngine.is_flying_army(a):
+				pw += 18
+		if pw > best_pow:
+			best_pow = pw
+			best_id = aid
 	return best_id
 
 

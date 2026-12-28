@@ -136,6 +136,8 @@ async function checkShowcase(page) {
   const cards = require('../data/cards.json').cards;
   assert.equal(await page.locator('.hero-specs .spec-v').last().textContent(), String(cards.length));
   const { factions } = require('../data/factions.json');
+  const guides = require('../tools/playbook.json').filter(deck => deck.guide);
+  assert.equal(guides.length, factions.length);
   const tabs = page.getByRole('tab');
   assert.equal(await tabs.count(), factions.length);
   await tabs.first().focus();
@@ -149,9 +151,30 @@ async function checkShowcase(page) {
     assert.deepEqual(await panel.locator('.stat-pill strong').allTextContents(), [card.attack, card.defense, card.hp].map(String));
     const text = await panel.textContent();
     for (const hq of cards.filter(c => c.card_type === 'hq' && c.faction === faction.id)) assert.ok(text.includes(hq.name));
+    const deck = guides.find(d => d.primary_faction === faction.id);
+    assert.equal(await panel.locator('.fac-deck h4').textContent(), deck.name);
+    const code = await panel.locator('.fac-deck input').inputValue();
+    assert.match(code, /^JM1:/);
+    assert.deepEqual(JSON.parse(Buffer.from(code.slice(4), 'base64').toString()), {
+      n: deck.name, p: faction.id, f: deck.factions, h: deck.hq_id, b: 200, c: deck.cards,
+    });
   }
   await page.keyboard.press('Home');
   assert.equal(await tabs.first().getAttribute('aria-selected'), 'true');
+  const copy = page.getByRole('button', { name: 'Copy deck code' });
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
+    configurable: true, value: { writeText: async code => { window.copiedDeck = code; } },
+  }));
+  await copy.click();
+  assert.equal(await page.evaluate(() => window.copiedDeck), await page.locator('.fac-deck input').inputValue());
+  assert.match(await page.locator('.fac-deck [role="status"]').textContent(), /Copied/);
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
+    configurable: true, value: { writeText: async () => { throw new Error('Clipboard blocked'); } },
+  }));
+  await copy.click();
+  const field = page.getByRole('textbox', { name: /Deck code for/ });
+  assert.ok(await field.evaluate(el => el.selectionStart === 0 && el.selectionEnd === el.value.length));
+  await page.evaluate(() => { delete navigator.clipboard; });
   const next = page.locator('#stack-next-btn');
   const items = page.locator('#stack-items');
   const combat = page.locator('#combat-demo');

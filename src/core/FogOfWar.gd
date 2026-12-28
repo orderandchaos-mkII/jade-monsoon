@@ -75,6 +75,8 @@ static func compute_visibility(state: Dictionary, player_idx: int) -> Dictionary
 			if is_squall:
 				recon = maxi(1, recon - 1)
 			var radius := clampi(recon, 1, 5)
+			if has_rad_f and fac.get("scan_round", -1) == state.get("round", 0):
+				radius += 1
 			_project_sight(pos, radius, recon, width, height, tiles, visible_recon, false, has_rad_f, memo)
 
 	# 2. Check stealth detection on enemy armies
@@ -93,7 +95,7 @@ static func compute_visibility(state: Dictionary, player_idx: int) -> Dictionary
 		var detect_power := int(visible_recon[tk])
 		# Check adjacent help only if its +2 bonus can change detection.
 		if stealth <= 0 or detect_power >= stealth or (
-			detect_power + 2 >= stealth and _has_adjacent_friendly(state, player_idx, pos)
+			detect_power + 2 >= stealth and has_adjacent_force(state, player_idx, pos)
 		):
 			detected_armies[aid] = true
 
@@ -204,7 +206,7 @@ static func _army_stealth(army: Dictionary, tile: Dictionary) -> int:
 	return maxi(0, min_s + terrain_mod + smoke_mod)
 
 
-static func _has_adjacent_friendly(state: Dictionary, player_idx: int, pos: Vector2i) -> bool:
+static func has_adjacent_force(state: Dictionary, player_idx: int, pos: Vector2i) -> bool:
 	for army in state["armies"].values():
 		if int(army["owner"]) == player_idx:
 			var ap := Vector2i(int(army["x"]), int(army["y"]))
@@ -225,6 +227,30 @@ static func _has_ability(entity: Dictionary, ability: String) -> bool:
 
 static func facility_radar_active(fac: Dictionary, weather: String) -> bool:
 	return weather != "ion_storm" and int(fac.get("disabled_rounds", 0)) <= 0 and _has_ability(fac, "radar_array")
+
+
+## An active emitter denies ambushes and infiltration out to three hexes.
+## A projected board only contains contacts known to the viewer.
+static func radar_sources(st: Dictionary, owner: int) -> Array[Vector2i]:
+	var sources: Array[Vector2i] = []
+	var weather := str(st.get("weather", ""))
+	if owner < 0 or weather == "ion_storm":
+		return sources
+	for army in st.armies.values():
+		if army.owner == owner and MatchEngine._army_has_ability_static(army, "radar_array"):
+			sources.append(Vector2i(army.x, army.y))
+	for key in st.map.tiles:
+		var fac: Dictionary = st.map.tiles[key].get("facility", {})
+		if fac.get("owner", -1) == owner and facility_radar_active(fac, weather):
+			sources.append(HexMath.parse_key(key))
+	return sources
+
+
+static func under_radar(pos: Vector2i, sources: Array[Vector2i]) -> bool:
+	for origin in sources:
+		if HexMath.distance(origin, pos) <= 3:
+			return true
+	return false
 
 
 static func facility_spotted(fac: Dictionary, key: String, visible: Dictionary) -> bool:

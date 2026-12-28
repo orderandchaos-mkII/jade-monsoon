@@ -6,6 +6,7 @@ extends RefCounted
 ##   Attack Die:  1,2 = MISS (—)  |  3 = SURGE (◆)  |  4,5 = HIT (✕)     |  6 = CRIT / PIERCE (✦)
 ##   Defense Die: 1,2 = BLANK (—) |  3 = COUNTER (⚡) |  4,5 = SHIELD (⛨) |  6 = FORTIFY (⛨⚡)
 
+const SINGLE_USE_SHIELDS := ["ablative", "reactive", "decoy"]
 
 static func roll_tactical_dice(dice_count: int, rng: RandomNumberGenerator, scripted_faces: Array = []) -> Dictionary:
 	# Standard 4+ d6 pool used for Initiative Bidding & Covert Ops.
@@ -351,7 +352,8 @@ static func _recompute_preview_stats(state: Dictionary, combat: Dictionary) -> v
 	var is_flank_assault: bool = combat.get("attacker_army_ids", []).size() >= 2
 	var river_att: bool = str(combat["terrain"]) == "river" and _player_hq_has(state, int(combat["attacker_idx"]), "river_mastery")
 	var river_def: bool = (not bool(combat["is_neutral"])) and str(combat["terrain"]) == "river" and _player_hq_has(state, int(combat["defender_idx"]), "river_mastery")
-	var radar_jammed: bool = bool(combat["attacker_stealthed"]) and (not bool(combat["is_neutral"])) and _defender_has_radar_cover(state, int(combat["defender_idx"]), str(combat["target_key"]))
+	var radar_jammed: bool = combat.attacker_stealthed and not combat.is_neutral and FogOfWar.under_radar(
+		HexMath.parse_key(combat.target_key), FogOfWar.radar_sources(state, combat.defender_idx))
 	var eff_stealthed: bool = bool(combat["attacker_stealthed"]) and not radar_jammed
 	combat["att_stats"] = _compute_side_power(
 		combat["att_front"], combat["att_back"], combat["att_hero"],
@@ -382,30 +384,19 @@ static func _recompute_preview_stats(state: Dictionary, combat: Dictionary) -> v
 	var def_has_ap: bool = bool(combat["def_stats"].get("has_siege", false)) or int(combat["def_stats"].get("barrage_bonus", 0)) > 0
 	combat["att_stats"]["ap_hits"] = 2 if (att_has_ap and bool(combat["def_stats"].get("has_heavy", false))) else 0
 	combat["def_stats"]["ap_hits"] = 2 if (def_has_ap and bool(combat["att_stats"].get("has_heavy", false))) else 0
+	# Only a genuine reach gap activates a shield. A flanking attacker can
+	# close it. Aircraft immunity and an artillery dead zone are not gaps.
+	if beyond_return_range(combat):
+		var guard: Dictionary = combat.def_stats
+		guard.range_guard = 2 if guard.ablative else (1 if guard.pavise else 0)
 	if bool(combat.get("att_force_sniper", false)):
 		combat["att_stats"]["has_sniper"] = true
 	if bool(combat.get("def_force_sniper", false)):
 		combat["def_stats"]["has_sniper"] = true
 
 
-static func _defender_has_radar_cover(state: Dictionary, pidx: int, target_key: String) -> bool:
-	if pidx < 0 or str(state.get("weather", "")) == "ion_storm":
-		return false
-	var tpos := HexMath.parse_key(target_key)
-	for a in state.get("armies", {}).values():
-		if int(a.get("owner", -1)) != pidx:
-			continue
-		if HexMath.distance(Vector2i(int(a["x"]), int(a["y"])), tpos) > 3:
-			continue
-		if MatchEngine._army_has_ability_static(a, "radar_array"):
-			return true
-	for k in state.get("map", {}).get("tiles", {}).keys():
-		var fac: Dictionary = state["map"]["tiles"][k].get("facility", {})
-		if fac.is_empty() or int(fac.get("owner", -1)) != pidx:
-			continue
-		if FogOfWar.facility_radar_active(fac, str(state.get("weather", ""))) and HexMath.distance(HexMath.parse_key(k), tpos) <= 3:
-			return true
-	return false
+static func beyond_return_range(combat: Dictionary) -> bool:
+	return int(combat.get("min_att_dist", 1)) > int(combat.get("def_max_range", 1))
 
 
 static func _player_hq_has(state: Dictionary, pidx: int, ab: String) -> bool:
@@ -569,6 +560,10 @@ static func _compute_side_power(
 		"has_sniper": abilities.has("sniper"),
 		"has_breakthrough": abilities.has("breakthrough"),
 		"has_heavy": abilities.has("heavy_armor"),
+		"pavise": abilities.has("pavise"),
+		"ablative": abilities.has("ablative"),
+		"reactive": abilities.has("reactive"),
+		"decoy": abilities.has("decoy"),
 		"has_anti_air": abilities.has("anti_air"),
 		"has_airlift": abilities.has("airlift"),
 		"has_siege": abilities.has("siege"),
@@ -692,8 +687,12 @@ static func _recalc_tentative_damage(combat: Dictionary) -> void:
 	var def_fortifies := int(def_roll.get("fortifies", 0))
 	var def_shields := int(def_roll.get("shields", 0))
 	var def_counters_dice := int(def_roll.get("total_counters", 0))
-	var def_bonus_counters := int(combat.get("def_bonus_damage", 0)) + int(def_stats.get("apex_hits", 0)) + int(def_stats.get("aa_hits", 0)) + int(def_stats.get("ap_hits", 0))
-	var total_counters := def_counters_dice + def_bonus_counters
+	var def_bonus_counters := int(def_stats.get("apex_hits", 0)) + int(def_stats.get("aa_hits", 0)) + int(def_stats.get("ap_hits", 0))
+	# A strike comes from the card. Weapon reach, dead zones and air immunity
+	# only govern the formation's own return fire, including its bonus counters.
+	var def_outranged := bool(combat.get("def_outranged", false))
+	var total_counters := 0 if def_outranged else def_counters_dice + def_bonus_counters
+	var card_hits := int(combat.get("def_bonus_damage", 0))
 
 	# 1. Damage to Defender: FORTIFY blocks Crits first (leftovers block Hits); SHIELDS block standard Hits only!
 	var fort_on_crit := mini(def_fortifies, total_crits)
@@ -715,21 +714,38 @@ static func _recalc_tentative_damage(combat: Dictionary) -> void:
 	rem_std -= ward_used_std
 	var ward_used_crit := mini(def_cancel - ward_used_std, rem_crits)
 	rem_crits -= ward_used_crit
+	# Recalculate from the current dice and wards on every stack change.
+	# Spend a plate only after both players accept the final outcome.
+	var guard := int(def_stats.get("range_guard", 0))
+	var guard_type := ""
+	if guard > 0:
+		guard_type = "ablative" if def_stats.ablative else "pavise"
+	elif rem_crits > 0 and def_stats.get("reactive", false):
+		guard_type = "reactive"
+		guard = 1
+	elif att_stats.get("has_sniper", false) and def_stats.get("decoy", false):
+		guard_type = "decoy"
+		guard = 1
+	var guard_std := mini(guard, rem_std)
+	if guard_type == "reactive":
+		guard_std = 0
+	var guard_crit := mini(guard - guard_std, rem_crits)
+	rem_std -= guard_std
+	rem_crits -= guard_crit
 	var dmg_to_def := maxi(0, rem_std + rem_crits)
 
-	# 2. Damage to Attacker: Defender ⚡ COUNTER-FIRE (0 return fire when Defender is OUTRANGED by standoff Snipers/Artillery!)
-	var def_outranged := bool(combat.get("def_outranged", false))
-	var rem_ctr := 0 if def_outranged else total_counters
+	# Suppress reduces weapon fire. Armor and wards still protect against strikes.
+	var rem_ctr := total_counters + card_hits
 	var suppress_red := 0
-	if not def_outranged and bool(att_stats.get("has_suppress", false)) and rem_ctr > 0:
+	if total_counters > 0 and bool(att_stats.get("has_suppress", false)):
 		rem_ctr -= 1
 		suppress_red = 1
 	var att_heavy_red := 0
-	if not def_outranged and bool(att_stats.get("has_heavy", false)) and int(def_stats.get("barrage_bonus", 0)) == 0 and not bool(def_stats.get("has_siege", false)) and rem_ctr > 1:
+	if bool(att_stats.get("has_heavy", false)) and int(def_stats.get("barrage_bonus", 0)) == 0 and not bool(def_stats.get("has_siege", false)) and rem_ctr > 1:
 		rem_ctr -= 1
 		att_heavy_red = 1
-	var att_cancel := int(combat.get("att_cancel_hits", 0))
-	rem_ctr = maxi(0, rem_ctr - att_cancel)
+	var att_cancel := mini(rem_ctr, int(combat.get("att_cancel_hits", 0)))
+	rem_ctr -= att_cancel
 	var dmg_to_att := rem_ctr
 
 	combat["tentative_att_damage"] = dmg_to_def
@@ -743,12 +759,15 @@ static func _recalc_tentative_damage(combat: Dictionary) -> void:
 		"att_siege": att_siege_crits,
 		"def_fortifies": def_fortifies,
 		"def_shields": def_shields,
-		"def_total_blocks": def_fortifies + def_shields,
+		"def_total_blocks": fort_on_crit + blocked_std,
 		"def_counters": total_counters,
+		"def_card_hits": card_hits,
 		"def_outranged": def_outranged,
 		"min_att_dist": int(combat.get("min_att_dist", 1)),
 		"def_max_range": int(combat.get("def_max_range", 1)),
-		"def_cancel": def_cancel,
+		"def_cancel": ward_used_std + ward_used_crit,
+		"def_guard": guard_std + guard_crit,
+		"guard_type": guard_type,
 		"def_heavy_reduce": def_heavy_red,
 		"unblocked_crits": rem_crits,
 		"unblocked_std": rem_std,
@@ -813,13 +832,39 @@ static func side_can_respond(state: Dictionary, combat: Dictionary, side: String
 	return false
 
 
-static func describe_card_effect(card: Dictionary) -> String:
+static func _dice_text(count: int, side: String) -> String:
+	var pool := "DEF" if side == "defender" else ("ATK" if side == "attacker" else "ATK/DEF")
+	return "+%d %s %s" % [count, pool, "DIE" if count == 1 else "DICE"]
+
+
+static func ward_strength(effect: Dictionary, side: String, combat: Dictionary) -> int:
+	var amount := int(effect.get("cancel", effect.get("value", 2)))
+	if side == "defender":
+		if beyond_return_range(combat):
+			amount += int(effect.get("range_cancel", 0))
+		if combat.get("terrain") == "spore":
+			amount += int(effect.get("spore_cancel", 0))
+	return amount
+
+
+static func _ward_text(effect: Dictionary, side: String, combat: Dictionary) -> String:
+	var result := "CANCEL %d HITS" % ward_strength(effect, side, combat)
+	if combat.is_empty():
+		if effect.has("range_cancel"):
+			result += " (+%d WHEN DEFENDING OUT OF REACH)" % int(effect.range_cancel)
+		if effect.has("spore_cancel"):
+			result += " (+%d WHEN DEFENDING SPORES)" % int(effect.spore_cancel)
+	return result
+
+
+static func describe_card_effect(card: Dictionary, side := "", combat: Dictionary = {}) -> String:
 	var eff: Dictionary = card.get("effect", {})
 	var et := str(eff.get("type", ""))
 	match et:
 		"reinforce_squad":
 			var tok: Dictionary = eff.get("token", {})
-			return "REINFORCE: %s (%d/%d/%d)" % [str(tok.get("name", "Squad")), int(tok.get("attack", 3)), int(tok.get("defense", 3)), int(tok.get("hp", 2))]
+			var ability := " · PAVISE" if tok.get("abilities", []).has("pavise") else ""
+			return "REINFORCE %s (%d/%d/%d)" % [str(tok.get("name", "Squad")), int(tok.get("attack", 3)), int(tok.get("defense", 3)), int(tok.get("hp", 2))] + ability
 		"supply_drop":
 			var rparts: Array[String] = []
 			var cparts: Array[String] = []
@@ -831,19 +876,20 @@ static func describe_card_effect(card: Dictionary) -> String:
 				rparts.append("DRAW %d" % int(eff["draw"]))
 			if int(eff.get("heal", 0)) > 0:
 				cparts.append("+%d HP" % int(eff["heal"]))
-			if int(eff.get("bonus_dice", 0)) > 0:
-				cparts.append("+%d ATK DIE" % int(eff["bonus_dice"]))
-			if int(eff.get("bonus_def_dice", 0)) > 0:
-				cparts.append("+%d DEF DIE" % int(eff["bonus_def_dice"]))
+			var extra_dice := int(eff.get("bonus_dice", 0)) + int(eff.get("bonus_def_dice", 0))
+			if extra_dice > 0:
+				cparts.append(_dice_text(extra_dice, side))
 			var base_sd := "SUPPLY DROP: " + " · ".join(rparts)
 			if not cparts.is_empty():
 				base_sd += " (COMBAT: " + " · ".join(cparts) + ")"
 			return base_sd
 		"counter_top":
 			var extra := " · +1 FATE" if int(eff.get("fate", 0)) > 0 else ""
-			return "COUNTER TOP STACK CARD" + extra
+			if eff.get("intercept", false):
+				extra += " · SCAN COMBAT CARDS"
+			return "CANCEL TOP ELIGIBLE ENEMY CARD" + extra
 		"hijack_top":
-			return "HIJACK TOP STACK CARD (STEAL CONTROL)"
+			return "TAKE CONTROL OF TOP ELIGIBLE ENEMY CARD"
 		"withdraw_army":
 			return "EXTRACT FORCE · AVOID ALL CASUALTIES"
 		"silence_fate":
@@ -851,48 +897,48 @@ static func describe_card_effect(card: Dictionary) -> String:
 			if int(eff.get("cancel", 0)) > 0:
 				ex_s = " · CANCEL %d" % int(eff["cancel"])
 			elif int(eff.get("dice", 0)) > 0:
-				ex_s = " · +%d DEF DICE" % int(eff["dice"])
-			return "SILENCE ALL FATE" + ex_s
+				ex_s = " · " + _dice_text(int(eff["dice"]), side)
+			return "CLEAR BOTH SIDES’ UNSPENT FATE" + ex_s
 		"damage_both_front":
-			return "THERMITE: +%d DMG BOTH SIDES" % int(eff.get("value", 2))
+			return "%d HITS TO BOTH SIDES · ANY RANGE" % int(eff.get("value", 2))
 		"terraform_combat":
-			return "OVERGROWTH: CANOPY · +%d DEF DICE" % int(eff.get("dice", 2))
+			return "CREATE CANOPY · " + _dice_text(int(eff.get("dice", 2)), side)
 		"bounty_on_win":
-			return "IF VICTORY: +2RS · DRAW 1"
+			return _dice_text(1, side) + " · WIN OR HOLD TO GAIN 2RS & DRAW 1"
 		"weather_squall":
-			return "WEATHER: GROUND AIRLIFT · -1 RECON (2 RNDS)"
+			return "GROUND MOVEMENT FOR AIRCRAFT · −1 RECON (2 RNDS)"
 		"weather_ion":
 			return "WEATHER: DISABLE RADAR & DROP-PODS (2 RNDS)"
 		"weather_amber":
 			return "WEATHER: +1 ALL COLLECTOR YIELDS (1 RND)"
 		"salvage_unit":
-			return "SALVAGE DESTROYED UNIT FROM DISCARD"
+			return "RECOVER A UNIT TO HAND"
 		"salvage_hero":
-			return "MEDEVAC FALLEN HERO FROM DISCARD"
+			return "RECOVER A HERO TO HAND"
 		"reanimate_husk":
-			return "REANIMATE DEAD UNIT AS REGEN HUSK"
+			return "RECOVER A UNIT FROM EITHER DISCARD TO HAND · ADD REGEN"
 		"defoliate_barrage":
-			return "DEFOLIATE COVER · +%d ATK DICE" % int(eff.get("value", 3))
+			return "REMOVE COVER · " + _dice_text(int(eff.get("value", 3)), side)
 		"cancel_and_fate":
-			return "CANCEL %d HITS · +%d FATE" % [int(eff.get("cancel", 2)), int(eff.get("fate", 1))]
+			return _ward_text(eff, side, combat) + " · +%d FATE" % int(eff.get("fate", 1))
 		"cancel_and_heal":
-			return "CANCEL %d HITS · HEAL +%d HP" % [int(eff.get("cancel", 2)), int(eff.get("heal", 1))]
+			var repairs := " · REPAIR 1 DISABLED ROUND" if eff.has("repair") else ""
+			return _ward_text(eff, side, combat) + " · HEAL %d HP EACH" % int(eff.get("heal", 1)) + repairs
 		"add_defense_and_cancel":
-			return "+%d DEF DICE · CANCEL %d HIT" % [int(eff.get("dice", 2)), int(eff.get("cancel", 1))]
+			return _dice_text(int(eff.get("dice", 2)), side) + " · CANCEL %d HIT" % int(eff.get("cancel", 1))
 		"rebirth_reinforce":
 			return "CANCEL %d · HEAL +%d · SPAWN HUSK" % [int(eff.get("cancel", 2)), int(eff.get("heal", 2))]
 		"sniper_strike":
-			return "SNIPER · +%d DMG · +%d ATK DICE" % [int(eff.get("impact", 2)), int(eff.get("dice", 2))]
-		"add_attack_dice":
-			return "+%d ATTACK DICE" % int(eff.get("value", 2))
-		"add_defense_dice":
-			return "+%d DEFENSE DICE" % int(eff.get("value", 2))
+			var hits := int(eff.get("impact", 2))
+			return "SNIPER · +%d HIT%s AT ANY RANGE · " % [hits, "" if hits == 1 else "S"] + _dice_text(int(eff.get("dice", 2)), side)
+		"add_attack_dice", "add_defense_dice":
+			return _dice_text(int(eff.get("value", 2)), side)
 		"cancel_hits":
-			return "CANCEL %d INCOMING HITS" % int(eff.get("value", 2))
+			return _ward_text(eff, side, combat)
 		"bonus_fate":
 			return "+%d HERO FATE" % int(eff.get("value", 2))
 		"air_strike":
-			return "ORBITAL / AIR STRIKE +%d DMG" % int(eff.get("value", 2))
+			return "STRIKE · +%d HITS AT ANY RANGE" % int(eff.get("value", 2))
 		_:
 			return et.replace("_", " ").to_upper()
 
@@ -979,7 +1025,7 @@ static func apply_priority_action(
 			"kind": "card",
 			"card": card.duplicate(true),
 			"title": str(card["name"]).to_upper(),
-			"summary": describe_card_effect(card),
+			"summary": describe_card_effect(card, side, combat),
 			"countered": false,
 			"countered_by": "",
 			"target_uid": target_uid,
@@ -1088,7 +1134,7 @@ static func resolve_top_of_stack(state: Dictionary, combat: Dictionary, rng: Ran
 	var cname := str(card.get("name", "EVENT"))
 	var p: Dictionary = state["players"][pidx]
 	var res_status := "resolved"
-	var res_summary := str(item.get("summary", describe_card_effect(card)))
+	var res_summary := describe_card_effect(card, side, combat)
 
 	match etype:
 		"counter_top":
@@ -1105,6 +1151,15 @@ static func resolve_top_of_stack(state: Dictionary, combat: Dictionary, rng: Ran
 			if not found:
 				res_summary = "No counterable card below"
 				combat["phase_log"].append("RESOLVES [%s]: No counterable card below." % cname)
+			elif eff.get("intercept", false):
+				# Record a snapshot for this player only. The shared stack and public
+				# log must never contain the opponent's private cards.
+				var names := PackedStringArray()
+				for response in state.players[1 - pidx].hand:
+					if response.get("card_type") in ["event", "tactic"] and response.get("timing") != "action_op":
+						names.append(response.name)
+				var report := "SIGNAL CUT · Combat cards in hand · " + (", ".join(names) if not names.is_empty() else "none")
+				combat.get_or_add("private_reports", [[], []])[pidx].append(report)
 			if int(eff.get("fate", 0)) > 0:
 				var fk := "def_fate" if side == "defender" else "att_fate"
 				combat[fk] = int(combat[fk]) + int(eff["fate"])
@@ -1118,6 +1173,7 @@ static func resolve_top_of_stack(state: Dictionary, combat: Dictionary, rng: Ran
 				if str(stack[i].get("kind", "")) == "card" and not bool(stack[i].get("countered", false)) and not bool(stack[i].get("card", {}).get("uncounterable", false)):
 					stack[i]["side"] = side
 					stack[i]["player_idx"] = pidx
+					stack[i]["summary"] = describe_card_effect(stack[i]["card"], side, combat)
 					res_status = "hijacked"
 					res_summary = "STOLE CONTROL → %s" % str(stack[i]["title"])
 					combat["phase_log"].append("RESOLVES [%s]: HIJACKS [%s] — control switched to %s!" % [cname, str(stack[i]["title"]), side.to_upper()])
@@ -1148,18 +1204,7 @@ static func resolve_top_of_stack(state: Dictionary, combat: Dictionary, rng: Ran
 				else:
 					combat["att_cancel_hits"] = int(combat["att_cancel_hits"]) + scv
 			if sdv > 0:
-				if stage == "pre_combat":
-					if side == "defender":
-						combat["def_bonus_dice"] = int(combat["def_bonus_dice"]) + sdv
-					else:
-						combat["att_bonus_dice"] = int(combat["att_bonus_dice"]) + sdv
-					_recompute_preview_stats(state, combat)
-				else:
-					var rksf := "def_roll" if side == "defender" else "att_roll"
-					var ex_sf := roll_defense_dice(sdv, rng) if side == "defender" else roll_attack_dice(sdv, bool(combat.get("att_stats", {}).get("surge_active", false)), rng)
-					var ersf: Array = combat[rksf].get("rolls", []).duplicate()
-					ersf.append_array(ex_sf["rolls"])
-					combat[rksf] = summarize_defense_rolls(ersf) if side == "defender" else summarize_attack_rolls(ersf, bool(combat.get("att_stats", {}).get("surge_active", false)))
+				_grant_tactical_dice(state, combat, side, sdv, rng)
 			combat["phase_log"].append("RESOLVES [%s]: EMP kills all remaining Hero Fate for this battle!" % cname)
 
 		"damage_both_front":
@@ -1229,70 +1274,15 @@ static func resolve_top_of_stack(state: Dictionary, combat: Dictionary, rng: Ran
 			_recompute_preview_stats(state, combat)
 			combat["phase_log"].append("RESOLVES [%s]: Canopy burned to Scorched Clearing (+%d dice)!" % [cname, val])
 
-		"add_attack_dice":
-			var val := int(eff.get("value", 2))
-			if stage == "pre_combat":
-				if side == "attacker":
-					combat["att_bonus_dice"] = int(combat["att_bonus_dice"]) + val
-				else:
-					combat["def_bonus_dice"] = int(combat["def_bonus_dice"]) + val
-				_recompute_preview_stats(state, combat)
-				combat["phase_log"].append("RESOLVES [%s]: +%d tactical dice added to engagement pool!" % [cname, val])
-			else:
-				var rk2 := "att_roll" if side == "attacker" else "def_roll"
-				var s_on := bool(combat.get("att_stats", {}).get("surge_active", false))
-				var extra := roll_attack_dice(val, s_on, rng) if side == "attacker" else roll_defense_dice(val, rng)
-				var er2: Array = combat[rk2].get("rolls", []).duplicate()
-				er2.append_array(extra["rolls"])
-				combat[rk2] = summarize_attack_rolls(er2, s_on) if side == "attacker" else summarize_defense_rolls(er2)
-				var fmt2 := _format_attack_rolls(extra["rolls"], s_on) if side == "attacker" else _format_defense_rolls(extra["rolls"])
-				combat["phase_log"].append("RESOLVES [%s]: +%d dice [%s]!" % [cname, val, fmt2])
-
-		"add_defense_dice":
-			var val := int(eff.get("value", 2))
-			if stage == "pre_combat":
-				if side == "defender":
-					combat["def_bonus_dice"] = int(combat["def_bonus_dice"]) + val
-				else:
-					combat["att_bonus_dice"] = int(combat["att_bonus_dice"]) + val
-				_recompute_preview_stats(state, combat)
-				combat["phase_log"].append("RESOLVES [%s]: +%d defense dice added!" % [cname, val])
-			else:
-				var rk3 := "def_roll" if side == "defender" else "att_roll"
-				var s_on3 := bool(combat.get("att_stats", {}).get("surge_active", false))
-				var extra2 := roll_defense_dice(val, rng) if side == "defender" else roll_attack_dice(val, s_on3, rng)
-				var er3: Array = combat[rk3].get("rolls", []).duplicate()
-				er3.append_array(extra2["rolls"])
-				combat[rk3] = summarize_defense_rolls(er3) if side == "defender" else summarize_attack_rolls(er3, s_on3)
-				var fmt3 := _format_defense_rolls(extra2["rolls"]) if side == "defender" else _format_attack_rolls(extra2["rolls"], s_on3)
-				combat["phase_log"].append("RESOLVES [%s]: +%d defense dice [%s]!" % [cname, val, fmt3])
-
-		"add_defense_and_cancel":
-			var dv := int(eff.get("dice", 3))
-			var cv := int(eff.get("cancel", 1))
-			if stage == "pre_combat":
-				if side == "defender":
-					combat["def_bonus_dice"] = int(combat["def_bonus_dice"]) + dv
-					combat["def_cancel_hits"] = int(combat["def_cancel_hits"]) + cv
-				else:
-					combat["att_bonus_dice"] = int(combat["att_bonus_dice"]) + dv
-					combat["att_cancel_hits"] = int(combat["att_cancel_hits"]) + cv
-				_recompute_preview_stats(state, combat)
-			else:
-				var rkey := "def_roll" if side == "defender" else "att_roll"
-				var s_on4 := bool(combat.get("att_stats", {}).get("surge_active", false))
-				var ex := roll_defense_dice(dv, rng) if side == "defender" else roll_attack_dice(dv, s_on4, rng)
-				var er4: Array = combat[rkey].get("rolls", []).duplicate()
-				er4.append_array(ex["rolls"])
-				combat[rkey] = summarize_defense_rolls(er4) if side == "defender" else summarize_attack_rolls(er4, s_on4)
-				if side == "defender":
-					combat["def_cancel_hits"] = int(combat["def_cancel_hits"]) + cv
-				else:
-					combat["att_cancel_hits"] = int(combat["att_cancel_hits"]) + cv
-			combat["phase_log"].append("RESOLVES [%s]: +%d defense dice & cancels %d hit!" % [cname, dv, cv])
-
+		"add_attack_dice", "add_defense_dice", "add_defense_and_cancel":
+			var dice := int(eff.get("value", eff.get("dice", 2)))
+			if etype == "add_defense_and_cancel":
+				var ward_key := "def_cancel_hits" if side == "defender" else "att_cancel_hits"
+				combat[ward_key] += int(eff.get("cancel", 1))
+			var roll_text := _grant_tactical_dice(state, combat, side, dice, rng)
+			combat["phase_log"].append("RESOLVES [%s] %s%s" % [cname, res_summary, roll_text])
 		"cancel_hits":
-			var val := int(eff.get("value", 2))
+			var val := ward_strength(eff, side, combat)
 			if side == "defender":
 				combat["def_cancel_hits"] = int(combat["def_cancel_hits"]) + val
 			else:
@@ -1300,7 +1290,7 @@ static func resolve_top_of_stack(state: Dictionary, combat: Dictionary, rng: Ran
 			combat["phase_log"].append("RESOLVES [%s]: Mitigates %d incoming hits!" % [cname, val])
 
 		"cancel_and_fate":
-			var cv := int(eff.get("cancel", 3))
+			var cv := ward_strength(eff, side, combat)
 			var fv := int(eff.get("fate", 1))
 			if side == "defender":
 				combat["def_cancel_hits"] = int(combat["def_cancel_hits"]) + cv
@@ -1311,13 +1301,19 @@ static func resolve_top_of_stack(state: Dictionary, combat: Dictionary, rng: Ran
 			combat["phase_log"].append("RESOLVES [%s]: Cancels %d hits & grants +%d Fate!" % [cname, cv, fv])
 
 		"cancel_and_heal":
-			var cv := int(eff.get("cancel", 3))
+			var cv := ward_strength(eff, side, combat)
 			var hv := int(eff.get("heal", 2))
 			if side == "defender":
 				combat["def_cancel_hits"] = int(combat["def_cancel_hits"]) + cv
 			else:
 				combat["att_cancel_hits"] = int(combat["att_cancel_hits"]) + cv
 			_heal_combat_side(combat, side, hv)
+			if side == "defender" and eff.has("repair"):
+				for piece in combat.def_front + combat.def_back:
+					if piece.get("instance_id", "") == combat.def_facility_id and piece.get("disabled_rounds", 0) > 0:
+						piece.disabled_rounds = maxi(0, int(piece.disabled_rounds) - int(eff.repair))
+						combat.phase_log.append("REPAIRED · %s · %d disabled rounds left" % [piece.name, piece.disabled_rounds])
+						break
 			combat["phase_log"].append("RESOLVES [%s]: Cancels %d hits & heals force +%d HP!" % [cname, cv, hv])
 
 		"rebirth_reinforce":
@@ -1352,28 +1348,12 @@ static func resolve_top_of_stack(state: Dictionary, combat: Dictionary, rng: Ran
 		"sniper_strike":
 			var imp := int(eff.get("impact", 2))
 			var dv := int(eff.get("dice", 2))
-			if side == "attacker":
-				combat["att_force_sniper"] = true
-				combat["att_bonus_damage"] = int(combat["att_bonus_damage"]) + imp
-				if stage == "pre_combat":
-					combat["att_bonus_dice"] = int(combat["att_bonus_dice"]) + dv
-				else:
-					var s_on5 := bool(combat.get("att_stats", {}).get("surge_active", false))
-					var ex := roll_attack_dice(dv, s_on5, rng)
-					var er5: Array = combat["att_roll"].get("rolls", []).duplicate()
-					er5.append_array(ex["rolls"])
-					combat["att_roll"] = summarize_attack_rolls(er5, s_on5)
-			else:
-				combat["def_force_sniper"] = true
-				combat["def_bonus_damage"] = int(combat.get("def_bonus_damage", 0)) + imp
-				if stage == "pre_combat":
-					combat["def_bonus_dice"] = int(combat["def_bonus_dice"]) + dv
-				else:
-					var ex2 := roll_defense_dice(dv, rng)
-					var er6: Array = combat["def_roll"].get("rolls", []).duplicate()
-					er6.append_array(ex2["rolls"])
-					combat["def_roll"] = summarize_defense_rolls(er6)
-			_recompute_preview_stats(state, combat)
+			var prefix := "att" if side == "attacker" else "def"
+			combat[prefix + "_force_sniper"] = true
+			combat[prefix + "_bonus_damage"] += imp
+			_grant_tactical_dice(state, combat, side, dv, rng)
+			if stage == "post_roll":
+				_recompute_preview_stats(state, combat)
 			combat["phase_log"].append("RESOLVES [%s]: Precision sniper contract (+%d impact, +%d dice)!" % [cname, imp, dv])
 
 		_:
@@ -1393,6 +1373,25 @@ static func resolve_top_of_stack(state: Dictionary, combat: Dictionary, rng: Ran
 	combat["last_event_summary"] = "RESOLVED [%s] (%s): %s" % [cname.to_upper(), side.to_upper(), res_summary]
 	_recalc_tentative_damage(combat)
 	return true
+
+
+## Both printed dice types follow the controller, including after a hijack.
+## Before rolling they enlarge the pool. After rolling they add fresh faces.
+static func _grant_tactical_dice(state: Dictionary, combat: Dictionary, side: String, count: int, rng: RandomNumberGenerator) -> String:
+	var defending := side == "defender"
+	var prefix := "def" if defending else "att"
+	if combat.stage == "pre_combat":
+		combat[prefix + "_bonus_dice"] += count
+		_recompute_preview_stats(state, combat)
+		return ""
+	var key := prefix + "_roll"
+	var surge := bool(combat.att_stats.get("surge_active", false))
+	var extra := roll_defense_dice(count, rng) if defending else roll_attack_dice(count, surge, rng)
+	var rolls: Array = combat[key].get("rolls", []).duplicate()
+	rolls.append_array(extra.rolls)
+	combat[key] = summarize_defense_rolls(rolls) if defending else summarize_attack_rolls(rolls, surge)
+	var faces := _format_defense_rolls(extra.rolls) if defending else _format_attack_rolls(extra.rolls, surge)
+	return " [%s]" % faces
 
 
 static func _add_reinforcement_to_side(state: Dictionary, combat: Dictionary, side: String, token: Dictionary) -> void:
@@ -1466,6 +1465,18 @@ static func _calculate_casualties(combat: Dictionary) -> Dictionary:
 
 
 static func finalize_combat(state: Dictionary, combat: Dictionary) -> Dictionary:
+	var stopped := int(combat.get("dmg_breakdown", {}).get("def_guard", 0))
+	if stopped > 0 and str(combat.get("withdrawn_side", "")) == "":
+		var guard_type := str(combat.dmg_breakdown.guard_type)
+		var shield := guard_type.to_upper()
+		if guard_type in SINGLE_USE_SHIELDS:
+			for bearer in combat.def_front + combat.def_back + [combat.def_hero]:
+				if _has_ability(bearer, guard_type):
+					bearer.abilities.erase(guard_type)
+					bearer[guard_type + "_spent"] = true
+					shield += " SPENT"
+					break
+		combat.phase_log.append("%s · Prevented %d damage." % [shield, stopped])
 	var result := _calculate_casualties(combat)
 	var att_res: Dictionary = result["attacker"]
 	var def_res: Dictionary = result["defender"]

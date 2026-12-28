@@ -531,6 +531,9 @@ func _add_rules(accent: Color) -> void:
 	var gear := CardText.equipment(_card_data)
 	if not gear.is_empty():
 		rules["EQUIPPED"] = gear
+	for shield in CombatResolver.SINGLE_USE_SHIELDS:
+		if _card_data.get(shield + "_spent", false):
+			rules[CardText.label(shield) + " SPENT"] = "This shield has broken. Equipment stats still apply."
 	if MatchEngine.is_indirect_artillery_unit(_card_data):
 		rules["INDIRECT FIRE"] = "Fire over cover at spotted ground targets %d–%d hexes away. Cannot hit aircraft or adjacent units. Firing smoke uses this round’s attack." % [MatchEngine.ARTILLERY_MIN_RANGE, int(_card_data.range)]
 	var capacity := int(_card_data.get("transport_capacity", 0))
@@ -540,6 +543,16 @@ func _add_rules(accent: Color) -> void:
 		var kind := str(_card_data.get("facility_kind", ""))
 		rules[CardText.label(kind)] = CardText.facility_rule(_card_data, true) + " Supply range %d." % int(_card_data.get("supply_range", 0))
 	var abilities: Array = _card_data.get("abilities", [])
+	if _card_data.has("effect"):
+		abilities = _card_data.effect.get("token", {}).get("abilities", [])
+		var rule := CardText.effect_rule(_card_data)
+		if not rule.is_empty():
+			rules["RESOLUTION"] = rule
+	if _card_data.get("card_type") in ["unit", "hero", "hq"] and _card_data.get("supply_range", 0) > 0:
+		var supply := int(_card_data.supply_range)
+		rules["SUPPLY"] = "Provides supply within %d %s." % [supply, "hex" if supply == 1 else "hexes"]
+		if _card_data.card_type != "hq":
+			rules["SUPPLY"] += " Cargo capacity is %d." % capacity
 	if _card_data.get("card_type") == "tech":
 		abilities = _card_data.get("bonuses", {}).get("abilities", [])
 		rules["ATTACHMENT"] = "Select a friendly army to equip its unit immediately. A lone hero can equip it too. A Lab or Scientist allows extra Tech orders."

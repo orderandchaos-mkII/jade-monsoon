@@ -1,0 +1,162 @@
+[
+  {
+    "id": "counter_solari_command",
+    "name": "Solari Command",
+    "style": "Heroes",
+    "primary_faction": "solari",
+    "factions": ["solari"],
+    "hq_id": "sol_hq_helios",
+    "guide": "Advance behind Pavise troops. Drop infantry past a gun’s line of fire, then close the gap. An adjacent attacker can bypass your shield.",
+    "cards": [
+      {"id": "sol_hero_valerius", "count": 1}, {"id": "sol_hero_sable", "count": 1}, {"id": "sol_hero_cassian", "count": 1},
+      {"id": "sol_orbital_cruiser", "count": 1}, {"id": "sol_titan_seraph", "count": 1}, {"id": "sol_shield_guard", "count": 3},
+      {"id": "sol_lancer_cav", "count": 3}, {"id": "sol_scout_drone", "count": 3}, {"id": "sol_event_supply", "count": 3},
+      {"id": "sol_collector", "count": 3}, {"id": "merc_hero_kane", "count": 1}, {"id": "merc_hero_sable_fox", "count": 1},
+      {"id": "merc_hero_vance", "count": 1}, {"id": "merc_event_convoy", "count": 3}, {"id": "merc_militia", "count": 2},
+      {"id": "merc_drop_commando", "count": 2}
+    ]
+  },
+  {
+    "id": "counter_thunderhead",
+    "name": "Thunderhead",
+    "style": "Air",
+    "primary_faction": "riverine",
+    "factions": ["riverine"],
+    "hq_id": "riv_hq_delta",
+    "guide": "Fly over ground screens and hunt an isolated battery. Avoid a direct fight with massed Anti-Air.",
+    "cards": [
+      {"id": "riv_collector", "count": 3}, {"id": "riv_event_airdrop", "count": 3}, {"id": "merc_event_convoy", "count": 3},
+      {"id": "riv_huey", "count": 3}, {"id": "riv_spooky", "count": 3}, {"id": "riv_cobras", "count": 3},
+      {"id": "riv_recon_chopper", "count": 3}, {"id": "riv_napalm", "count": 2}, {"id": "riv_sky_fortress", "count": 1},
+      {"id": "riv_hero_mac", "count": 1}, {"id": "riv_hero_doc", "count": 1}, {"id": "riv_hero_nguyen", "count": 1},
+      {"id": "riv_hero_kowalski", "count": 1}, {"id": "riv_hero_colonel", "count": 1}, {"id": "merc_hero_kane", "count": 1}
+    ]
+  },
+  {
+    "id": "counter_flak_orchard",
+    "name": "Flak Orchard",
+    "style": "Anti-air",
+    "primary_faction": "mycelial",
+    "factions": ["mycelial"],
+    "hq_id": "myc_hq_heart",
+    "guide": "Pair mobile flak with a Watcher on the grove. If the enemy brings long-range guns, split your formation and send Moths around the flank.",
+    "cards": [
+      {"id": "myc_collector", "count": 3}, {"id": "myc_event_nutrients", "count": 3}, {"id": "merc_event_convoy", "count": 3},
+      {"id": "myc_thorn_bastion", "count": 3}, {"id": "myc_spine_hydra", "count": 3}, {"id": "merc_flak_team", "count": 3},
+      {"id": "myc_moth", "count": 3}, {"id": "merc_flak_rig", "count": 2}, {"id": "myc_drones", "count": 2},
+      {"id": "myc_hero_silas", "count": 1}, {"id": "myc_hero_vesper", "count": 1}, {"id": "myc_hero_singer", "count": 1},
+      {"id": "merc_hero_vance", "count": 1}, {"id": "merc_hero_kane", "count": 1}
+    ]
+  },
+  {
+    "id": "counter_kuronoir_command",
+    "name": "Kuronoir Command",
+    "style": "Heroes",
+    "primary_faction": "kuronoir",
+    "factions": ["kuronoir"],
+    "hq_id": "kur_hq_exchange",
+    "guide": "Scout with a Noir Optic Moth, then land Vipers behind the screen. Stay clear of radar and plan for an exposed first round.",
+    "cards": [
+      {"id": "kur_hero_rei", "count": 1}, {"id": "kur_hero_jin", "count": 1}, {"id": "kur_hero_mira", "count": 1},
+      {"id": "kur_obsidian_wraith", "count": 1}, {"id": "kur_hero_broker", "count": 1}, {"id": "kur_blade", "count": 3},
+      {"id": "kur_wiretap_drone", "count": 3}, {"id": "kur_neon_enforcers", "count": 3}, {"id": "kur_event_dead_drop", "count": 3},
+      {"id": "kur_collector", "count": 3}, {"id": "merc_hero_kane", "count": 1}, {"id": "merc_hero_sable_fox", "count": 1},
+      {"id": "merc_hero_vance", "count": 1}, {"id": "merc_event_convoy", "count": 3}, {"id": "merc_militia", "count": 2},
+      {"id": "merc_drop_commando", "count": 2}
+    ]
+  },
+  {
+    "id": "counter_rusted_command",
+    "name": "Rusted Command",
+    "style": "Heroes",
+    "primary_faction": "rusted",
+    "factions": ["rusted"],
+    "hq_id": "rus_hq_kiln",
+    "guide": "Send Hounds to contest groves while Riveted Shield-Frames absorb a distant volley. Their plate breaks on use. Keep a fresh guard in reserve.",
+    "cards": [
+      {"id": "rus_hero_archivist", "count": 1}, {"id": "rus_hero_core", "count": 1}, {"id": "rus_hero_kilnmaster", "count": 1},
+      {"id": "rus_hero_ironclad", "count": 1}, {"id": "rus_monolith_strider", "count": 1}, {"id": "rus_scrap_hounds", "count": 3},
+      {"id": "rus_rivet_guard", "count": 3}, {"id": "rus_seeker", "count": 3}, {"id": "rus_event_ore_drop", "count": 3},
+      {"id": "rus_collector", "count": 3}, {"id": "merc_hero_kane", "count": 1}, {"id": "merc_hero_sable_fox", "count": 1},
+      {"id": "merc_hero_vance", "count": 1}, {"id": "merc_event_convoy", "count": 3}, {"id": "merc_militia", "count": 2},
+      {"id": "merc_drop_commando", "count": 2}
+    ]
+  },
+  {
+    "id": "counter_mycelial_battery",
+    "name": "Choir Barrage",
+    "style": "Battery",
+    "primary_faction": "mycelial",
+    "factions": ["mycelial"],
+    "hq_id": "myc_hq_heart",
+    "cards": [
+      {"id": "myc_collector", "count": 3}, {"id": "myc_outpost", "count": 1}, {"id": "myc_firebase", "count": 1},
+      {"id": "myc_rootgate", "count": 1}, {"id": "myc_hero_singer", "count": 1}, {"id": "myc_hero_vesper", "count": 1},
+      {"id": "myc_tech_carapace", "count": 1}, {"id": "myc_tech_nectar_gland", "count": 1}, {"id": "myc_event_nutrients", "count": 1},
+      {"id": "myc_event_overgrowth", "count": 1}, {"id": "myc_event_mire", "count": 1}, {"id": "myc_event_pollen_static", "count": 1},
+      {"id": "myc_tactic_spore_surge", "count": 1}, {"id": "myc_tactic_mycelial_mend", "count": 1}, {"id": "myc_mortar", "count": 3},
+      {"id": "myc_pollen_mortar", "count": 3}, {"id": "myc_acid_spitter", "count": 3}, {"id": "myc_moth", "count": 2},
+      {"id": "myc_tendril_pack", "count": 2}, {"id": "myc_spine_hydra", "count": 2}, {"id": "myc_drones", "count": 2},
+      {"id": "myc_burrow_grub", "count": 2}, {"id": "myc_glow_gnats", "count": 1}
+    ]
+  },
+  {
+    "id": "counter_canopy_swarm",
+    "name": "Canopy Swarm",
+    "style": "Air",
+    "primary_faction": "mycelial",
+    "factions": ["mycelial"],
+    "hq_id": "myc_hq_heart",
+    "cards": [
+      {"id": "myc_collector", "count": 3}, {"id": "myc_event_nutrients", "count": 3}, {"id": "myc_moth", "count": 3},
+      {"id": "myc_wasp", "count": 3}, {"id": "myc_spore_glider", "count": 3}, {"id": "myc_glow_gnats", "count": 3},
+      {"id": "myc_thorn_bastion", "count": 3}, {"id": "myc_hero_silas", "count": 1}, {"id": "myc_hero_vesper", "count": 1},
+      {"id": "myc_hero_singer", "count": 1}, {"id": "myc_leech_swarms", "count": 3}, {"id": "myc_tendril_pack", "count": 3}
+    ]
+  },
+  {
+    "id": "counter_mixed_canopy",
+    "name": "Mixed Canopy",
+    "style": "Balanced",
+    "primary_faction": "mycelial",
+    "factions": ["mycelial"],
+    "hq_id": "myc_hq_heart",
+    "cards": [
+      {"id": "myc_collector", "count": 3}, {"id": "myc_event_nutrients", "count": 3}, {"id": "merc_event_convoy", "count": 2},
+      {"id": "myc_thorn_bastion", "count": 2}, {"id": "myc_spine_hydra", "count": 2}, {"id": "myc_moth", "count": 2},
+      {"id": "myc_wasp", "count": 2}, {"id": "myc_stalker", "count": 2}, {"id": "myc_tendril_pack", "count": 2},
+      {"id": "myc_drones", "count": 2}, {"id": "myc_mortar", "count": 2}, {"id": "myc_pollen_mortar", "count": 2},
+      {"id": "myc_hero_vesper", "count": 1}, {"id": "myc_hero_singer", "count": 1}, {"id": "myc_hero_silas", "count": 1},
+      {"id": "myc_hero_nyx", "count": 1}
+    ]
+  },
+  {
+    "id": "counter_river_wasp_wing",
+    "name": "River Wasp Wing",
+    "style": "Air",
+    "primary_faction": "riverine",
+    "factions": ["riverine", "mycelial"],
+    "hq_id": "riv_hq_delta",
+    "cards": [
+      {"id": "riv_collector", "count": 3}, {"id": "riv_event_airdrop", "count": 3}, {"id": "merc_event_convoy", "count": 3},
+      {"id": "myc_event_nutrients", "count": 3}, {"id": "myc_moth", "count": 3}, {"id": "myc_wasp", "count": 3},
+      {"id": "riv_huey", "count": 3}, {"id": "riv_spooky", "count": 3}, {"id": "riv_recon_chopper", "count": 2},
+      {"id": "riv_cobras", "count": 2}, {"id": "riv_hero_mac", "count": 1}, {"id": "riv_hero_doc", "count": 1}
+    ]
+  },
+  {
+    "id": "counter_flak_battery",
+    "name": "Flak Battery",
+    "style": "Flak battery",
+    "primary_faction": "mycelial",
+    "factions": ["mycelial"],
+    "hq_id": "myc_hq_heart",
+    "cards": [
+      {"id": "myc_collector", "count": 3}, {"id": "myc_event_nutrients", "count": 3}, {"id": "merc_event_convoy", "count": 3},
+      {"id": "myc_mortar", "count": 3}, {"id": "myc_pollen_mortar", "count": 3}, {"id": "myc_thorn_bastion", "count": 3},
+      {"id": "myc_moth", "count": 3}, {"id": "myc_spine_hydra", "count": 3}, {"id": "myc_tendril_pack", "count": 2},
+      {"id": "myc_hero_vesper", "count": 1}, {"id": "myc_hero_singer", "count": 1}, {"id": "myc_hero_silas", "count": 1},
+      {"id": "myc_hero_nyx", "count": 1}
+    ]
+  }
+]

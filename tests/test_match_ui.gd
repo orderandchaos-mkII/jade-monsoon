@@ -234,10 +234,26 @@ func _check_tech() -> void:
 	me.attached_this_round = true
 	var tray := _match._hand_dock
 	var squad := _army("squad", 0, Vector2i(7, 4), "riv_grunts", "sol_hero_sable")
+	var shields := VBoxContainer.new()
+	_match._inspector._add_equipment(shields, {"abilities": ["ablative"]})
+	_match._inspector._add_equipment(shields, {"abilities": [], "ablative_spent": true})
+	_check(shields.get_child_count() == 2 and shields.get_child(0).text.ends_with("READY")
+		and shields.get_child(1).text.ends_with("SPENT"), "The sector shows a shield breaking even on troops without equipment")
+	shields.free()
 	_engine.state.armies.squad = squad
 	NetworkManager._push_views_to_all()
 	await _settle()
 	_check(tray._hand_cards[0].play_state == "ready", "A Scientist permits another Tech attachment")
+	var stealth: int = squad.units[0].stealth
+	squad.units[0].stealth = 0
+	me.hand = [CardDB.get_card("kur_tech_bribe_chip")]
+	NetworkManager._push_views_to_all()
+	await _settle()
+	await _click(tray._hand_cards[0])
+	_check(_match._board.deploy_highlights.get("7,4") == "no_spy", "Ledger warns about the recipient’s Stealth even when a hero accompanies it")
+	_match._clear_selection()
+	squad.units[0].stealth = stealth
+	me.hand = [CardDB.get_card("sol_tech_shield")]
 	squad.hero = {}
 	NetworkManager._push_views_to_all()
 	await _settle()
@@ -270,8 +286,8 @@ func _check_tech() -> void:
 	await _settle()
 	var dossier := _match._inspect_modal
 	var live: Dictionary = dossier._card_data
-	_check(live.defense == printed.defense + 2 and live.hp == printed.hp + 1 and live.abilities.has("heavy_armor"),
-		"The field dossier shows the upgraded stats and ability")
+	_check(live.defense == printed.defense + 2 and live.hp == printed.hp + 1 and live.abilities == printed.abilities,
+		"The field harness grants its stats without making the wearer Heavy")
 	_check(dossier.find_children("*", "Label", true, false).any(func(line): return line.text == gear),
 		"The dossier identifies the equipped Tech")
 	_check(CardDB.get_card("riv_grunts") == printed, "Inspection leaves the printed unit unchanged")
@@ -431,6 +447,18 @@ func _check_return_fire() -> void:
 			"The battle explains why aircraft avoid artillery in %s" % stage)
 	_check(dice.find_children("*", "Control", true, false).any(func(c): return "Counter deals no damage" in c.tooltip_text),
 		"A rolled counter cannot promise damage against aircraft beyond the gun's capabilities")
+	battle.def_bonus_damage = 2
+	CombatResolver._recalc_tentative_damage(battle)
+	dice.render(battle, "post_roll", true, false)
+	await _settle()
+	_check(dice.find_children("*", "Label", true, false).any(func(line): return "NO RETURN FIRE +2 CARD" in line.text),
+		"Strikes are visible separately from a blocked weapon counter")
+	_check(CardText.combat_badge(CardDB.get_card("rus_event_thermite"), "defender", battle) == "2 TO BOTH"
+		and CardText.combat_hint(CardDB.get_card("rus_event_thermite"), "defender", battle).contains("own force"),
+		"Two-sided damage warns the player before spending")
+	_check(CardText.combat_hint(CardDB.get_card("sol_tactic_salvo"), "defender", battle).contains("DEF DICE")
+		and CardText.combat_hint(CardDB.get_card("sol_tactic_phalanx"), "attacker", battle).contains("ATK DICE"),
+		"The dice preview follows the player’s side")
 	st.armies.gun = _army("gun", 1, Vector2i(4, 4), "sol_flak_skiff", "")
 	battle = CombatResolver.start_combat(st, 0, 1, ["air"], "4,4", {"air": "2,4"}, rng)
 	var defenders := _match._combat_modal._combat_def_panel_box

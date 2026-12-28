@@ -14,8 +14,39 @@ godot --path .
 Use `godot --editor --path .` to open the project. No Python setup is needed to play. **Field Bootcamp** teaches initiative, supply, grove scoring and counters. **Advanced Ops** ends with a guided HQ assault. Each mission awards 150 Scrip and one Supply Drop on its first victory.
 
 - **Deploy to Theater** starts a match. The default Neural AI runs offline on desktop and web. Heuristic AI uses tactical rules. The optional desktop Local PyTorch opponent uses a server on `127.0.0.1:5577` and falls back to the embedded model if unavailable. See the [AI guide](ml/README.md).
-- **Wardeck Architect** manages decks, crafting and `JM1:` share codes. You can save unfinished decks. Launch checks the selected budget, coalition, copies and ownership.
+- **Wardeck Architect** manages decks, crafting and `JM1:` share codes. You can save unfinished decks. On the [website](https://orderandchaos-mkii.github.io/jade-monsoon/), choose a faction, use **Copy deck code**, paste the code in Wardeck Architect and select **Load**. Launch checks the selected budget, coalition, copies and ownership.
 - **Supply Requisition** opens packs. New players receive two starter decks, every HQ, four foils, three free drops, 250 Scrip and 120 Scrap. Cards beyond the copy limit yield Scrap. Forfeiting grants no rewards or contract progress to the player who concedes.
+
+<details>
+<summary><strong>What changed in v0.11.0</strong></summary>
+
+Artillery can still bombard a formation beyond its return range. Defenders can answer with fixed card hits, shield the approach, land troops forward or attack the battery with aircraft. Flak blocks overflight. See [Breaking an artillery line](#breaking-an-artillery-line) for the five faction plans.
+
+**Equipment and battle cards**
+
+- A field harness no longer makes its wearer Heavy. Pavise covers a distant approach. Ablative plating, reactive armor and decoys protect against different threats and break on use.
+- Hallucinogenic Mist costs 3 deck points, down from 4. It cancels a third hit when defending spores. Midnight Chopper Extraction cancels a third hit when defending beyond return range. It heals the force in place.
+- Hot-LZ Air-Cav Drop costs 5 deck points, down from 6. Amber Adrenal Sac adds 1 HP alongside its offensive bonuses.
+- Eleven strikes now deal their printed hits even when the defending weapons cannot fire back. Check **2 TO BOTH** before playing a card that also hits your own side. Combat cards show the dice or hits for the side playing them.
+
+**Prices and durability**
+
+| Card | Change |
+| --- | --- |
+| Freelance Supply Convoy | Delivers 1 Manpower instead of 2. Still delivers 1 Alloy and 1 Juice. |
+| Sun-Arc Light Battery | 2 → 3 Alloy |
+| Hired 81mm Mortar Crew and Corona Suppression Tank | 1 → 2 Alloy each |
+| Forgemaster Unit-44 | 5 → 4 HP |
+| Black-Van Cell Carrier, High Seraph Aurelia and Wing-Marshal Vance-Sterling | 2 → 1 Manpower each |
+| Orbital Drop-Beacon Array | 2 → 1 Resin |
+
+**Headquarters and support**
+
+Bastion Aurelia projects supply five hexes. The Mother Frond refunds 1 Resin on the first attachment paid with Resin. Blue Note Riverbarge refunds 1 Manpower on the first enclave bribe if the final bill is at least two resources. Command Barge Mekong-4 enables river landings. Monolith Relay-01 gains radar, and Iron-Slag Bastion Core trades Heavy Armor for Pavise.
+
+Chrysalis Vat draws the next Tech on construction. Underground Synth-Den does the same if you have no Tech in hand. Automated Doctrine Core waives the first development fee. The [playbook](tools/playbook.json) contains the five website decks and five benchmarks for testing them.
+
+</details>
 
 ### Controls
 
@@ -43,9 +74,23 @@ Press **P** to pass once. If your opponent acts after you pass, you can act agai
 
 Under **Auto Pass**, select **All** (**A**) to pass every turn or **If No Orders** (**N**) to pass only when you have no legal orders. An empty hand can still leave you with a move, ability, draw or attack. Select the active button or press its key again to switch it off. Both modes reset at each phase change. Neither skips bidding or combat responses. Practise both in round two of Field Bootcamp.
 
-During Attacks, a cyan **SAFE** marker means the visible defenders cannot return fire against the selected army. An unguarded artillery unit cannot fire at an adjacent attacker or at aircraft. A hero, facility or second attacking army can change that calculation. Check the battle panel for the reason before rolling. Defenders can still block damage and play cards.
+During Attacks, cyan **0 CTR** means the visible defenders cannot return weapon fire against your selected army. An unguarded artillery unit cannot fire at an adjacent attacker or at aircraft. A hero, facility or second attacking army can change that calculation. Defenders still roll for blocks and can play strikes at any distance. **2 TO BOTH** warns that your own formation also takes hits.
 
 During a battle, click or tap a highlighted card in your hand to play it. Dimmed cards are unavailable in the current window. You can still inspect them with a right-click or long press. Check your hand again after the dice roll, when new responses and Hero Fate become available. The last response on the stack resolves first.
+
+### Breaking an artillery line
+
+Smoke buys time. Cover your approach, then get adjacent to the guns to deny their indirect fire. A defender can answer with a screen of troops, radar or Anti-Air. Card strikes and dice still matter when the battery is out of reach.
+
+| Faction | Orders to try | How the opponent can respond |
+| --- | --- | --- |
+| House Solari | Send Flank Lancers from a **FWD** hex two steps from a base. Pavise stops one hit each battle if every attacker is beyond the formation’s maximum reach. | Bring a closer attacker into the assault to bypass the shield. |
+| 7th Riverine | Deploy Pathfinders on the second ring or fly infantry and recon from a Heliport to **AIR**. The Mekong HQ opens **RIVER** landings. | Occupy the approach or stand next to the landing zone. Ion storms ground flights. |
+| Mycelial Choir | Bring a hidden Stalker within one hex of spore terrain for an extra point of movement. Build a Sensor Web on a friendly army’s spore hex just outside supply. | Reveal the Stalker and clear its path of spores. |
+| Kuro-Noir | Deploy a Viper or Wetwork Cell on **FLANK** in the visible enemy half, at least three hexes from the enemy HQ. It arrives exposed and can attack. Movement and covert orders are already spent. | Cover the landing with radar within three hexes, or answer with your next order. |
+| Rusted Chorus | Equip ablative plating, launch Hounds from a forward base or deploy troops beside a Mobile Assembly Hulk on **APC**. | A small long-range hit can spend the plate. Close attackers bypass it. |
+
+Pay the full card cost on special deployments. Each side gets one **AIR**, one **RIVER** and one **APC** landing per round if eligible. An ordinary deployment takes priority. To equip a unit, select a Tech and click its army. The troop gets it first, or the hero if alone. A **NO SPY** label means the recipient lacks Stealth and can still use the other bonuses. The sector panel shows **READY** or **SPENT** for breakable shields. Only the strongest applicable shield protects the formation. Wards and dice resolve before shields, so prevented damage never consumes a one-use plate.
 
 Hold more groves than your opponent at upkeep to score the difference in victory points (VP). Reach the VP goal or destroy the enemy HQ to win. At the round limit, VP breaks the tie first, then grove ownership, fielded forces and finally a random draw.
 
@@ -163,6 +208,9 @@ Use `--pairs` to cap a sweep at any size, for example `--sweep full --pairs 300`
 The [counterplay test](tools/counterplay.py) runs 30 single-faction decks through the same league. Each faction has six plans in [counter_decks.json](tools/counter_decks.json). Balanced includes mobility, long range, anti-air and Siege. Battery concentrates fire from a distance. Grove rush races to score. Flank tries to reach the back line. Blockade protects objectives. Siege attacks fortifications. Each faction keeps its HQ and 16 support cards fixed while changing 20 units.
 
 ```sh
+# Five public faction guides and five benchmark decks
+python3 tools/counterplay.py ml/runs/playbook --roster tools/playbook.json --players heuristic --sets 1 --workers 4
+# Full 30-deck field
 python3 tools/counterplay.py ml/runs/field --players heuristic --sets 1 --workers 4
 python3 tools/counterplay.py ml/runs/field --players heuristic --sets 3 --holdout 2 --workers 4
 python3 tools/counterplay.py ml/runs/check --players neural --sets 3 --holdout 2 --workers 4 --seed 83000000

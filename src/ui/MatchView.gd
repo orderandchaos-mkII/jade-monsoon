@@ -1271,11 +1271,21 @@ func _on_hand_card_clicked(card: Dictionary, idx: int) -> void:
 		_show_toast("CLICK ANY HIGHLIGHTED HEX TO DROP SMOKE COVER (BLOCKS RNG 2+) — OR HOLD FOR COMBAT EXTRACTION.")
 	elif ct == "tech":
 		_pending_mode = "tech"
-		for aid in view["armies"].keys():
-			var a: Dictionary = view["armies"][aid]
-			if int(a["owner"]) == viewer:
-				_board.deploy_highlights[HexMath.key(Vector2i(int(a["x"]), int(a["y"])))] = true
-		_show_toast("Choose a highlighted army to equip %s." % card["name"])
+		var warn_spy := false
+		for a in view.armies.values():
+			if a.owner != viewer:
+				continue
+			var host := MatchEngine.tech_recipient(a)
+			if host.is_empty():
+				continue
+			var no_spy := MatchEngine.tech_spy_inactive(host, card)
+			var key := HexMath.key(Vector2i(a.x, a.y))
+			_board.deploy_highlights[key] = "no_spy" if no_spy else "equip"
+			warn_spy = warn_spy or no_spy
+		if warn_spy:
+			_show_toast("Spy needs 1 Stealth. Units marked NO SPY still gain the other bonuses.")
+		else:
+			_show_toast("Choose a highlighted army to equip %s." % card["name"])
 	else:
 		_pending_mode = "deploy"
 		_highlight_deploy_hexes(card)
@@ -1294,6 +1304,8 @@ func _highlight_deploy_hexes(card: Dictionary) -> void:
 
 	if ct == "facility":
 		var kind := str(card.get("facility_kind", ""))
+		for key in MatchEngine.spore_relay_targets(view, viewer, card, supplied):
+			_board.deploy_highlights[key] = "vanguard"
 		for k in tiles:
 			var tile: Dictionary = tiles[k]
 			if not tile.get("enclave", {}).is_empty() or _find_view_army_at(k, 1 - viewer) != "":
@@ -1305,14 +1317,14 @@ func _highlight_deploy_hexes(card: Dictionary) -> void:
 				if kind != "collector" or not tile.get("resource", {}).is_empty():
 					_board.deploy_highlights[k] = true
 	else:
-		var bases := MatchEngine.base_spawn_hexes(view, viewer, supplied)
+		var plan := MatchEngine.deployment_plan(view, viewer, supplied, view.visible_keys)
 		var drops := MatchEngine.orbital_drop_targets(view, viewer, card)
-		var modes := MatchEngine.troop_deployment_modes(view, viewer, card, supplied, bases, drops)
+		var modes := MatchEngine.troop_deployment_modes(view, viewer, card, plan, drops)
 		for k in modes:
 			if modes[k] == "embark":
 				_board.embark_highlights[k] = true
 			else:
-				_board.deploy_highlights[k] = true
+				_board.deploy_highlights[k] = modes[k]
 	if NetworkManager.is_tutorial_active():
 		var tst_d := NetworkManager.tutorial.get_current_step()
 		var req_tk := str(tst_d.get("allowed", {}).get("target_key", ""))

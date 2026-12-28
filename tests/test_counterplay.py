@@ -13,6 +13,12 @@ from tools import counterplay as field
 
 
 class CounterplayTests(unittest.TestCase):
+    def test_web_playbook_is_a_legal_counterplay_field(self):
+        decks = json.loads((Path(field.__file__).parent / "playbook.json").read_bytes())
+        field.check_field(decks)
+        featured = [d["primary_faction"] for d in decks if d.get("guide")]
+        self.assertCountEqual(featured, self.factions.keys())
+
     def setUp(self):
         self.decks = field.faction_decks()
         self.cards, self.factions = field.league.catalog()

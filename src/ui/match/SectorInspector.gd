@@ -578,12 +578,23 @@ func _make_hero_dossier_card(hero: Dictionary, accent: Color) -> PanelContainer:
 
 func _add_equipment(box: VBoxContainer, entity: Dictionary) -> void:
 	var gear := CardText.equipment(entity)
-	if gear.is_empty():
-		return
+	if not gear.is_empty():
+		_add_gear_line(box, "TECH  " + gear, ThemePalette.SIGNAL_CYAN)
+	var abilities: Array = entity.get("abilities", [])
+	if abilities.has("pavise"):
+		_add_gear_line(box, "PAVISE  −1 IF OUTRANGED", ThemePalette.SIGNAL_CYAN)
+	for shield in CombatResolver.SINGLE_USE_SHIELDS:
+		if abilities.has(shield):
+			_add_gear_line(box, CardText.label(shield) + "  READY", ThemePalette.SIGNAL_CYAN)
+		elif entity.get(shield + "_spent", false):
+			_add_gear_line(box, CardText.label(shield) + "  SPENT", ThemePalette.SIGNAL_AMBER)
+
+
+func _add_gear_line(box: VBoxContainer, caption: String, color: Color) -> void:
 	var line := Label.new()
-	line.text = "TECH  " + gear
+	line.text = caption
 	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	ThemePalette.style_mono_label(line, 10, ThemePalette.SIGNAL_CYAN, true)
+	ThemePalette.style_mono_label(line, 10, color, true)
 	box.add_child(line)
 
 

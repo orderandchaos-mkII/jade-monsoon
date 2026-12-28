@@ -27,6 +27,7 @@ var tray_rest_scale := Vector2.ONE
 var base_z_idx: int = 0
 var play_state: String = "" # "", "ready", "combat", "combat_counter_ready", "combat_play_ready", "combat_wait_enemy", "combat_locked"
 var combat_badge_text: String = ""
+var play_hint := ""
 var missing_res: Dictionary = {}
 
 var _accent: Color = Color("#F2B84B")
@@ -112,7 +113,10 @@ func is_combat_dimmed() -> bool:
 
 ## Keep the same hit area and art when initiative changes. Rebuild a foil's
 ## layers only when crossing the boundary between animated and static art.
-func update_hand_state(is_selected: bool, state: String, badge: String, missing: Dictionary) -> bool:
+func update_hand_state(is_selected: bool, state: String, badge: String, missing: Dictionary, hint := "") -> bool:
+	if play_hint != hint:
+		play_hint = hint
+		tooltip_text = hint
 	if selected == is_selected and play_state == state and combat_badge_text == badge and missing_res == missing:
 		return false
 	var was_dimmed := is_combat_dimmed()
@@ -141,7 +145,7 @@ func _sync_hand_state() -> void:
 		_frame_holo_mat.set_shader_parameter("accent_color", _rarity_border_color())
 	focus_mode = Control.FOCUS_ALL if is_combat_ready() else Control.FOCUS_NONE
 	accessibility_name = ("Play " if is_combat_ready() else "") + str(card_data.get("name", "card"))
-	tooltip_text = CombatResolver.describe_card_effect(card_data) if is_combat_ready() else ""
+	tooltip_text = play_hint
 
 
 func _foil_shader_tier() -> float:

@@ -178,35 +178,35 @@
       code: 'FACTION 01 // 05  ·  HOUSE SOLARI',
       name: 'HOUSE SOLARI',
       doctrine: 'ORBITAL DROP-PODS · HEAVY ARMOR · COORDINATED SURGE',
-      copy: 'Solari drop-lancers descend through storm clouds ahead of the walkers. Use orbital drops to reach exposed flanks, then attack from several hexes to activate Surge.',
-      chips: ['DROP-POD DEPLOY', 'HEAVY ARMOR', 'ARTILLERY BARRAGE', 'ORBITAL STRIKES', 'TIER III APEX'],
+      copy: 'Move a Pavise Cohort into range of a distant gun. Its shield stops one hit while every attacker is out of reach. Send Lancers from a forward hex to catch the gun up close.',
+      chips: ['DROP-POD DEPLOY', 'PAVISE', 'VANGUARD', 'ORBITAL STRIKES', 'TIER III APEX'],
     },
     riverine: {
       code: 'FACTION 02 // 05  ·  7TH RIVERINE',
       name: '7TH RIVERINE',
       doctrine: 'AIR-CAV MOBILITY · NAPALM BARRAGE · MEDEVAC EXTRACTION',
-      copy: 'Send a gunship after exposed artillery. Indirect guns can’t fire back at aircraft. If flak covers the approach, land troops beside a grove and reinforce them from a mobile APC.',
-      chips: ['AIRLIFT', 'MOBILE SPAWN APC', 'DEFOLIATE', 'SUPPLY DROPS', 'HOT-LZ REINFORCE'],
+      copy: 'Send a gunship after exposed artillery. If flak covers the approach, launch Pathfinders two hexes from base or fly a squad to an open landing near your Heliport.',
+      chips: ['AIRLIFT', 'HELIPORT', 'VANGUARD', 'SUPPLY DROPS', 'RIVER LANDING'],
     },
     mycelial: {
       code: 'FACTION 03 // 05  ·  MYCELIAL CHOIR',
       name: 'MYCELIAL CHOIR',
       doctrine: 'SPORE RECLAIM · LIVING REGENERATION · BIOMASS FLOOD',
-      copy: 'The canopy grows wherever the Choir advances. Win an assault with Spore Reclaim to spread spores across a captured hex and earn Resin. Keep the brood in supply to regenerate.',
+      copy: 'Win an assault with Spore Reclaim to spread spores across a captured hex. A hidden Stalker on or beside the spores gains one movement point to slip inside a gun’s minimum range.',
       chips: ['REGENERATION', 'SPORE RECLAIM', 'VOLATILE DETONATORS', 'ROOT-TAP SHRINE', 'DISCARD RECURSION'],
     },
     kuronoir: {
       code: 'FACTION 04 // 05  ·  KURO-NOIR SYNDICATE',
       name: 'KURO-NOIR',
       doctrine: 'STEALTH WETWORK · STACK HIJACK · BLACK-MARKET EXCHANGE',
-      copy: 'Wiretap enemy HQs to read a hand, then hold a counter for the right moment. Kuro-Noir agents can sabotage a collector, hunt a hero or hijack an enemy card on the stack.',
+      copy: 'Scout an empty hex behind enemy lines, outside radar and at least three hexes from the enemy HQ. Vipers can strike on arrival. They enter exposed and have to wait a round to move or assassinate.',
       chips: ['STEALTH & RECON', 'ZERO-DAY COUNTER', 'STACK HIJACK', 'PILLAGE & BOUNTY', '2→1 BLACK MARKET'],
     },
     rusted: {
       code: 'FACTION 05 // 05  ·  RUSTED CHORUS',
       name: 'RUSTED CHORUS',
       doctrine: 'AUTO-FOUNDRY · SIEGE ARTILLERY · SCRAP RECLAIM',
-      copy: 'Bombard ground targets two to six hexes away with ballistic silos. Screen your guns with flak to punish aircraft and hold the adjacent hexes where artillery can’t fire.',
+      copy: 'Attach an ablative plate to stop up to two damage from a distant volley. Launch Hounds beside a forward base for the extra movement to reach a gun’s blind spot.',
       chips: ['HEAVY ARMOR', 'SIEGE (+2 VS FAC)', 'SCRAP RECLAIM', 'RAIL-ARTILLERY SILO', 'ANTI-AIR FLAK'],
     }
   };
@@ -241,6 +241,26 @@
       </div>`;
     const values = [source.dataset.hqs, source.dataset.resources, source.dataset.name];
     facStage.querySelectorAll('.fac-meta-box strong').forEach((el, i) => el.textContent = values[i]);
+    const guide = document.getElementById('guide-' + fid);
+    if (guide) {
+      const deck = guide.content.firstElementChild.cloneNode(true);
+      facStage.firstElementChild.appendChild(deck);
+      const copy = deck.querySelector('.copy-deck');
+      const input = deck.querySelector('input');
+      const status = deck.querySelector('[role="status"]');
+      copy.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(input.value);
+          status.textContent = 'Copied. Paste the code in Wardeck Architect and choose Load.';
+        } catch {
+          input.hidden = false;
+          input.focus();
+          input.select();
+          status.textContent = 'Copy the selected code and load it in Wardeck Architect.';
+        }
+      });
+      input.addEventListener('click', () => input.select());
+    }
     const card = source.cloneNode(true);
     facStage.appendChild(card);
     attachHoloTilt(card.querySelector('.holo-card'));
@@ -270,7 +290,7 @@
       items: [
         { num: '01 · YOU', name: 'MOVE A SQUAD', eff: 'Advance to the grove’s edge.' },
         { num: '02 · RIVAL', name: 'DEPLOY A GUARD', eff: 'The Choir reinforces the grove.' },
-        { num: '03 · YOU', name: 'YOUR TURN AGAIN', eff: 'Give another order or pass.', top: true }
+        { num: '03 · YOU', name: 'EQUIP ABLATIVE PLATING', eff: 'Tap Tech, then the squad. Its plate can stop up to two damage from beyond return range.', top: true }
       ]
     },
     {

@@ -37,7 +37,7 @@ func render(combat: Dictionary, stage: String, you_are_att: bool, you_are_def: b
 	help_pill.mouse_filter = Control.MOUSE_FILTER_STOP
 	help_pill.tooltip_text = "ATK DIE: ✦ CRIT (pierces Shields) · ✕ HIT (1 dmg) · ◆ SURGE (+1 hit with Hero)\nDEF DIE: FRT (blocks Crit + 1 Counter) · SHD (blocks Hit) · ⚡ CTR (+1 counter-fire)"
 	if not limit.is_empty():
-		help_pill.tooltip_text += "\nNO RETURN FIRE · " + limit + ". Fortify and Shield still block."
+		help_pill.tooltip_text += "\nNO RETURN FIRE · " + limit + ". Blocks and card strikes still work."
 	var help_l := Label.new()
 	help_l.text = "? SYMBOLS"
 	ThemePalette.style_mono_label(help_l, 10, ThemePalette.TEXT_MUTED, true)
@@ -73,6 +73,8 @@ func render(combat: Dictionary, stage: String, you_are_att: bool, you_are_def: b
 		rl2.text = "DEF   FRT GUARDS + COUNTERS  ·  SHD BLOCKS HIT  ·  ⚡ COUNTER"
 		if not limit.is_empty():
 			rl2.text = "DEF   NO RETURN FIRE  ·  " + limit
+			rl2.tooltip_text = "Card strikes still work at any range."
+			rl2.mouse_filter = Control.MOUSE_FILTER_PASS
 		rl2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		rl2.clip_text = true
 		rl2.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -98,6 +100,7 @@ func render(combat: Dictionary, stage: String, you_are_att: bool, you_are_def: b
 	var def_shd := int(bd.get("def_shields", int(def_roll.get("shields", 0))))
 	var def_blk := def_fort + def_shd
 	var def_ctr := int(bd.get("def_counters", def_roll.get("total_counters", 0))) if limit.is_empty() else 0
+	var card_hits := int(bd.get("def_card_hits", 0))
 
 	var att_sum_parts: Array[String] = []
 	if att_crits > 0:
@@ -127,24 +130,29 @@ func render(combat: Dictionary, stage: String, you_are_att: bool, you_are_def: b
 	if att_std > 0:
 		def_eq_parts.append("%d✕ HIT" % att_std)
 	var def_eq := " + ".join(def_eq_parts) if not def_eq_parts.is_empty() else "0 HITS"
-	if def_blk > 0 and not def_eq_parts.is_empty():
-		def_eq += "  −  %d SHD" % def_blk
+	var used_blocks := int(bd.get("def_total_blocks", def_blk))
+	if used_blocks > 0:
+		def_eq += " −%d SHD" % used_blocks
 	if def_heavy > 0:
 		def_eq += " −1 HVY"
 	if def_cancel > 0:
 		def_eq += " −%d WARD" % def_cancel
+	if int(bd.get("def_guard", 0)) > 0:
+		def_eq += " −%d %s" % [bd.def_guard, "PLATE" if bd.guard_type == "ablative" else str(bd.guard_type).to_upper()]
 
 	var att_eq := ""
 	if not limit.is_empty():
-		att_eq = limit + " · NO RETURN FIRE"
+		att_eq = "NO RETURN FIRE" if card_hits else limit + " · NO RETURN FIRE"
 	else:
 		att_eq = ("%d⚡ COUNTER-FIRE" % def_ctr) if def_ctr > 0 else "0⚡ COUNTER-FIRE"
 		if att_sup > 0:
 			att_eq += " −1 SUP"
-		if att_heavy > 0:
-			att_eq += " −1 HVY"
-		if att_cancel > 0:
-			att_eq += " −%d WARD" % att_cancel
+	if card_hits > 0:
+		att_eq += " +%d CARD" % card_hits
+	if att_heavy > 0:
+		att_eq += " −1 HVY"
+	if att_cancel > 0:
+		att_eq += " −%d WARD" % att_cancel
 
 	var math_bar := PanelContainer.new()
 	math_bar.add_theme_stylebox_override("panel", ThemePalette.make_panel_style(ThemePalette.BG_VOID, ThemePalette.LINE_FAINT, 1, 0, 5))

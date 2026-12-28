@@ -27,11 +27,18 @@ func _run() -> void:
 	_test_shared_rules()
 	_test_deployment()
 	_test_forward_deployments()
+	_test_counter_deployments()
+	_test_raider_movement()
+	_test_landing_networks()
+	_test_support_orders()
+	_test_counter_gear()
 	_test_silo_and_stealth()
 	_test_ai_policy()
 	_test_artillery_choice()
 	_test_hero_abilities()
 	_test_combat_cards()
+	_test_card_strikes()
+	_test_range_shields()
 	_test_recovery()
 	print("Visibility and rules: %d passed, %d failed" % [_passed, _failed])
 	quit(0 if _failed == 0 else 1)
@@ -425,9 +432,9 @@ func _test_forward_deployments() -> void:
 		var forward := Vector2i.RIGHT if seat == 0 else Vector2i.LEFT
 		_place(game, seat, hq_key, "riv_grunts")
 		var supply := game.compute_supplied_hexes(seat)
-		var bases := MatchEngine.base_spawn_hexes(game.state, seat, supply)
+		var plan := MatchEngine.deployment_plan(game.state, seat, supply)
 		var chosen := SkirmishAI._choose_spawn_hex_for_card(
-			game, seat, card, hq_key, hq, supply, bases, game.get_view_for_player(seat, false)
+			game, seat, card, hq_key, hq, plan, game.get_view_for_player(seat, false)
 		)
 		_check(chosen == HexMath.key(hq + forward), "A full HQ deploys toward the front for seat %d" % seat)
 
@@ -438,12 +445,274 @@ func _test_forward_deployments() -> void:
 		_place(game, seat, key, "riv_grunts")
 		_place(game, seat, HexMath.key(outpost + forward), "riv_grunts")
 		supply = game.compute_supplied_hexes(seat)
-		bases = MatchEngine.base_spawn_hexes(game.state, seat, supply)
+		plan = MatchEngine.deployment_plan(game.state, seat, supply)
 		chosen = SkirmishAI._choose_spawn_hex_for_card(
-			game, seat, card, key, hq, supply, bases, game.get_view_for_player(seat, false)
+			game, seat, card, key, hq, plan, game.get_view_for_player(seat, false)
 		)
 		var diagonal := outpost + Vector2i(1 - seat, -1)
 		_check(chosen == HexMath.key(diagonal), "A blocked approach mirrors the diagonal for seat %d" % seat)
+
+
+func _test_counter_deployments() -> void:
+	var ui = load("res://src/ui/MatchView.gd").new()
+	ui._board = load("res://src/ui/HexBoardView.gd").new()
+	ui.add_child(ui._board)
+	for seat in [0, 1]:
+		var enemy: int = 1 - seat
+		var game := _game(seat)
+		var me: Dictionary = game.state.players[seat]
+		var target := "3,4" if seat == 0 else "9,4"
+		var deploy := {"type": "DEPLOY_CARD", "card_index": 0, "target_key": target}
+		me.hand = [_db.get_card("riv_pathfinders" if seat == 0 else "sol_lancer_cav")]
+		var blocker := _place(game, enemy, "4,4" if seat == 0 else "8,4", "riv_grunts")
+		_check(not game.execute_action(seat, deploy).ok and not ActionEnumerator.enumerate(game, seat).actions.has(deploy),
+			"Enemy screen denies the extra ring for both the host and AI")
+		_check(me.hand.size() == 1 and me.resources.manpower == 9 and game.state.order_id == 0, "Blocked advances spend nothing")
+		game.state.armies.erase(blocker)
+		ui.view = game.get_view_for_player(seat)
+		ui._board.clear_highlights()
+		ui._board.supplied_hexes = game.compute_supplied_hexes(seat)
+		ui._highlight_deploy_hexes(me.hand[0])
+		_check(ui._board.deploy_highlights.get(target) == "vanguard" and ActionEnumerator.enumerate(game, seat).actions.has(deploy),
+			"Second ring appears as a special deployment for both seats")
+		_play(game, seat, deploy)
+		_check(not game.state.armies[game._find_army_at(target, seat)].moved_this_round, "Recon keeps movement")
+
+		game = _game(seat)
+		me = game.state.players[seat]
+		me.hand = [_db.get_card("kur_blade" if seat == 0 else "kur_wetwork_team")]
+		target = "7,4" if seat == 0 else "5,4"
+		deploy.target_key = target
+		_check(not game.execute_action(seat, deploy).ok, "Infiltration needs current vision")
+		_place(game, seat, "8,4" if seat == 0 else "4,4", "riv_pathfinders")
+		var close := "9,4" if seat == 0 else "3,4"
+		_check(not game.execute_action(seat, {"type": "DEPLOY_CARD", "card_index": 0, "target_key": close}).ok,
+			"No insertion within two of the opposing HQ")
+		game.state.map.tiles[close].facility = game._instantiate_entity(_db.get_card("rus_firebase"), enemy)
+		_check(not game.execute_action(seat, deploy).ok and not ActionEnumerator.enumerate(game, seat).actions.has(deploy),
+			"Active radar denies a visible landing")
+		game.state.weather = "ion_storm"
+		ui.view = game.get_view_for_player(seat)
+		ui._board.clear_highlights()
+		ui._board.supplied_hexes = game.compute_supplied_hexes(seat)
+		ui._highlight_deploy_hexes(me.hand[0])
+		_check(ui._board.deploy_highlights.get(target) == "infiltrate" and ActionEnumerator.enumerate(game, seat).actions.has(deploy),
+			"Offline radar opens a flank for the AI and the board")
+		_play(game, seat, deploy)
+		var army: Dictionary = game.state.armies[game._find_army_at(target, seat)]
+		_check(not army.stealthed and army.utility_used and game.get_valid_move_hexes(seat, army.id).is_empty(),
+			"Flank entry is exposed and spends covert and movement orders")
+		game.state.order_phase = "attacks"
+		_check(not army.get("cloaked_this_round", false), "Flank entry leaves the weapon ready")
+	ui.free()
+
+
+func _test_raider_movement() -> void:
+	for id in ["rus_scrap_hounds", "myc_stalker"]:
+		var game := _game(0)
+		var mover := _place(game, 0, "3,4", id)
+		_check(not game.get_valid_move_hexes(0, mover).has("7,4"), "Raiders normally move three")
+		var tile: Dictionary = game.state.map.tiles["2,4"]
+		if id == "rus_scrap_hounds":
+			tile.facility = game._instantiate_entity(_db.get_card("riv_outpost"), 0)
+			tile.facility.disabled_rounds = 1
+			_check(not game.get_valid_move_hexes(0, mover).has("7,4"), "Disabled FOB cannot launch a sortie")
+			tile.facility.disabled_rounds = 0
+		else:
+			tile.terrain = "spore"
+			game.state.armies[mover].stealthed = false
+			_check(not game.get_valid_move_hexes(0, mover).has("7,4"), "Spore Step needs a hidden stalker")
+			game.state.armies[mover].stealthed = true
+		_check(game.get_valid_move_hexes(0, mover).has("7,4") and not game.get_valid_move_hexes(0, mover).has("8,4"),
+			"Raiders gain exactly one point from their launch terrain")
+		_play(game, 0, {"type": "MOVE_ARMY", "army_id": mover, "target_key": "7,4"})
+		_check(game.get_valid_move_hexes(0, mover).is_empty(), "Launch bonus never grants another move")
+	for engaged in [false, true]:
+		var game := _game(0)
+		var aid := _place(game, 0, "3,4", "sol_fusiliers")
+		if engaged:
+			_place(game, 1, "4,4", "riv_grunts")
+		game.state.players[0].hand = [_db.get_card("riv_tech_ghillie")]
+		_play(game, 0, {"type": "ATTACH_TECH", "army_id": aid, "card_index": 0})
+		var army: Dictionary = game.state.armies[aid]
+		_check(army.units[0].stealth >= 2 and army.stealthed == (not engaged) and army.get("cloaked_this_round", false) == (not engaged),
+			"Netting only spends the attack when its immediate cloak is legal")
+
+
+func _test_landing_networks() -> void:
+	for source in ["riv_airbase", "merc_airbase", "rus_furnace_apc", "riv_hq_mekong"]:
+		var game := _game(0)
+		var me: Dictionary = game.state.players[0]
+		var key := "4,4"
+		var tile: Dictionary = game.state.map.tiles[key]
+		var origin: Dictionary = game.state.map.tiles["3,4"]
+		var route := "airbridge"
+		var flight: bool = source in ["riv_airbase", "merc_airbase"]
+		if flight:
+			origin.facility = game._instantiate_entity(_db.get_card(source), 0)
+		elif source == "rus_furnace_apc":
+			_place(game, 0, "3,4", source)
+			route = "assembly"
+		else:
+			game.state.map.tiles[me.hq_key].facility = game._instantiate_entity(_db.get_card(source), 0)
+			tile.terrain = "river"
+			route = "river_landing"
+		var order := {"type": "DEPLOY_CARD", "card_index": 0, "target_key": key}
+		me.hand = [_db.get_card("rus_scrap_hounds")]
+		if source == "merc_airbase":
+			_check(not ActionEnumerator.enumerate(game, 0).actions.has(order), "Charter strip requires tier I infantry")
+			me.hand = [_db.get_card("riv_grunts")]
+		if flight:
+			game.state.weather = "ion_storm"
+			_check(not game.execute_action(0, order).ok, "Ion storms ground short flights")
+			game.state.weather = ""
+			origin.facility.disabled_rounds = 1
+			_check(not game.execute_action(0, order).ok, "Disabled airfield cannot launch troops")
+			origin.facility.disabled_rounds = 0
+		var blocker := _place(game, 1, "5,4", "riv_grunts")
+		_check(not game.execute_action(0, order).ok, "An adjacent screen stops " + source)
+		game.state.armies.erase(blocker)
+		var supply := game.compute_supplied_hexes(0)
+		var plan := MatchEngine.deployment_plan(game.state, 0, supply)
+		var modes := MatchEngine.troop_deployment_modes(game.get_view_for_player(0), 0, me.hand[0], plan, {})
+		_check(modes.get(key) == route and ActionEnumerator.enumerate(game, 0).actions.has(order), "Preview and AI include " + source)
+		var card: Dictionary = me.hand[0]
+		_play(game, 0, order)
+		_check(me.resources.manpower == 9 - card.cost.manpower and me.resources.alloy == 9 - card.cost.alloy, "Landing costs full price")
+		game.state.armies.erase(game._find_army_at(key, 0))
+		_play(game, 1, {"type": "PASS"})
+		me.hand = [card]
+		_check(not game.execute_action(0, order).ok and not ActionEnumerator.enumerate(game, 0).actions.has(order),
+			"Only one use per network per round")
+		game.state.round += 1
+		_check(ActionEnumerator.enumerate(game, 0).actions.has(order), "Landing restored next round")
+
+
+func _test_support_orders() -> void:
+	var game := _game(0)
+	var me: Dictionary = game.state.players[0]
+	var build := {"type": "DEPLOY_CARD", "card_index": 0, "target_key": "2,4"}
+	me.hand = [_db.get_card("rus_college")]
+	me.deck = [_db.get_card("riv_event_chaff"), _db.get_card("sol_tactic_phalanx"), _db.get_card("riv_grunts")]
+	me.resources.resin = 1
+	_play(game, 0, build)
+	_play(game, 1, {"type": "PASS"})
+	var develop := {"type": "DEVELOP_TACTIC"}
+	_check(me.resources.resin == 0 and ActionEnumerator.enumerate(game, 0).actions.has(develop), "First Core development works without Resin")
+	var room: int = me.hand_limit
+	for _i in room:
+		me.hand.append(_db.get_card("riv_grunts"))
+	_check(not game.execute_action(0, develop).ok and MatchEngine.development_cost(me) == 0, "Full hand preserves the free order")
+	me.hand.clear()
+	_play(game, 0, develop)
+	_check(me.hand[0].id == "sol_tactic_phalanx" and me.deck.back().id == "riv_grunts" and MatchEngine.development_cost(me) == 1,
+		"Develop takes the next eligible card in draw order")
+	game._on_construction(_db.get_card("rus_college"), 0)
+	_check(MatchEngine.development_cost(me) == 1, "Rebuilding cannot renew the free order")
+	for lab in ["myc_lab", "kur_lab"]:
+		for stocked in [false, true]:
+			game = _game(0)
+			me = game.state.players[0]
+			me.hand = [_db.get_card(lab)]
+			if stocked:
+				me.hand.append(_db.get_card("riv_tech_ghillie"))
+			me.deck = [_db.get_card("sol_tech_shield"), _db.get_card("merc_tech_scope"), _db.get_card("riv_grunts")]
+			_play(game, 0, build)
+			var draw: bool = not stocked or lab == "myc_lab"
+			_check(me.hand.size() == int(stocked) + int(draw) and (not draw or me.hand.back().id == "merc_tech_scope")
+				and me.deck.back().id == "riv_grunts" and not me.attached_this_round, "Tech search preserves draw order and attachment cost")
+	game = _game(0)
+	game.state.players[0].hand = [_db.get_card("merc_intel")]
+	_play(game, 0, build)
+	_check(FogOfWar.compute_visibility(game.state, 0).visible.has("8,4"), "Pulse extends current sight by one")
+	game.state.weather = "ion_storm"
+	_check(not FogOfWar.compute_visibility(game.state, 0).visible.has("8,4"), "An ion storm interrupts the scan")
+	game.state.weather = ""
+	game.state.round += 1
+	_check(not FogOfWar.compute_visibility(game.state, 0).visible.has("8,4"), "Scan expires after construction round")
+	game = _game(0)
+	me = game.state.players[0]
+	me.hand = [_db.get_card("myc_intel")]
+	build.target_key = "6,4"
+	game.state.map.tiles["6,4"].terrain = "spore"
+	_check(not game.execute_action(0, build).ok, "Supply extension needs a friendly scout on the spore")
+	_place(game, 0, "6,4", "myc_stalker")
+	_check(ActionEnumerator.enumerate(game, 0).actions.has(build), "Spore relay appears in legal choices")
+	_play(game, 0, build)
+	_check(game.compute_supplied_hexes(0).has("8,4"), "Forward sensor supplies the next two hexes")
+	game = _game(0)
+	me = game.state.players[0]
+	game.state.map.tiles[me.hq_key].facility = game._instantiate_entity(_db.get_card("kur_hq"), 0)
+	_place(game, 0, "3,4", "riv_grunts")
+	for key in ["4,4", "2,4"]:
+		game.state.map.tiles[key].enclave = {"name": "Mercs", "bribe_cost": {"alloy": 3}, "unit": _db.get_card("merc_raiders")}
+		_play(game, 0, {"type": "BRIBE_ENCLAVE", "target_key": key})
+		_play(game, 1, {"type": "PASS"})
+	_check(me.resources.manpower == 10 and me.resources.alloy == 5, "Riverbarge pays the first signing bonus only once")
+
+
+func _test_counter_gear() -> void:
+	var frond := _game(0)
+	var owner: Dictionary = frond.state.players[0]
+	frond.state.map.tiles[owner.hq_key].facility = frond._instantiate_entity(_db.get_card("myc_hq"), 0)
+	var carrier := _place(frond, 0, "3,4", "myc_stalker")
+	var attach := {"type": "ATTACH_TECH", "army_id": carrier, "card_index": 0}
+	owner.hand = [_db.get_card("sol_tech_optics"), _db.get_card("myc_tech_carapace"), _db.get_card("myc_tech_nectar_gland")]
+	owner.resources.resin = 1
+	_play(frond, 0, attach)
+	_check(owner.resources.resin == 1 and not owner.get("resin_rebated", false), "Zero-Resin gear preserves the Frond refund")
+	_play(frond, 1, {"type": "PASS"})
+	frond.state.map.tiles["3,4"].facility = frond._instantiate_entity(_db.get_card("myc_lab"), 0)
+	_check(not frond.execute_action(0, attach).ok, "The Frond refund cannot finance the purchase")
+	owner.resources.resin = 2
+	_play(frond, 0, attach)
+	_check(owner.resources.resin == 1 and owner.resin_rebated, "The Frond refunds the first Resin purchase")
+	_play(frond, 1, {"type": "PASS"})
+	_play(frond, 0, attach)
+	_check(owner.resources.resin == 0, "A second paid attachment has no refund")
+	for gear in ["sol_tech_reactive", "kur_tech_holo_decoy"]:
+		var game := _game(1)
+		var origin := _place(game, 0, "3,4", "riv_grunts")
+		var aid := _place(game, 1, "4,4", "riv_grunts")
+		game.state.players[1].hand = [_db.get_card(gear)]
+		_play(game, 1, {"type": "ATTACH_TECH", "card_index": 0, "army_id": aid})
+		var battle := CombatResolver.start_combat(game.state, 0, 1, [origin], "4,4", {}, game.rng)
+		battle.stage = "post_roll"
+		battle.att_roll = {"rolls": [4]}
+		battle.def_roll = {"rolls": [1]}
+		CombatResolver._recalc_tentative_damage(battle)
+		_check(battle.tentative_att_damage == 1, "Ordinary fire bypasses specialist gear")
+		if gear == "sol_tech_reactive":
+			battle.att_roll.rolls = [6]
+		else:
+			battle.att_stats.has_sniper = true
+		CombatResolver._recalc_tentative_damage(battle)
+		_check(battle.tentative_att_damage == 0 and battle.dmg_breakdown.def_guard == 1, "Specialist gear stops the correct threat")
+		CombatResolver.finalize_combat(game.state, battle)
+		var spent: String = battle.dmg_breakdown.guard_type
+		var unit: Dictionary = game.state.armies[aid].units[0]
+		_check(unit.get(spent + "_spent", false) and not unit.abilities.has(spent), "Spent gear is consumed on resolution")
+	var game := _game(1)
+	var fac := game._instantiate_entity(_db.get_card("rus_firebase"), 1)
+	fac.disabled_rounds = 2
+	game.state.map.tiles["7,4"].facility = fac
+	var battle := _battle(game, "", "")
+	battle.stage = "post_roll"
+	_cast(game, battle, "defender", "rus_event_weld")
+	CombatResolver.finalize_combat(game.state, battle)
+	_check(game.state.map.tiles["7,4"].facility.disabled_rounds == 1, "Slag-Weld restores one disabled round")
+	game = _game(1)
+	battle = _battle(game, "", "")
+	game.state.combat = battle
+	game.state.players[0].hand = [_db.get_card("rus_event_overdrive"), _db.get_card("sol_event_lance"), _db.get_card("riv_grunts")]
+	_check(CombatResolver.apply_priority_action(game.state, battle, "attacker", "card", 0, game.rng).ok, "Counter target enters the stack")
+	_cast(game, battle, "defender", "kur_event_proxy_spoof")
+	var private_view := game.get_view_for_player(1)
+	var report := str(private_view.combat.phase_log.back())
+	_check(report.contains(_db.get_card("sol_event_lance").name) and not report.contains(_db.get_card("riv_grunts").name),
+		"Signal Cut lists only remaining combat cards")
+	_check(not str(game.get_view_for_player(0).combat.phase_log).contains("SIGNAL CUT ·") and not private_view.combat.has("private_reports"),
+		"Interception stays private to the caster")
 
 
 func _test_deployment() -> void:
@@ -772,6 +1041,105 @@ func _test_combat_cards() -> void:
 		combat.tentative_att_damage = 10
 		CombatResolver.finalize_combat(game.state, combat)
 		_check(player.hand.size() == 9 and MatchEngine.draw_cards(game.state, 0, 1) == 0, "%s honors the hero hand cap" % event)
+
+
+func _test_card_strikes() -> void:
+	var count := 0
+	for card in _db.card_list:
+		var effect: Dictionary = card.get("effect", {})
+		if effect.get("type") not in ["air_strike", "sniper_strike", "damage_both_front"]:
+			continue
+		count += 1
+		var hits := int(effect.get("impact", effect.get("value")))
+		for distance in [2, 5]:
+			var game := _game(1)
+			var origin := _place(game, 0, "3,4", "myc_mortar")
+			var target := "%d,4" % (3 + distance)
+			_place(game, 1, target, "riv_grunts")
+			var combat := CombatResolver.start_combat(game.state, 0, 1, [origin], target, {}, game.rng)
+			combat.stage = "post_roll"
+			combat.att_roll = {"rolls": [1]}
+			combat.def_roll = {"rolls": [1]}
+			_cast(game, combat, "defender", card.id)
+			if effect.type == "sniper_strike":
+				_check(combat.def_roll.rolls.size() == 1 + effect.dice, "Sniper adds dice on the defending side")
+			# Isolate the card from any new dice. A real counter die at five
+			# must be suppressed independently of the fixed impact.
+			combat.def_roll.rolls = [3] if distance == 5 else [1]
+			CombatResolver._recalc_tentative_damage(combat)
+			var self_hits := hits if effect.type == "damage_both_front" else 0
+			_check(combat.def_outranged == (distance == 5) and combat.dmg_breakdown.def_counters == 0
+				and combat.dmg_breakdown.def_card_hits == hits and combat.tentative_def_damage == hits
+				and combat.tentative_att_damage == self_hits, "%s separates card and weapon hits at %d" % [card.id, distance])
+			var gun: Dictionary = combat.att_front[0]
+			var after := int(gun.hp) - hits
+			_check(CombatResolver.preview_casualties(combat).att_hp_after[gun.instance_id] == after, "Card impact in preview")
+			CombatResolver.finalize_combat(game.state, combat)
+			_check((combat.att_front.is_empty() if after == 0 else combat.att_front[0].hp == after)
+				and combat.def_front[0].hp == 3 - self_hits, "%s resolves as previewed" % card.id)
+	_check(count == 11, "All fixed-impact cards tested")
+
+
+func _test_range_shields() -> void:
+	for ward in ["myc_tactic_bloom", "gold_ev_riv_kur"]:
+		for bonus in [false, true]:
+			var fixture := _game(1)
+			var origin := _place(fixture, 0, "3,4", "myc_mortar")
+			var at_range: bool = ward == "gold_ev_riv_kur" and bonus
+			var target := "8,4" if at_range else "5,4"
+			_place(fixture, 1, target, "riv_grunts")
+			if ward == "myc_tactic_bloom" and bonus:
+				fixture.state.map.tiles[target].terrain = "spore"
+			var clash := CombatResolver.start_combat(fixture.state, 0, 1, [origin], target, {}, fixture.rng)
+			clash.stage = "post_roll"
+			clash.att_roll = {"rolls": [4, 4, 4]}
+			clash.def_roll = {"rolls": [1]}
+			var card: Dictionary = _db.get_card(ward)
+			var amount := 2 + int(bonus)
+			_check(CardText.combat_badge(card, "defender", clash) == "−%d HITS" % amount
+				and CombatResolver.ward_strength(card.effect, "attacker", clash) == 2, "Only an eligible defense previews an extra ward")
+			_cast(fixture, clash, "defender", ward)
+			_check(clash.def_cancel_hits == amount and clash.tentative_att_damage == 3 - amount,
+				"Previewed conditional protection applies to the battle · " + ward)
+	var game := _game(1)
+	var gun := _place(game, 0, "3,4", "myc_pollen_mortar")
+	var guard := _place(game, 1, "8,4", "sol_shield_guard")
+	var battle := CombatResolver.start_combat(game.state, 0, 1, [gun], "8,4", {}, game.rng)
+	_check(battle.def_stats.range_guard == 1 and battle.att_stats.ap_hits == 0, "Pavise protects without attracting piercing crits")
+	battle.stage = "post_roll"
+	battle.att_roll = {"rolls": [6, 4, 4, 4]}
+	battle.def_roll = {"rolls": [1]}
+	_cast(game, battle, "defender", "sol_tactic_aegis_vow")
+	_check(battle.dmg_breakdown.def_cancel == 3 and battle.dmg_breakdown.def_guard == 1
+		and battle.tentative_att_damage == 0, "The extra ranged ward and Pavise stop a mixed volley")
+	var flanker := _place(game, 0, "7,4", "riv_grunts")
+	battle = CombatResolver.start_combat(game.state, 0, 1, [gun, flanker], "8,4", {}, game.rng)
+	_check(battle.def_stats.get("range_guard", 0) == 0
+		and CombatResolver.ward_strength(_db.get_card("sol_tactic_aegis_vow").effect, "defender", battle) == 2,
+		"A close flanker breaks the long-range defense")
+	game.state.players[1].hand = [_db.get_card("rus_tech_plating")]
+	_play(game, 1, {"type": "ATTACH_TECH", "card_index": 0, "army_id": guard})
+	for outcome in ["withdraw", "block", "hit", "spent"]:
+		battle = CombatResolver.start_combat(game.state, 0, 1, [gun], "8,4", {}, game.rng)
+		battle.stage = "post_roll"
+		battle.att_roll = {"rolls": [6, 4]}
+		battle.def_roll = {"rolls": [1]}
+		CombatResolver._recalc_tentative_damage(battle)
+		_check(battle.dmg_breakdown.def_guard == (1 if outcome == "spent" else 2), "Only the strongest ready shield works · " + outcome)
+		CombatResolver.preview_casualties(battle)
+		CombatResolver.preview_casualties(battle)
+		if outcome == "withdraw":
+			battle.withdrawn_side = "defender"
+		elif outcome == "block":
+			battle.def_roll.rolls = [6, 4]
+			CombatResolver._recalc_tentative_damage(battle)
+			_check(battle.dmg_breakdown.def_guard == 0, "A better reroll frees the plate")
+		CombatResolver.finalize_combat(game.state, battle)
+		var piece: Dictionary = game.state.armies[guard].units[0]
+		_check(piece.abilities.has("ablative") == (outcome in ["withdraw", "block"])
+			and piece.abilities.has("pavise") and piece.hp == (3 if outcome == "spent" else 4),
+			"Only finalized unblocked hits spend the plate · " + outcome)
+	_check(_db.get_card("rus_tech_plating").bonuses.abilities.has("ablative"), "Using a shield leaves the printed card intact")
 
 
 func _test_recovery() -> void:

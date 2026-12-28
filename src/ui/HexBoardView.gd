@@ -300,8 +300,18 @@ func _draw() -> void:
 		var c := HexMath.hex_to_pixel(pos, hex_radius) * zoom + pan_offset
 		var poly := HexMath.hex_polygon(c, r - 1.4)
 		if deploy_highlights.has(k):
-			draw_colored_polygon(poly, ThemePalette.BONE_WHITE * Color(1, 1, 1, 0.14))
-			_draw_closed_hex(poly, ThemePalette.BONE_WHITE * Color(1, 1, 1, 0.78), 1.4)
+			var route := str(deploy_highlights[k])
+			var forward := route in MatchEngine.FORWARD_MODES
+			var tint := ThemePalette.SIGNAL_CYAN if forward else ThemePalette.BONE_WHITE
+			if route == "no_spy":
+				tint = ThemePalette.SIGNAL_AMBER
+			draw_colored_polygon(poly, tint * Color(1, 1, 1, 0.14))
+			_draw_closed_hex(poly, tint * Color(1, 1, 1, 0.78), 1.4)
+			if forward or route == "no_spy":
+				var tag: String = {"infiltrate": "FLANK", "airbridge": "AIR", "river_landing": "RIVER", "assembly": "APC", "no_spy": "NO SPY"}.get(route, "FWD")
+				var bar := Rect2(c.x - 19 * zoom, c.y - r * 0.8, 38 * zoom, 12 * zoom)
+				draw_rect(bar, tint)
+				draw_string(font_mono, bar.position + Vector2(0, 9.5 * zoom), tag, HORIZONTAL_ALIGNMENT_CENTER, int(bar.size.x), maxi(7, int(8 * zoom)), ThemePalette.BG_CARBON)
 		if move_highlights.has(k):
 			draw_colored_polygon(poly, ThemePalette.SIGNAL_VOLT * Color(1, 1, 1, 0.12))
 			_draw_closed_hex(poly, ThemePalette.SIGNAL_VOLT * Color(1, 1, 1, 0.62), 1.2)
@@ -403,7 +413,7 @@ func _draw_target_range(center: Vector2, info: Dictionary) -> void:
 	var distance := int(info.get("distance", 1))
 	if not safe and distance < 2:
 		return
-	var label := ("SAFE R%d" if safe else "RNG %d") % distance
+	var label := ("R%d · 0 CTR" if safe else "RNG %d") % distance
 	var font := ThemePalette.font_card_title if ThemePalette.font_card_title != null else ThemeDB.fallback_font
 	var font_size := maxi(10, roundi(12 * zoom))
 	var width := ceilf(font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x) + 6

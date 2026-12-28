@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build a standalone Pages site from docs, shared fonts and a fresh Godot export."""
 
+import base64
 import hashlib
 from html import escape
 import json
@@ -12,6 +13,11 @@ import shutil
 import subprocess
 import tempfile
 from urllib.parse import urlsplit
+
+if __package__:
+    from .lint_cards import validate_deck
+else:
+    from lint_cards import validate_deck
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,6 +31,35 @@ SIGNATURE_CARDS = {
     "sol_dreadnought": "#f2b84b", "riv_spooky": "#c8ff2e", "myc_goliath": "#00e5c3",
     "kur_hero_rei": "#ff3b6b", "rus_colossus": "#ff7a2e",
 }
+
+
+def render_playbook(cards, factions):
+    """Use the same legal lists for playtesting and the copyable faction guides."""
+    decks = json.loads((ROOT / "tools/playbook.json").read_bytes())
+    guides = {}
+    for deck in decks:
+        counts, points = validate_deck(deck, cards, factions)
+        if not deck.get("guide"):
+            continue
+        faction = deck["primary_faction"]
+        if faction in guides:
+            raise ValueError(f"Duplicate featured deck for {faction}")
+        # Mirror WardeckValidator.encode_deck_code. Leave out league metadata.
+        share = dict(n=deck["name"], p=faction, f=deck["factions"], h=deck["hq_id"],
+                     b=deck.get("budget", 200), c=deck["cards"])
+        code = base64.b64encode(json.dumps(share, separators=(",", ":")).encode()).decode()
+        guides[faction] = (
+            f'<template id="guide-{escape(faction)}"><div class="fac-deck">'
+            f'<h4>{escape(deck["name"])}</h4><span>{sum(counts.values())} cards · {points} pts</span>'
+            f'<p>{escape(deck["guide"])}</p>'
+            '<button type="button" class="copy-deck">Copy deck code</button>'
+            '<small role="status">Load in Wardeck Architect. Ownership applies outside All-Access.</small>'
+            f'<input hidden type="text" readonly aria-label="Deck code for {escape(deck["name"])}" value="JM1:{code}">'
+            '</div></template>'
+        )
+    if guides.keys() != factions.keys():
+        raise ValueError("Each faction needs a featured deck")
+    return "".join(guides.values())
 
 
 def render_showcase(index: Path) -> None:
@@ -51,6 +86,7 @@ def render_showcase(index: Path) -> None:
             attack=card["attack"], defense=card["defense"], hp=card["hp"],
         ))
     html = index.read_text(encoding="utf-8").replace("{{SIGNATURE_CARDS}}", "".join(gallery))
+    html = html.replace("{{DECK_GUIDES}}", render_playbook(cards, factions))
     html = html.replace("{{GAME_VERSION}}", escape(version[1]))
     index.write_text(html.replace("{{CARD_COUNT}}", str(len(cards))), encoding="utf-8")
 
@@ -84,6 +120,10 @@ def verify_and_stamp(site: Path) -> tuple[int, str]:
     with (play / "index.pck").open("rb") as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as pack:
         if not model.startswith(b"JMNT") or pack.find(model) < 0:
             raise ValueError("Missing or stale neural_student.jmnet in index.pck")
+        # The public gallery and share codes must match the playable catalog.
+        for filename in ("cards.json", "factions.json"):
+            if pack.find((ROOT / "data" / filename).read_bytes()) < 0:
+                raise ValueError(f"Missing or stale {filename} in index.pck")
         revision = hashlib.sha256(pack).hexdigest()[:16]
     # Godot uses the request URL as the size lookup key for download progress.
     # Keep the engine filename stable while invalidating stale rules and weights.

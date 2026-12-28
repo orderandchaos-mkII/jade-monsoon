@@ -250,7 +250,7 @@ func _ready() -> void:
 	_tactic_dev_btn = Button.new()
 	_tactic_dev_btn.custom_minimum_size = Vector2(0, 44)
 	_tactic_dev_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_tactic_dev_btn.tooltip_text = "DEVELOP TACTIC (1 Resin, once per round)\nSearches your Wardeck for the next Tactic or Event card and puts it straight into your hand.\nRequires a Tactician Hero, War College facility, or Solari Bastion HQ."
+	_tactic_dev_btn.tooltip_text = "Draw the next Tactic or Event in deck order. Requires a College or another source of Tactic Doctrine. Normally costs 1 Resin."
 	ThemePalette.apply_button_theme(_tactic_dev_btn, ThemePalette.SIGNAL_AMBER)
 	_tactic_dev_btn.pressed.connect(func():
 		NoirAudio.play_sfx("click")
@@ -320,6 +320,8 @@ func refresh(view: Dictionary, selection: int, intel_rounds: int) -> void:
 		_tactic_dev_sub.text = "USED THIS ROUND"
 	elif not MatchEngine.has_tactic_doctrine(view, viewer):
 		_tactic_dev_sub.text = "NEEDS TACTIC DOCTRINE"
+	elif MatchEngine.development_cost(me) == 0:
+		_tactic_dev_sub.text = "FREE  /  ONCE PER ROUND"
 	else:
 		_tactic_dev_sub.text = "1 RESIN  /  ONCE PER ROUND"
 	_refresh_tactic_btn_ink()
@@ -418,6 +420,7 @@ func show_selection(view: Dictionary, selection: int) -> void:
 		var cost: Dictionary = c.get("cost", {})
 		var pstate: String = ""
 		var cbadge: String = ""
+		var hint := ""
 		var miss: Dictionary = {}
 
 		if in_combat_prio or phase in ["combat_order", "combat_resolved"]:
@@ -433,6 +436,7 @@ func show_selection(view: Dictionary, selection: int) -> void:
 				pstate = "combat_locked"
 				cbadge = "WAIT"
 			elif can_play:
+				hint = CardText.combat_hint(c, prio_side, combat)
 				playable_combat_cards += 1
 				if timing == "counter":
 					pstate = "combat_counter_ready"
@@ -440,7 +444,7 @@ func show_selection(view: Dictionary, selection: int) -> void:
 					counter_ready = true
 				else:
 					pstate = "combat_play_ready"
-					cbadge = "▶ PLAY"
+					cbadge = CardText.combat_badge(c, prio_side, combat)
 			elif is_my_combat_prio and timing == "counter" and miss.is_empty() and top_enemy_target.is_empty():
 				pstate = "combat_wait_enemy"
 				cbadge = "STANDBY"
@@ -461,6 +465,7 @@ func show_selection(view: Dictionary, selection: int) -> void:
 		elif phase == "action":
 			if my_turn and playable.has(c.get("id", "")):
 				pstate = "ready"
+				hint = CardText.effect_rule(c)
 				ready_cnt += 1
 			else:
 				pstate = "combat_locked"
@@ -474,7 +479,7 @@ func show_selection(view: Dictionary, selection: int) -> void:
 		if i < _hand_cards.size():
 			var old := _hand_cards[i]
 			if old.card_data == c:
-				if old.update_hand_state(i == _selected_hand_idx, pstate, cbadge, miss):
+				if old.update_hand_state(i == _selected_hand_idx, pstate, cbadge, miss, hint):
 					relayout = true
 				continue
 			_hand_stage.remove_child(old)
@@ -486,6 +491,7 @@ func show_selection(view: Dictionary, selection: int) -> void:
 		cw.compact_hand = _compact
 		cw.play_state = pstate
 		cw.combat_badge_text = cbadge
+		cw.play_hint = hint
 		cw.missing_res = miss
 		cw.setup(c, i, i == _selected_hand_idx, "", bool(c.get("is_foil", false)))
 		cw.size = cw.custom_minimum_size
@@ -524,6 +530,14 @@ func show_selection(view: Dictionary, selection: int) -> void:
 			var instruction := "SELECT AGAIN OR CHOOSE HQ" if confirm else "CHOOSE HIGHLIGHTED HEX"
 			if sc.get("card_type") == "tech":
 				instruction = "CHOOSE A FRIENDLY ARMY"
+				if sc.get("bonuses", {}).get("abilities", []).has("camouflage"):
+					instruction = "CLOAK IF LEGAL · COSTS ATTACK"
+				elif sc.get("bonuses", {}).get("abilities", []).has("spy"):
+					instruction = "SPY NEEDS STEALTH 1+"
+			elif sc.get("abilities", []).has("infiltrate"):
+				instruction = "FLANK · NO MOVE OR COVERT ORDER"
+			elif sc.get("abilities", []).has("vanguard"):
+				instruction = "FWD · SUPPLIED SECOND RING"
 			_tray_status_lbl.text = "%s  /  %s" % [str(sc.get("name", "")).to_upper(), instruction]
 			_tray_status_lbl.add_theme_color_override("font_color", ThemePalette.SIGNAL_VOLT)
 		elif phase == "initiative_bid":

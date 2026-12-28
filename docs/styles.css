@@ -893,6 +893,51 @@ main, footer { position: relative; z-index: 2; }
   color: var(--bone);
 }
 
+.fac-deck {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-top: 22px;
+  border-top: 1px solid var(--line-bright);
+  padding-top: 18px;
+}
+.fac-deck h4 {
+  margin: 0;
+  font: 900 24px/1 var(--f-poster);
+  text-transform: uppercase;
+}
+.fac-deck span {
+  color: var(--fac-col);
+  font: 12px var(--f-mono);
+}
+.fac-deck p {
+  flex-basis: 100%;
+  margin: 0 0 5px;
+  font-size: 14px;
+  color: #cad3da;
+}
+.copy-deck {
+  border: 1px solid var(--fac-col);
+  background: var(--fac-col);
+  color: var(--carbon);
+  padding: 12px 16px;
+  font: 800 11px/1.5 var(--f-mono);
+  text-transform: uppercase;
+}
+.copy-deck:hover { background: var(--bone); border-color: var(--bone); }
+.copy-deck:focus-visible { outline: 2px solid var(--bone); outline-offset: 3px; }
+.fac-deck small { flex: 1 1 200px; color: var(--muted); font-size: 13px; }
+.fac-deck input {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--line-bright);
+  background: var(--panel);
+  padding: 8px;
+  color: var(--bone);
+  font: 16px var(--f-mono);
+}
+
 /* ---- ROUND WALKTHROUGH ---- */
 .systems-grid {
   display: grid;

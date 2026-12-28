@@ -54,14 +54,10 @@ static func collect(engine: MatchEngine, view: Dictionary, player_idx: int, out:
 	if operations and hand.size() < hand_limit and not p["deck"].is_empty() and not p.get("drew_this_round", false):
 		out.append({"type": "DRAW_CARD"})
 
-	# 3. Develop tactic (1 Resin + doctrine)
-	if operations and not p.get("developed_this_round", false) and int(res.get("resin", 0)) >= 1 and hand.size() < hand_limit:
-		if MatchEngine.has_tactic_doctrine(state, player_idx):
-			for dc in p["deck"]:
-				var dct := str(dc.get("card_type", ""))
-				if dct == "tactic" or dct == "event":
-					out.append({"type": "DEVELOP_TACTIC"})
-					break
+	# 3. Develop tactic
+	if operations and not p.get("developed_this_round", false) and int(res.get("resin", 0)) >= MatchEngine.development_cost(p) and hand.size() < hand_limit:
+		if MatchEngine.has_tactic_doctrine(state, player_idx) and MatchEngine.next_card_index(p.deck, ["tactic", "event"]) >= 0:
+			out.append({"type": "DEVELOP_TACTIC"})
 
 	# 4. Market convert (once per round)
 	if operations and not bool(p.get("market_used_this_round", false)) and engine._player_has_facility_kind(player_idx, "market"):
@@ -90,7 +86,7 @@ static func collect(engine: MatchEngine, view: Dictionary, player_idx: int, out:
 		if int(ea["owner"]) == enemy_idx:
 			vis_enemy_by_key[HexMath.key(Vector2i(int(ea["x"]), int(ea["y"])))] = ea
 
-	var spawn_hexes_base := MatchEngine.base_spawn_hexes(state, player_idx, supplied) if operations else {}
+	var plan := MatchEngine.deployment_plan(state, player_idx, supplied, vis_keys) if operations else null
 
 	# 5. Hand cards (deduplicated by card ID — first index kept)
 	var seen_card_ids: Dictionary = {}
@@ -143,6 +139,8 @@ static func collect(engine: MatchEngine, view: Dictionary, player_idx: int, out:
 				for fk in fob_hexes:
 					out.append({"type": "DEPLOY_CARD", "card_index": ci, "target_key": fk})
 			else:
+				for key in MatchEngine.spore_relay_targets(state, player_idx, card, supplied):
+					out.append({"type": "DEPLOY_CARD", "card_index": ci, "target_key": key})
 				for sk in supplied.keys():
 					var t: Dictionary = tiles[sk]
 					if not t.get("facility", {}).is_empty() or not t.get("enclave", {}).is_empty():
@@ -156,7 +154,7 @@ static func collect(engine: MatchEngine, view: Dictionary, player_idx: int, out:
 
 		if ct == "unit" or ct == "hero":
 			var drops := MatchEngine.orbital_drop_targets(view, player_idx, card)
-			var modes := MatchEngine.troop_deployment_modes(state, player_idx, card, supplied, spawn_hexes_base, drops)
+			var modes := MatchEngine.troop_deployment_modes(state, player_idx, card, plan, drops)
 			for tk in modes:
 				out.append({"type": "DEPLOY_CARD", "card_index": ci, "target_key": tk})
 

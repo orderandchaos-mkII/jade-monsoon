@@ -134,6 +134,22 @@ func render(combat: Dictionary, is_attacker: bool, commander_name: String, is_yo
 
 	# Modifiers Telemetry Strip (Fate / Surge Doctrine / Keywords)
 	var meta_parts: Array[String] = ["★ FATE %d" % fate]
+	if not is_attacker and (stats.get("pavise", false) or stats.get("ablative", false)):
+		var shield := "PLATE" if stats.ablative else "PAVISE"
+		var capacity := int(stats.get("range_guard", 0))
+		if capacity > 0:
+			meta_parts.append("%s −%d" % [shield, capacity])
+		else:
+			meta_parts.append(shield + " BYPASSED")
+	if not is_attacker and stats.get("reactive", false):
+		meta_parts.append("REACTIVE")
+	if not is_attacker and stats.get("decoy", false):
+		meta_parts.append("DECOY")
+	var impact := int(combat.get(side + "_bonus_damage", 0))
+	if impact > 0:
+		meta_parts.append("CARD +%d ✕" % impact)
+	if can_fire and int(stats.get("ap_hits", 0)) > 0:
+		meta_parts.append("PIERCE +%d %s" % [stats.ap_hits, "✦" if is_attacker else "⚡"])
 	if is_attacker and bool(stats.get("surge_active", false)):
 		meta_parts.append("◆ %s" % str(stats.get("surge_reason", "SURGE")))
 	if can_fire and int(stats.get("aa_hits", 0)) > 0:
@@ -145,7 +161,8 @@ func render(combat: Dictionary, is_attacker: bool, commander_name: String, is_yo
 	if bool(stats.get("has_sniper", false)):
 		meta_parts.append("SNIPER")
 	if bool(stats.get("has_heavy", false)):
-		meta_parts.append("HEAVY -1 HIT")
+		var enemy: Dictionary = combat.get("def_stats" if is_attacker else "att_stats", {})
+		meta_parts.append("HEAVY PIERCED" if int(enemy.get("ap_hits", 0)) > 0 else "HEAVY")
 	if bool(stats.get("has_suppress", false)) and is_attacker:
 		meta_parts.append("SUPPRESS -1 ⚡")
 	var meta_l := Label.new()

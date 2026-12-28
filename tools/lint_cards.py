@@ -28,12 +28,17 @@ ABILITY_WEIGHTS = {
     "tactician": 1.8, "scientist": 1.5, "bribe_master": 1.2, "hand_plus_1": 1.8,
     "anti_air": 1.4, "siege": 1.8, "flanker": 1.4, "volatile": 1.5,
     "suppress": 1.4, "pillage": 1.5, "mobile_spawn": 2.2,
+    "pavise": 1.2, "ablative": 1.4,
+    "vanguard": 1.3, "infiltrate": 1.6, "sortie": 0.8, "spore_step": 0.8, "camouflage": 1.0,
+    "assembly": 1.0, "decoy": 0.8, "reactive": 1.0,
 }
 STRUCTURE_ABILITIES = {
     "artillery_barrage", "auto_foundry", "bribe_master", "command_aura",
     "hand_plus_1", "harvest_bonus", "heavy_armor", "orbital_drop_doctrine",
     "radar_array", "regen", "river_mastery", "scrap_reclaim", "shadow_ledger",
     "spore_harvest", "spore_nexus", "tactic_supply",
+    "pulse_scan", "tech_cache", "tech_source", "spore_relay", "free_doctrine",
+    "river_landing", "signing_bonus", "resin_rebate", "pavise", "heliport", "airbridge",
 }
 FACILITIES = {"airbase", "collector", "college", "firebase", "intel", "lab",
               "market", "outpost", "silo", "wormhole"}
