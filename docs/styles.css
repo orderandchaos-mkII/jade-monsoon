@@ -719,9 +719,52 @@ main, footer { position: relative; z-index: 2; }
   pointer-events: none;
 }
 .holo-seam {
+  position: relative;
   height: 2px;
   background: linear-gradient(90deg, var(--accent) 42%, rgba(255,255,255,0.18) 42%);
   margin-bottom: 7px;
+}
+.holo-seam .holo-grade {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+}
+.holo-grade {
+  --grade: #8b9ca6;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 6px 3px 10px;
+  color: #f5f6ea;
+  background: #070c11;
+  border-bottom: 2px solid var(--grade);
+  clip-path: polygon(7px 0, 100% 0, 100% 100%, 0 100%);
+  font: 700 11px/1 var(--f-mono);
+  text-transform: uppercase;
+}
+.holo-grade[data-rarity="uncommon"] { --grade: #00e5c3; }
+.holo-grade[data-rarity="rare"] { --grade: #f2b84b; }
+.holo-grade[data-rarity="epic"] { --grade: #ff3b6b; }
+.holo-grade b { margin-left: 4px; }
+.holo-grade i {
+  width: 3px;
+  height: 11px;
+  background: var(--grade);
+  transform: skewX(-15deg);
+}
+.rarity-scale {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+  font: 700 13px/1 var(--f-mono);
+}
+.rarity-scale li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 .holo-name {
   font-family: var(--f-poster);
@@ -1096,6 +1139,26 @@ main, footer { position: relative; z-index: 2; }
   background: linear-gradient(110deg, #0b1015 0%, #06080a 70%);
   padding: 36px;
 }
+#starter-swaps {
+  --fac-col: var(--volt);
+  scroll-margin-top: 88px;
+  margin: 0 0 24px;
+  max-width: 680px;
+  padding: 14px 16px;
+  border: 1px solid var(--line-bright);
+  background: var(--panel);
+}
+#starter-swaps summary {
+  color: var(--volt);
+  font: 700 13px/1.5 var(--f-mono);
+  text-transform: uppercase;
+  cursor: pointer;
+}
+#starter-swaps summary:focus-visible { outline: 2px solid var(--volt); outline-offset: 4px; }
+#starter-swaps > p { margin: 12px 0 0; font-size: 15px; line-height: 1.5; color: #cad3da; }
+#starter-swaps .fac-deck h4 { flex-basis: 100%; }
+#starter-swaps .fac-deck p { line-height: 1.6; }
+#starter-swaps b { color: var(--bone); }
 .pack-showcase {
   position: relative;
   border: 1px solid var(--amber);

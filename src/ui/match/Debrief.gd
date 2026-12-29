@@ -28,7 +28,7 @@ func _ready() -> void:
 	add_child(wrap)
 
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(616, 434)
+	panel.custom_minimum_size = Vector2(616, 490)
 	var go_psb := ThemePalette.make_panel_style(ThemePalette.BG_CARBON, ThemePalette.LINE_BRIGHT, 1, 0, 0)
 	go_psb.border_width_bottom = 3
 	panel.add_theme_stylebox_override("panel", go_psb)
@@ -160,7 +160,7 @@ func show_result(view: Dictionary) -> void:
 
 	var report: Array[String] = ["[b]%s[/b]" % reason_raw.to_upper().replace("[", "[lb]"), ""]
 	if wtype == "forfeit" and not won:
-		report.append("Forfeiting ends the match without rewards or contract progress.")
+		report.append("Forfeiting ends the match without rewards or mission progress.")
 	elif reward.has("first_time"):
 		if reward["first_time"]:
 			report.append("[color=#C8FF2E]First completion   +%d Scrip[/color]" % int(reward["total_scrip"]))
@@ -169,13 +169,23 @@ func show_result(view: Dictionary) -> void:
 		else:
 			report.append("You already collected the first completion reward for this drill.")
 	elif not reward.is_empty():
-		for item in [["base_scrip", "Deployment"], ["win_bonus", "Victory"], ["vp_bonus", "Victory points"], ["contract_bonus", "Contracts"]]:
+		for item in [["base_scrip", "Match completed"], ["win_bonus", "Victory"], ["vp_bonus", "Victory points (up to %d)" % ProfileStore.VP_SCRIP_LIMIT]]:
 			var scrip := int(reward.get(item[0], 0))
 			if scrip > 0:
-				var caption: String = item[1]
-				if item[0] == "contract_bonus":
-					caption += " (%s)" % ", ".join(reward.get("completed_contracts", []))
-				report.append("%s   [color=#C8FF2E]+%d Scrip[/color]" % [caption, scrip])
+				report.append("%s   [color=#C8FF2E]+%d Scrip[/color]" % [item[1], scrip])
+		for task in reward.get("completed_missions", []):
+			report.append("%s · %s   [color=#C8FF2E]+%d Scrip[/color]" % [
+				str(task.period).capitalize(), task.title, int(task.reward)])
+		for task in reward.get("mission_progress", []):
+			report.append("%s · %s   [color=#56D8EA]%d/%d[/color]" % [
+				str(task.period).capitalize(), task.title, int(task.progress), int(task.goal)])
+	if payout > 0:
+		var wallet := int(ProfileStore.data.scrip)
+		var packs := wallet / ProfileStore.PACK_PRICE_SCRIP
+		var status := "%d more to buy a pack" % (ProfileStore.PACK_PRICE_SCRIP - wallet)
+		if packs > 0:
+			status = "Enough for %d pack%s" % [packs, "" if packs == 1 else "s"]
+		report.append("\n[b]Wallet   %d Scrip[/b]   ·   %s" % [wallet, status])
 	_gameover_body.text = "\n".join(report)
 	show()
 

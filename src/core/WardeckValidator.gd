@@ -101,6 +101,7 @@ static func validate(
 	var total_cards := 0
 	var total_points := 0
 	var seen_counts: Dictionary = {}
+	var missing: Dictionary = {}
 	var tier_counts := {1: 0, 2: 0, 3: 0}
 	var type_counts: Dictionary = {}
 
@@ -153,6 +154,11 @@ static func validate(
 			var available = owned_collection.get(cid, 0)
 			var owned := int(available) if _whole_count(available, 0, MAX_COPIES_STANDARD) else 0
 			if int(seen_counts[cid]) > owned:
+				# Only offer crafting when the required copies can actually go in this deck.
+				if int(seen_counts[cid]) <= max_allowed and is_card_legal_for_coalition(card, factions, primary_faction):
+					missing[cid] = int(seen_counts[cid]) - owned
+				else:
+					missing.erase(cid)
 				errors.append("Insufficient owned copies of '%s' (need %d, own %d)." % [str(card.get("name", cid)), int(seen_counts[cid]), owned])
 
 		total_cards += cnt
@@ -179,6 +185,7 @@ static func validate(
 			"base_initiative_dice": 4 if coalition_size == 1 else 3,
 			"tier_counts": tier_counts,
 			"type_counts": type_counts,
+			"missing": missing,
 		}
 	}
 

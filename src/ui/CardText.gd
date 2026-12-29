@@ -218,11 +218,11 @@ static func combat_badge(card: Dictionary, side: String, battle: Dictionary) -> 
 	var effect: Dictionary = card.get("effect", {})
 	match effect.get("type"):
 		"cancel_hits", "cancel_and_fate", "cancel_and_heal":
-			return "−%d HITS" % CombatResolver.ward_strength(effect, side, battle)
+			return "−" + CombatResolver.hit_count_text(CombatResolver.ward_strength(effect, side, battle))
 		"damage_both_front":
 			return "%d TO BOTH" % int(effect.value)
 		"air_strike":
-			return "+%d HITS" % int(effect.value)
+			return "+" + CombatResolver.hit_count_text(int(effect.value))
 		"sniper_strike":
 			return "+%d SNIPER" % int(effect.impact)
 		"bonus_fate":

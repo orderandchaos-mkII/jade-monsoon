@@ -49,6 +49,7 @@ const FACTION_COLORS := {
 	"neutral": Color("#8B9CA6"),
 }
 
+const RARITY_STRIPES := {"common": 1, "uncommon": 2, "rare": 3, "epic": 4}
 const RARITY_COLORS := {
 	"common": Color("#8B9CA6"),
 	"uncommon": Color("#00E5C3"),
@@ -162,6 +163,37 @@ func faction_color(faction_id: String) -> Color:
 
 func rarity_color(rarity: String) -> Color:
 	return RARITY_COLORS.get(rarity, BONE_WHITE)
+
+
+## The one-to-four stripes and the printed grade stay the same on foil copies.
+func draw_rarity_mark(canvas: Control, rarity: String, seam_y: float) -> void:
+	var ink := rarity_color(rarity)
+	var stripes: int = RARITY_STRIPES.get(rarity, 1)
+	var large := canvas.size.x >= 190.0
+	var font: Font = font_mono_bold if font_mono_bold else ThemeDB.fallback_font
+	var font_size := 11 if large else 9
+	var text := rarity.to_upper()
+	var width := ceilf(font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x)
+	var step := 6.0 if large else 4.0
+	var rise := 17.0 if large else 14.0
+	var right := floorf(canvas.size.x) - 6.0
+	var bottom := floorf(seam_y)
+	var top := bottom - rise
+	var label_x := right - width - step
+	var first := label_x - (stripes + 1) * step
+	var left := first - step
+	canvas.draw_colored_polygon(PackedVector2Array([
+		Vector2(left, bottom), Vector2(first, top), Vector2(right, top), Vector2(right, bottom)
+	]), Color("#070C11", 0.96))
+	for i in range(stripes):
+		var x := first + step * i
+		canvas.draw_colored_polygon(PackedVector2Array([
+			Vector2(x, bottom - 3), Vector2(x + step * 0.5, top + 3),
+			Vector2(x + step, top + 3), Vector2(x + step * 0.5, bottom - 3)
+		]), ink)
+	canvas.draw_string(font, Vector2(label_x, bottom - (4 if large else 3)), text,
+			HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, BONE_WHITE)
+	canvas.draw_rect(Rect2(left, bottom - 1, right - left, 2), ink)
 
 
 func card_border(rarity: String, accent: Color) -> Color:

@@ -245,7 +245,7 @@
         },
         {
           "id": "myc_brood_carrier",
-          "count": 2
+          "count": 1
         },
         {
           "id": "myc_blight_hulk",
@@ -277,7 +277,7 @@
         },
         {
           "id": "myc_firebase",
-          "count": 2
+          "count": 1
         },
         {
           "id": "myc_tactic_spore_surge",
@@ -289,7 +289,7 @@
         },
         {
           "id": "myc_event_nutrients",
-          "count": 1
+          "count": 2
         },
         {
           "id": "myc_event_bloom_drop",
@@ -305,7 +305,7 @@
         },
         {
           "id": "myc_mortar",
-          "count": 1
+          "count": 2
         }
       ]
     },
@@ -329,7 +329,7 @@
         },
         {
           "id": "rus_flak_walker",
-          "count": 1
+          "count": 2
         },
         {
           "id": "rus_scrap_hounds",
@@ -353,7 +353,7 @@
         },
         {
           "id": "rus_carrier",
-          "count": 2
+          "count": 1
         },
         {
           "id": "rus_colossus",
@@ -381,7 +381,7 @@
         },
         {
           "id": "rus_tech_plating",
-          "count": 2
+          "count": 1
         },
         {
           "id": "rus_tactic_overclock",
@@ -389,7 +389,7 @@
         },
         {
           "id": "rus_event_salvage",
-          "count": 1
+          "count": 2
         },
         {
           "id": "rus_event_crawler",

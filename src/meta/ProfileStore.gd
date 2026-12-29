@@ -1,24 +1,34 @@
 extends Node
 
-## Manages local player collectible profile: Scrip, Scrap, owned cards, Wardecks, Packs, and Contracts.
+## Local inventory, Wardecks, packs and missions. Scrip buys packs, shards
+## make playable copies of the same rarity and Scrap upgrades their finish.
 
 signal profile_changed()
 
+const Missions := preload("res://src/meta/FieldMissions.gd")
 const DEFAULT_SAVE_PATH := "user://jade_monsoon_profile.json"
+const PROFILE_VERSION := 4
 const PACK_PRICE_SCRIP := 100
+const SHARDS_PER_CARD := 2
+const MATCH_SCRIP := 15
+const WIN_SCRIP := 10
+const VP_SCRIP_LIMIT := 10
 
-const CRAFT_COST := {
-	"common": 30,
-	"uncommon": 60,
-	"rare": 140,
-	"epic": 280,
-}
+# Percentages per slot. The shop displays these same tables before opening.
+const MIXED_ODDS := {"common": 50, "uncommon": 40, "rare": 6, "epic": 4}
+const MIXED_FINAL_ODDS := {"common": 0, "uncommon": 0, "rare": 81, "epic": 19}
+const FACTION_ODDS := {"common": 59, "uncommon": 29, "rare": 9, "epic": 3}
+const FACTION_FINAL_ODDS := {"common": 0, "uncommon": 29, "rare": 60, "epic": 11}
+const FACTION_BIAS_PERCENT := 78
+const FOIL_ODDS := {"common": 12, "uncommon": 18, "rare": 42, "epic": 58}
+const FINAL_FOIL_ODDS := {"common": 12, "uncommon": 18, "rare": 65, "epic": 72}
 
+# Each burned copy also yields cosmetic Scrap. Foils give no extra shards.
 const SALVAGE_VALUE := {
-	"common": 10,
-	"uncommon": 20,
-	"rare": 50,
-	"epic": 120,
+	"common": 5,
+	"uncommon": 10,
+	"rare": 25,
+	"epic": 60,
 }
 
 const FOIL_CRAFT_COST := {
@@ -29,10 +39,10 @@ const FOIL_CRAFT_COST := {
 }
 
 const FOIL_SALVAGE_VALUE := {
-	"common": 25,
-	"uncommon": 50,
-	"rare": 125,
-	"epic": 300,
+	"common": 15,
+	"uncommon": 25,
+	"rare": 60,
+	"epic": 150,
 }
 
 const PACK_CATALOG := [
@@ -42,7 +52,7 @@ const PACK_CATALOG := [
 		"subtitle": "5 Mixed Cards (Guaranteed Rare+)",
 		"faction": "",
 		"count": 5,
-		"price": 100,
+		"price": PACK_PRICE_SCRIP,
 		"accent": "#E8A63A",
 	},
 	{
@@ -51,7 +61,7 @@ const PACK_CATALOG := [
 		"subtitle": "4 Cards (Weighted: Solari)",
 		"faction": "solari",
 		"count": 4,
-		"price": 100,
+		"price": PACK_PRICE_SCRIP,
 		"accent": "#E8A63A",
 	},
 	{
@@ -60,7 +70,7 @@ const PACK_CATALOG := [
 		"subtitle": "4 Cards (Weighted: 7th Riverine)",
 		"faction": "riverine",
 		"count": 4,
-		"price": 100,
+		"price": PACK_PRICE_SCRIP,
 		"accent": "#63C76E",
 	},
 	{
@@ -69,7 +79,7 @@ const PACK_CATALOG := [
 		"subtitle": "4 Cards (Weighted: Mycelial Choir)",
 		"faction": "mycelial",
 		"count": 4,
-		"price": 100,
+		"price": PACK_PRICE_SCRIP,
 		"accent": "#36D6C8",
 	},
 	{
@@ -78,7 +88,7 @@ const PACK_CATALOG := [
 		"subtitle": "4 Cards (Weighted: Kuro-Noir)",
 		"faction": "kuronoir",
 		"count": 4,
-		"price": 100,
+		"price": PACK_PRICE_SCRIP,
 		"accent": "#D9466E",
 	},
 	{
@@ -87,7 +97,7 @@ const PACK_CATALOG := [
 		"subtitle": "4 Cards (Weighted: Rusted Chorus)",
 		"faction": "rusted",
 		"count": 4,
-		"price": 100,
+		"price": PACK_PRICE_SCRIP,
 		"accent": "#D97B36",
 	},
 	{
@@ -96,16 +106,18 @@ const PACK_CATALOG := [
 		"subtitle": "4 Cards (Weighted: Mercs & Coalition Gold)",
 		"faction": "neutral",
 		"count": 4,
-		"price": 100,
+		"price": PACK_PRICE_SCRIP,
 		"accent": "#8B9CA6",
 	},
 ]
 
+var clock: Callable = Time.get_unix_time_from_system
 var save_path: String = DEFAULT_SAVE_PATH
 var data: Dictionary = {}
 var last_save_error := ""
 var recovery_path := ""
 var _rng := RandomNumberGenerator.new()
+var _pack_pools: Dictionary = {}
 var _loaded := false
 var _save_blocked := false
 
@@ -146,19 +158,20 @@ func ensure_loaded() -> void:
 	else:
 		data = json.data
 		var version = data.get("schema_version", 1)
-		if _is_count(version) and version > 3:
+		if _is_count(version) and version > PROFILE_VERSION:
 			_create_fresh_profile()
 			_save_failed("Profile needs a newer game version. Saving disabled.", true)
 			return
-		migrate = _is_count(version) and version < 3 and data.get("owned_cards") is Dictionary
-		if migrate and not data.has("owned_foils"):
-			data["owned_foils"] = {"riv_hq": 1, "sol_hq": 1}
+		migrate = _is_count(version) and version < PROFILE_VERSION
+		var grant_outposts: bool = migrate and version < 3 and data.get("owned_cards") is Dictionary
+		var grant_foils: bool = grant_outposts and not data.has("owned_foils")
 		damaged = _repair_profile()
-		if migrate:
+		if grant_outposts:
 			_migrate_to_v3()
-		else:
-			# An invalid legacy inventory must not trigger starter grants on reload.
-			data["schema_version"] = 3
+		if grant_foils:
+			data["owned_foils"] = {"riv_hq": 1, "sol_hq": 1}
+		# Pre-v4 profiles keep their Scrap. No duplicate burns can be inferred.
+		data["schema_version"] = PROFILE_VERSION
 
 	if damaged:
 		# Preserve the original bytes before replacing any damaged fields.
@@ -172,7 +185,8 @@ func ensure_loaded() -> void:
 			return
 		recovery_path = backup
 		push_warning("Damaged profile preserved at " + recovery_path)
-	if damaged or migrate:
+	var refreshed := Missions.refresh(data.missions, mission_day())
+	if damaged or migrate or refreshed:
 		save_profile()
 
 
@@ -183,12 +197,13 @@ func _is_count(value: Variant) -> bool:
 func _profile_defaults() -> Dictionary:
 	# Only a new profile or an explicit migration receives starter items.
 	return {
-		"schema_version": 3, "commander_name": "Commander",
+		"schema_version": PROFILE_VERSION, "commander_name": "Commander",
 		"tutorial_completed": false, "tutorial_advanced_completed": false,
 		"scrip": 0, "scrap": 0, "unopened_packs": [],
+		"shards": {"common": 0, "uncommon": 0, "rare": 0, "epic": 0},
 		"owned_cards": {}, "owned_foils": {}, "decks": [], "active_deck_id": "",
 		"stats": {"matches_played": 0, "wins": 0, "losses": 0, "packs_opened": 0},
-		"contracts": _default_contracts(),
+		"missions": Missions.fresh(mission_day()),
 	}
 
 
@@ -204,12 +219,13 @@ func _repair_profile() -> bool:
 		if not valid:
 			data[key] = defaults[key]
 			damaged = true
-	for key in defaults["stats"]:
-		if not data["stats"].has(key):
-			data["stats"][key] = 0
-		elif not _is_count(data["stats"][key]):
-			data["stats"][key] = 0
-			damaged = true
+	for field in ["stats", "shards"]:
+		for key in defaults[field]:
+			if not data[field].has(key):
+				data[field][key] = 0
+			elif not _is_count(data[field][key]):
+				data[field][key] = 0
+				damaged = true
 	for key in ["owned_cards", "owned_foils"]:
 		for card_id in data[key].keys():
 			if not _is_count(data[key][card_id]):
@@ -221,7 +237,18 @@ func _repair_profile() -> bool:
 			if not card.is_empty() and data[key][card_id] > _copy_limit(card):
 				data[key][card_id] = _copy_limit(card)
 				damaged = true
-	for key in ["unopened_packs", "decks", "contracts"]:
+	# A foil is a finish on a playable copy. Preserve known foils in a partial save.
+	for cid in data.owned_foils:
+		if data.owned_foils[cid] > data.owned_cards.get(cid, 0) and not CardDB.get_card(cid).is_empty():
+			data.owned_cards[cid] = data.owned_foils[cid]
+			damaged = true
+	# The old contracts had no partial progress. Completed rewards are
+	# already in the wallet. Retire that board without paying it twice.
+	data.erase("contracts")
+	if not Missions.valid(data.missions):
+		data.missions = Missions.fresh(mission_day())
+		damaged = true
+	for key in ["unopened_packs", "decks"]:
 		for i in range(data[key].size() - 1, -1, -1):
 			var item = data[key][i]
 			var valid := item is String and not get_pack_info(item).is_empty()
@@ -233,9 +260,6 @@ func _repair_profile() -> bool:
 					item["primary_faction"] = item["factions"][0]
 				valid = (item is Dictionary and item.get("id") is String
 					and item.get("name") is String and WardeckValidator.format_error(item) == "")
-			elif key == "contracts":
-				valid = (item is Dictionary and item.get("id") is String and item.get("title") is String
-					and _is_count(item.get("reward")) and item.get("done", false) is bool)
 			if not valid:
 				data[key].remove_at(i)
 				damaged = true
@@ -330,15 +354,16 @@ func _migrate_to_v3() -> void:
 			d["cards"] = fresh_sd["cards"].duplicate(true)
 			data["decks"][i] = d
 
-	data["schema_version"] = 3
+
+func mission_day() -> int:
+	return Missions.day_at(float(clock.call()))
 
 
-func _default_contracts() -> Array:
-	return [
-		{"id": "c_play", "title": "Monsoon Deployment", "desc": "Complete any Skirmish or P2P match.", "reward": 80, "done": false},
-		{"id": "c_coalition", "title": "Coalition Architect", "desc": "Win a match with a 2- or 3-faction Wardeck.", "reward": 140, "done": false},
-		{"id": "c_wetwork", "title": "Jungle Broker", "desc": "Succeed at a Covert Op or Bribe an Enclave.", "reward": 100, "done": false},
-	]
+func refresh_missions() -> void:
+	ensure_loaded()
+	if Missions.refresh(data.missions, mission_day()):
+		save_profile()
+		profile_changed.emit()
 
 
 func _save_failed(message: String, block: bool = false) -> bool:
@@ -482,6 +507,7 @@ func buy_and_open_pack(pack_id: String, use_unopened: bool = false) -> Dictionar
 	var info := get_pack_info(pack_id)
 	if info.is_empty():
 		return {"ok": false, "error": "Unknown pack."}
+	var previous := _collection_snapshot()
 	if use_unopened:
 		var idx: int = data["unopened_packs"].find(pack_id)
 		if idx < 0:
@@ -498,102 +524,191 @@ func buy_and_open_pack(pack_id: String, use_unopened: bool = false) -> Dictionar
 	var pulled: Array = []
 
 	for slot in range(count):
-		var min_rarity := "common"
 		var is_finale := (slot == count - 1)
-		if is_finale:
-			min_rarity = "rare" if target_faction == "" else "uncommon"
-		var card := _roll_pack_card(target_faction, min_rarity)
-		var cid := str(card["id"])
-		var rarity := str(card.get("rarity", "common"))
-		var max_copies := _copy_limit(card)
+		var card := _roll_pack_card(target_faction, is_finale)
+		var foil_odds := FINAL_FOIL_ODDS if is_finale else FOIL_ODDS
+		var is_foil := _rng.randi_range(1, 100) <= int(foil_odds[card.rarity])
 
-		# Roll Holographic Foil chance (elevated for Rare/Epic and finale slot!)
-		var foil_chance := 0.12
-		if rarity == "epic":
-			foil_chance = 0.72 if is_finale else 0.58
-		elif rarity == "rare":
-			foil_chance = 0.65 if is_finale else 0.42
-		elif rarity == "uncommon":
-			foil_chance = 0.18
-		var is_foil := _rng.randf() < foil_chance
-
-		var prev := int(data["owned_cards"].get(cid, 0))
-		var prev_foil := int(data.get("owned_foils", {}).get(cid, 0))
-		var salvaged := 0
-		if is_foil:
-			if prev_foil >= max_copies:
-				salvaged = int(FOIL_SALVAGE_VALUE.get(rarity, 25))
-				data["scrap"] = int(data["scrap"]) + salvaged
-			else:
-				data["owned_foils"][cid] = prev_foil + 1
-				if prev < max_copies:
-					data["owned_cards"][cid] = prev + 1
-		else:
-			if prev >= max_copies:
-				salvaged = int(SALVAGE_VALUE.get(rarity, 10))
-				data["scrap"] = int(data["scrap"]) + salvaged
-			else:
-				data["owned_cards"][cid] = prev + 1
-
-		var card_pull := card.duplicate(true)
-		card_pull["is_foil"] = is_foil
-		pulled.append({
-			"card": card_pull,
-			"is_foil": is_foil,
-			"is_new": (prev_foil == 0) if is_foil else (prev == 0),
-			"salvaged_scrap": salvaged,
-			"owned_now": int(data["owned_cards"].get(cid, 0)),
-			"foils_now": int(data.get("owned_foils", {}).get(cid, 0)),
-		})
+		pulled.append(_collect_pull(card, is_foil))
 
 	data["stats"]["packs_opened"] = int(data["stats"]["packs_opened"]) + 1
-	save_profile()
+	return _save_collection(previous, {"ok": true, "pack": info, "pulled": pulled})
+
+
+func _collection_snapshot() -> Dictionary:
+	# Test and simulation profiles stay in memory and never have to roll back.
+	return data.duplicate(true) if not save_path.is_empty() else {}
+
+
+func _save_collection(previous: Dictionary, result: Dictionary) -> Dictionary:
+	if not save_profile():
+		data = previous
+		return {"ok": false, "error": last_save_error}
 	profile_changed.emit()
-	return {"ok": true, "pack": info, "pulled": pulled}
+	return result
 
 
-func _roll_pack_card(target_faction: String, min_rarity: String) -> Dictionary:
-	var r := _rng.randf()
-	var rarity := "common"
-	if min_rarity == "rare":
-		rarity = "epic" if r < 0.25 else "rare"
-	elif min_rarity == "uncommon":
-		if r < 0.14:
-			rarity = "epic"
-		elif r < 0.48:
-			rarity = "rare"
-		else:
-			rarity = "uncommon"
+func _collect_pull(card: Dictionary, is_foil: bool) -> Dictionary:
+	var cid := str(card.id)
+	var rarity := str(card.rarity)
+	var limit := _copy_limit(card)
+	var owned := get_owned_count(cid)
+	var foils := get_foil_count(cid)
+	var excess := owned >= limit
+	# Keep the better finish. A foil at the cap displaces a regular copy
+	# unless all owned copies are already foil.
+	var burn_foil := is_foil and foils >= limit
+	var scrap := 0
+	if excess:
+		scrap = _credit_burn(rarity, burn_foil)
 	else:
-		if r < 0.05:
-			rarity = "epic"
-		elif r < 0.20:
-			rarity = "rare"
-		elif r < 0.55:
-			rarity = "uncommon"
-		else:
-			rarity = "common"
+		data.owned_cards[cid] = owned + 1
+	if is_foil and not burn_foil:
+		data.owned_foils[cid] = foils + 1
 
-	var use_faction := target_faction != "" and _rng.randf() < 0.78
+	var card_pull := card.duplicate(true)
+	card_pull["is_foil"] = is_foil
+	return {
+		"card": card_pull, "is_foil": is_foil,
+		"is_new": owned == 0,
+		"salvaged_scrap": scrap, "shards": int(excess),
+		"owned_now": get_owned_count(cid), "foils_now": get_foil_count(cid),
+	}
+
+
+func pack_odds(target_faction: String, finale: bool) -> Dictionary:
+	if target_faction.is_empty():
+		return MIXED_FINAL_ODDS if finale else MIXED_ODDS
+	return FACTION_FINAL_ODDS if finale else FACTION_ODDS
+
+
+func _rarity_at(odds: Dictionary, roll: int) -> String:
+	for rarity: String in odds:
+		roll -= int(odds[rarity])
+		if roll <= 0:
+			return rarity
+	assert(false, "Pack weights must cover 1–100")
+	return "rare"
+
+
+func _roll_pack_card(target_faction: String, finale: bool) -> Dictionary:
+	var rarity := _rarity_at(pack_odds(target_faction, finale), _rng.randi_range(1, 100))
+	var use_faction := target_faction != "" and _rng.randi_range(1, 100) <= FACTION_BIAS_PERCENT
+	var pool := _pack_pool(rarity, target_faction if use_faction else "")
+	# A faction can lack an eligible card. Keep the rolled rarity in that case.
+	if pool.is_empty():
+		pool = _pack_pool(rarity, "")
+	return pool[_rng.randi_range(0, pool.size() - 1)]
+
+
+func _pack_pool(rarity: String, target_faction: String) -> Array[Dictionary]:
+	# CardDB is fixed for a session. The shop and the draw use the same ordered pools.
+	var key := rarity + "/" + target_faction
+	if _pack_pools.has(key):
+		return _pack_pools[key]
+	CardDB.ensure_loaded()
 	var pool: Array[Dictionary] = []
-	var matching: Array[Dictionary] = []
 	for c in CardDB.card_list:
-		if str(c.get("card_type", "")) == "hq":
+		if c.card_type == "hq" or c.rarity != rarity:
 			continue
-		if str(c.get("rarity", "common")) != rarity:
-			continue
-		pool.append(c)
-		if use_faction:
-			var cf := str(c.get("faction", ""))
-			var gfs: Array = c.get("coalition_factions", [])
-			if cf == target_faction or gfs.has(target_faction) or (target_faction == "neutral" and gfs.size() >= 2):
-				matching.append(c)
+		var allies: Array = c.get("coalition_factions", [])
+		if target_faction.is_empty() or target_faction == c.faction or target_faction in allies \
+				or (target_faction == "neutral" and allies.size() >= 2):
+			pool.append(c)
+	pool.make_read_only()
+	_pack_pools[key] = pool
+	return pool
 
-	# Faction weighting is optional. Keep the rolled rarity even when a
-	# faction has no eligible cards at that rarity (e.g. neutral epics).
-	if not matching.is_empty():
-		pool = matching
-	return pool[_rng.randi() % pool.size()]
+
+## Probability of at least one copy, including foils and duplicate pulls.
+func card_pack_chance(card_id: String, pack: Dictionary) -> float:
+	var card := CardDB.get_card(card_id)
+	if card.is_empty() or card.card_type == "hq" or pack.is_empty():
+		return 0.0
+	return _pack_chance(pack, [card.rarity], func(c): return c.id == card_id)
+
+
+## Probability of at least one new name, independent of finish. Compute the
+## union within each slot before combining slots so repeated pulls count once.
+func first_copy_chance(pack: Dictionary) -> float:
+	ensure_loaded()
+	if pack.is_empty():
+		return 0.0
+	return _pack_chance(pack, MIXED_ODDS.keys(), func(c): return not data.owned_cards.get(c.id, 0))
+
+
+func _pack_chance(pack: Dictionary, grades: Array, wanted: Callable) -> float:
+	var target := str(pack.faction)
+	var regular := pack_odds(target, false)
+	var final := pack_odds(target, true)
+	var hit := 0.0
+	var hit_final := 0.0
+	for grade: String in grades:
+		var all_cards := _pack_pool(grade, "")
+		if all_cards.is_empty():
+			continue
+		var share := float(all_cards.filter(wanted).size()) / all_cards.size()
+		if not target.is_empty():
+			var eligible := _pack_pool(grade, target)
+			if not eligible.is_empty():
+				var focus := float(eligible.filter(wanted).size()) / eligible.size()
+				share = lerpf(share, focus, FACTION_BIAS_PERCENT / 100.0)
+		hit += share * int(regular[grade]) / 100.0
+		hit_final += share * int(final[grade]) / 100.0
+	return clampf(1.0 - pow(1.0 - hit, int(pack.count) - 1) * (1.0 - hit_final), 0.0, 1.0)
+
+
+func get_shard_count(rarity: String) -> int:
+	ensure_loaded()
+	return int(data.shards.get(rarity, 0))
+
+
+func _scrap_return(rarity: String, foil: bool) -> int:
+	return int(FOIL_SALVAGE_VALUE[rarity] if foil else SALVAGE_VALUE[rarity])
+
+
+func _credit_burn(rarity: String, foil: bool) -> int:
+	var scrap := _scrap_return(rarity, foil)
+	data.shards[rarity] = get_shard_count(rarity) + 1
+	data.scrap = int(data.scrap) + scrap
+	return scrap
+
+
+## Preview and confirm the same copy. Prefer an ordinary duplicate to a foil.
+func burn_quote(card_id: String) -> Dictionary:
+	ensure_loaded()
+	var card := CardDB.get_card(card_id)
+	var owned := get_owned_count(card_id)
+	if card.is_empty() or _copy_limit(card) <= 1 or owned < 2:
+		return {}
+	var foil := get_foil_count(card_id) == owned
+	var affected := 0
+	for deck in data.decks:
+		var required := 0
+		for entry in deck.cards:
+			if entry.id == card_id:
+				required += int(entry.count)
+		if required >= owned:
+			affected += 1
+	return {
+		"id": card_id, "rarity": card.rarity, "foil": foil, "owned": owned,
+		"scrap": _scrap_return(card.rarity, foil), "affected": affected,
+	}
+
+
+func burn_duplicate(quote: Dictionary) -> Dictionary:
+	var cid := str(quote.get("id", ""))
+	if quote.is_empty() or quote != burn_quote(cid):
+		return {"ok": false, "error": "No spare copy or collection changed. Check this card again."}
+	var previous := _collection_snapshot()
+	data.owned_cards[cid] = int(quote.owned) - 1
+	if quote.foil:
+		data.owned_foils[cid] = int(quote.owned) - 1
+	var scrap := _credit_burn(quote.rarity, quote.foil)
+	return _save_collection(previous, {
+		"ok": true, "owned_now": get_owned_count(cid), "salvaged_scrap": scrap,
+		"rarity": quote.rarity, "shards": 1,
+	})
 
 
 func craft_card(card_id: String) -> Dictionary:
@@ -605,14 +720,14 @@ func craft_card(card_id: String) -> Dictionary:
 	var cur := get_owned_count(card_id)
 	if cur >= max_copies:
 		return {"ok": false, "error": "Already own max playset (%d/%d)." % [cur, max_copies]}
-	var cost := int(CRAFT_COST.get(str(card.get("rarity", "common")), 60))
-	if int(data["scrap"]) < cost:
-		return {"ok": false, "error": "Need %d Scrap (have %d)." % [cost, int(data["scrap"])]}
-	data["scrap"] = int(data["scrap"]) - cost
-	data["owned_cards"][card_id] = cur + 1
-	save_profile()
-	profile_changed.emit()
-	return {"ok": true, "cost": cost, "owned_now": cur + 1}
+	var rarity := str(card.rarity)
+	var have := get_shard_count(rarity)
+	if have < SHARDS_PER_CARD:
+		return {"ok": false, "error": "Need %d %s shards (have %d)." % [SHARDS_PER_CARD, rarity.capitalize(), have]}
+	var previous := _collection_snapshot()
+	data.shards[rarity] = have - SHARDS_PER_CARD
+	data.owned_cards[card_id] = cur + 1
+	return _save_collection(previous, {"ok": true, "cost": SHARDS_PER_CARD, "rarity": rarity, "owned_now": cur + 1})
 
 
 func craft_foil_card(card_id: String) -> Dictionary:
@@ -620,27 +735,22 @@ func craft_foil_card(card_id: String) -> Dictionary:
 	var card := CardDB.get_card(card_id)
 	if card.is_empty():
 		return {"ok": false, "error": "Unknown card."}
-	var max_copies := _copy_limit(card)
 	var cur_foil := get_foil_count(card_id)
-	if cur_foil >= max_copies:
-		return {"ok": false, "error": "Already own max Holographic Foil playset (%d/%d)." % [cur_foil, max_copies]}
-	var cost := int(FOIL_CRAFT_COST.get(str(card.get("rarity", "common")), 100))
-	if int(data["scrap"]) < cost:
-		return {"ok": false, "error": "Need %d Scrap for Foil upgrade (have %d)." % [cost, int(data["scrap"])]}
-	data["scrap"] = int(data["scrap"]) - cost
-	data["owned_foils"][card_id] = cur_foil + 1
-	data["owned_cards"][card_id] = maxi(get_owned_count(card_id), cur_foil + 1)
-	save_profile()
-	profile_changed.emit()
-	return {"ok": true, "cost": cost, "foils_now": cur_foil + 1}
+	if cur_foil >= get_owned_count(card_id):
+		return {"ok": false, "error": "Own a regular copy before upgrading its finish."}
+	var cost := int(FOIL_CRAFT_COST[card.rarity])
+	if int(data.scrap) < cost:
+		return {"ok": false, "error": "Need %d Scrap for Foil upgrade (have %d)." % [cost, int(data.scrap)]}
+	var previous := _collection_snapshot()
+	data.scrap = int(data.scrap) - cost
+	data.owned_foils[card_id] = cur_foil + 1
+	return _save_collection(previous, {"ok": true, "cost": cost, "foils_now": cur_foil + 1})
 
 
 func record_match_result(summary: Dictionary) -> Dictionary:
 	ensure_loaded()
 	var won := bool(summary.get("won", false))
 	var vp := int(summary.get("vp", 0))
-	var coalition_size := int(summary.get("coalition_size", 1))
-	var st: Dictionary = summary.get("stats", {})
 
 	data["stats"]["matches_played"] = int(data["stats"]["matches_played"]) + 1
 	if won:
@@ -648,54 +758,36 @@ func record_match_result(summary: Dictionary) -> Dictionary:
 	else:
 		data["stats"]["losses"] = int(data["stats"]["losses"]) + 1
 		if str(summary.get("win_type", "")) == "forfeit":
-			# A concession still counts as a loss, without participation or contract credits.
+			# A concession still counts as a loss, without Scrip or mission progress.
 			save_profile()
 			profile_changed.emit()
 			return {}
 
-	var base_scrip := 60
-	var win_bonus := 60 if won else 0
-	var vp_bonus := vp * 5
-	var contract_bonus := 0
-	var completed_names: Array[String] = []
-
-	for c in data["contracts"]:
-		if bool(c.get("done", false)):
-			continue
-		var cid := str(c["id"])
-		var hit := false
-		if cid == "c_play":
-			hit = true
-		elif cid == "c_coalition" and won and coalition_size >= 2:
-			hit = true
-		elif cid == "c_wetwork" and (int(st.get("covert_ops_succeeded", 0)) > 0 or int(st.get("enclaves_bribed", 0)) > 0):
-			hit = true
-		if hit:
-			c["done"] = true
-			contract_bonus += int(c["reward"])
-			completed_names.append(str(c["title"]))
-
-	# Reset contracts once all 3 are completed so progression stays lively
-	var all_done := true
-	for c in data["contracts"]:
-		if not bool(c.get("done", false)):
-			all_done = false
-			break
-	if all_done:
-		data["contracts"] = _default_contracts()
-
-	var total_scrip := base_scrip + win_bonus + vp_bonus + contract_bonus
+	Missions.refresh(data.missions, mission_day())
+	var completed: Array[Dictionary] = []
+	var progress: Array[Dictionary] = []
+	var mission_bonus := 0
+	for task in Missions.advance(data.missions, summary):
+		if task.reward > 0:
+			mission_bonus += int(task.reward)
+			completed.append(task)
+		else:
+			progress.append(task)
+	var win_bonus := WIN_SCRIP if won else 0
+	var vp_bonus := clampi(vp, 0, VP_SCRIP_LIMIT)
+	var total_scrip := MATCH_SCRIP + win_bonus + vp_bonus + mission_bonus
 	data["scrip"] = int(data["scrip"]) + total_scrip
 	save_profile()
 	profile_changed.emit()
 
 	return {
 		"total_scrip": total_scrip,
-		"base_scrip": base_scrip,
+		"base_scrip": MATCH_SCRIP,
 		"win_bonus": win_bonus,
 		"vp_bonus": vp_bonus,
-		"contract_bonus": contract_bonus,
-		"completed_contracts": completed_names,
+		"mission_bonus": mission_bonus,
+		"completed_missions": completed,
+		"mission_progress": progress,
 	}
 
 
@@ -704,7 +796,7 @@ func claim_tutorial_reward(mission_id: String = "boot_camp_01") -> Dictionary:
 	var is_adv := (mission_id == "advanced_ops_02")
 	var flag_key := "tutorial_advanced_completed" if is_adv else "tutorial_completed"
 	if bool(data.get(flag_key, false)):
-		return {"first_time": false, "total_scrip": 0, "bonus_pack": false, "base_scrip": 0, "win_bonus": 0, "vp_bonus": 0, "contract_bonus": 0, "completed_contracts": []}
+		return {"first_time": false, "total_scrip": 0, "bonus_pack": false}
 	data[flag_key] = true
 	data["scrip"] = int(data.get("scrip", 0)) + 150
 	var packs: Array = data.get("unopened_packs", [])
@@ -712,24 +804,30 @@ func claim_tutorial_reward(mission_id: String = "boot_camp_01") -> Dictionary:
 	data["unopened_packs"] = packs
 	save_profile()
 	profile_changed.emit()
-	var label := "Advanced Ops (+1 Free Supply Drop)" if is_adv else "Field Bootcamp (+1 Free Supply Drop)"
-	return {
-		"first_time": true,
-		"total_scrip": 150,
-		"bonus_pack": true,
-		"base_scrip": 150,
-		"win_bonus": 0,
-		"vp_bonus": 0,
-		"contract_bonus": 0,
-		"completed_contracts": [label],
-	}
+	return {"first_time": true, "total_scrip": 150, "bonus_pack": true}
 
 
 func get_collection_progress() -> Dictionary:
 	ensure_loaded()
 	var unique_owned := 0
-	var total_unique := CardDB.card_list.size()
-	for c in CardDB.card_list:
-		if get_owned_count(str(c["id"])) > 0:
+	var by_rarity := {}
+	for card in CardDB.card_list:
+		if not by_rarity.has(card.rarity):
+			by_rarity[card.rarity] = {"owned": 0, "total": 0}
+		var grade: Dictionary = by_rarity[card.rarity]
+		grade.total += 1
+		if get_owned_count(card.id) > 0:
 			unique_owned += 1
-	return {"owned": unique_owned, "total": total_unique}
+			grade.owned += 1
+	# Count how many different missing cards the wallet can cover at once.
+	# Extra shards from a completed rarity cannot fill gaps in another.
+	var craftable_new := 0
+	for rarity: String in by_rarity:
+		var grade: Dictionary = by_rarity[rarity]
+		var crafts := get_shard_count(rarity) / SHARDS_PER_CARD
+		grade.craftable_new = mini(grade.total - grade.owned, crafts)
+		craftable_new += int(grade.craftable_new)
+	return {
+		"owned": unique_owned, "total": CardDB.card_list.size(),
+		"by_rarity": by_rarity, "craftable_new": craftable_new,
+	}

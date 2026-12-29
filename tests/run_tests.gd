@@ -43,6 +43,18 @@ func _test_card_db(card_db: Node) -> void:
 	print("\n[1] Testing CardDB & Starter Decks...")
 	_assert(card_db.factions.size() == 5, "Loaded 5 factions")
 	_assert(card_db.cards.size() == 350, "Loaded 350 distinct Core Set cards (found %d)" % card_db.cards.size())
+	for faction in card_db.faction_order:
+		var supply := false
+		var flak := false
+		var counter := false
+		for card: Dictionary in card_db.card_list:
+			if card.faction != faction or card.rarity != "common":
+				continue
+			var effect: Dictionary = card.get("effect", {})
+			supply = supply or effect.get("type") == "supply_drop"
+			counter = counter or effect.get("type") == "counter_top"
+			flak = flak or (card.card_type == "unit" and "anti_air" in card.get("abilities", []))
+		_assert(supply and flak and counter, "%s has native supply, anti-air and a counter at Common" % faction)
 	var missing: Array[String] = []
 	var invalid_layers: Array[String] = []
 	var single_count := 0
@@ -350,13 +362,17 @@ func _test_profile_and_packs() -> void:
 
 	# Verify starter inventory and crafting before a random pack can change either.
 	var starting_scrap := int(store.data["scrap"])
+	_assert(not store.craft_card("myc_stalker").ok and not store.craft_foil_card("myc_stalker").ok,
+		"Starting Scrap cannot unlock cards directly or through foils")
+	store.data.shards.uncommon = 2
 	var craft_res: Dictionary = store.craft_card("myc_stalker")
-	_assert(craft_res["ok"], "Crafted card with starting Scrap")
+	_assert(craft_res.ok and craft_res.cost == 2 and store.get_shard_count("uncommon") == 0,
+		"Two matching shards craft a regular copy")
 
 	_assert(store.get_foil_count("riv_hq") == 1 and store.get_foil_count("sol_hero_kestrel") == 1, "Starter profile grants Foil Rare HQs & Heroes")
 	var fcraft: Dictionary = store.craft_foil_card("riv_grunts")
 	_assert(fcraft["ok"] and store.get_foil_count("riv_grunts") == 1, "Forged Holo Foil copy with Scrap")
-	_assert(int(store.data["scrap"]) == starting_scrap - int(craft_res.get("cost", 0)) - int(fcraft.get("cost", 0)), "Crafting deducts the two quoted Scrap costs")
+	_assert(int(store.data["scrap"]) == starting_scrap - int(fcraft.cost), "Only the foil upgrade deducts Scrap")
 	var dec: Dictionary = store.decorate_deck_with_foils(store.get_active_deck())
 	_assert(bool(dec.get("hq_foil", false)), "Deck decorated with owned Foil HQ")
 
@@ -375,7 +391,9 @@ func _test_profile_and_packs() -> void:
 		"won": true, "vp": 12, "coalition_size": 2,
 		"stats": {"covert_ops_succeeded": 1, "enclaves_bribed": 0}
 	})
-	_assert(int(reward["total_scrip"]) >= 300, "Match rewards + contracts granted (%d Scrip)" % int(reward["total_scrip"]))
+	_assert(reward.base_scrip == store.MATCH_SCRIP and reward.win_bonus == store.WIN_SCRIP
+		and reward.vp_bonus == store.VP_SCRIP_LIMIT and reward.mission_bonus == 0
+		and int(store.data.scrip) == 150 + reward.total_scrip, "Match earnings cap VP and keep unearned mission bonuses separate")
 
 	# Verify v3 pre-expansion starter-deck migration adds Outposts, Alt HQs & Mercenaries
 	store.data["schema_version"] = 1
@@ -385,7 +403,7 @@ func _test_profile_and_packs() -> void:
 	store.save_profile()
 	store._loaded = false
 	store.ensure_loaded()
-	_assert(int(store.data.get("schema_version", 0)) == 3 and store.get_owned_count("riv_outpost") >= 2 and store.get_owned_count("merc_fob") >= 2, "ProfileStore v3 migration unlocks Outposts, Mercenaries & updates untouched starter decks")
+	_assert(int(store.data.get("schema_version", 0)) == store.PROFILE_VERSION and store.get_owned_count("riv_outpost") >= 2 and store.get_owned_count("merc_fob") >= 2, "ProfileStore v3 migration unlocks Outposts, Mercenaries & updates untouched starter decks")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(store.save_path))
 
 	store.reset_for_testing()
@@ -398,7 +416,9 @@ func _test_profile_and_packs() -> void:
 		and store.get_owned_count("other_edition") == 5 and store.validate_player_deck(store.get_active_deck(), 200).valid,
 		"Repair oversized inventory counts without invalidating a starter deck or rewriting unknown cards")
 
-	# Repeated rolls include weighted neutral epics, absent from that faction.
+	_test_field_missions(store)
+	_test_shards(store)
+	_test_pack_odds(store)
 	store._rng.seed = 20261226
 	for pack in store.PACK_CATALOG:
 		var valid := true
@@ -410,6 +430,199 @@ func _test_profile_and_packs() -> void:
 				valid = false
 				break
 		_assert(valid, "%s keeps the finale rarity guarantee across 64 packs" % pack.name)
+
+
+func _test_field_missions(store: Node) -> void:
+	const Tasks := preload("res://src/meta/FieldMissions.gd")
+	var real_clock: Callable = store.clock
+	var monday := Tasks.day_at(Time.get_unix_time_from_datetime_string("2026-12-28T00:00:00"))
+	var seconds := [monday * Tasks.DAY_SECONDS]
+	store.clock = func(): return seconds[0]
+	store.reset_for_testing()
+	var board: Dictionary = store.data.missions
+	_assert(Tasks.week_start(monday) == monday and board.daily == {"play": 0}
+		and board.weekly == {"play": 0, "win": 0}, "Start with one daily and two independent weeklies")
+	var initial := board.duplicate(true)
+	store.claim_tutorial_reward()
+	var quit_reward: Dictionary = store.record_match_result({"won": false, "vp": 12, "win_type": "forfeit"})
+	_assert(quit_reward.is_empty() and board == initial, "Drills and concessions do not advance missions")
+	var loss: Dictionary = store.record_match_result({"won": false, "vp": 4})
+	_assert(loss.mission_bonus == 0 and loss.total_scrip == store.MATCH_SCRIP + 4
+		and board.daily.play == 1 and board.weekly.play == 1, "Completed losses earn Scrip and move both counters")
+	_assert(loss.completed_missions.is_empty() and loss.mission_progress.size() == 2
+		and loss.mission_progress[0].progress == 1 and loss.mission_progress[0].goal == 2
+		and loss.mission_progress[1].goal == 10, "Only missions that advanced appear in the receipt")
+	seconds[0] += Tasks.DAY_SECONDS - 1
+	store.refresh_missions()
+	_assert(board.daily.size() == 1, "No early refresh before midnight UTC")
+	seconds[0] += 1
+	store.refresh_missions()
+	_assert(board.daily.size() == 2 and board.daily.play == 1 and board.weekly.play == 1, "A day adds a mission and keeps partial progress")
+	var reward: Dictionary = store.record_match_result({"won": false})
+	_assert(reward.total_scrip == store.MATCH_SCRIP + Tasks.DAILY_REWARD
+		and reward.completed_missions.size() == 1 and reward.completed_missions[0].period == "daily",
+		"A daily pays immediately, once")
+	_assert(reward.mission_progress.size() == 1 and reward.mission_progress[0].period == "weekly"
+		and reward.mission_progress[0].progress == 2, "A paid daily leaves only partial weekly progress to report")
+	var paid := board.duplicate(true)
+	seconds[0] -= Tasks.DAY_SECONDS
+	store.refresh_missions()
+	_assert(board == paid, "A backwards clock cannot reopen a paid mission")
+	seconds[0] += Tasks.DAY_SECONDS
+	_assert(store.record_match_result({"won": false}).mission_bonus == 0,
+		"Repeating a completed daily gives only the match payout")
+	seconds[0] += 3 * Tasks.DAY_SECONDS
+	store.refresh_missions()
+	_assert(board.daily.size() == 3 and board.weekly.play == 3, "Three dailies can be banked without resetting the week")
+	var victory := {"won": true, "vp": 12, "stats": {"units_deployed": 10, "combats_won": 4}}
+	var first: Dictionary = store.record_match_result(victory)
+	var second: Dictionary = store.record_match_result(victory)
+	_assert(first.mission_bonus + second.mission_bonus == 3 * Tasks.DAILY_REWARD,
+		"One or two games can complete all three banked dailies")
+	store.record_match_result(victory)
+	var weekly: Dictionary = store.record_match_result(victory)
+	_assert(weekly.mission_bonus == Tasks.WEEKLY_REWARD and board.weekly.play == 7
+		and board.weekly.win == 4, "The win mission pays while participation is still open")
+	for i in 2:
+		store.record_match_result({"won": false})
+	_assert(store.record_match_result({"won": false}).mission_bonus == Tasks.WEEKLY_REWARD
+		and store.record_match_result(victory).mission_bonus == 0, "The second weekly pays without resetting the first")
+	seconds[0] = (monday + 7) * Tasks.DAY_SECONDS - 1
+	store.refresh_missions()
+	_assert(board.weekly.play == 10 and board.weekly.win == 4, "Both weekly rewards stay paid through Sunday")
+	store.record_match_result({"won": false, "vp": 1, "stats": {"units_deployed": 1, "combats_won": 1}})
+	var carried: Dictionary = board.daily.duplicate()
+	seconds[0] += 1
+	store.refresh_missions()
+	_assert(board.weekly == {"play": 0, "win": 0} and board.daily.size() == 3
+		and carried.keys().all(func(id): return board.daily[id] == carried[id]), "Monday renews weeklies and carries unfinished dailies")
+	var full: Dictionary = board.daily.duplicate()
+	seconds[0] += 52 * 7 * Tasks.DAY_SECONDS
+	store.refresh_missions()
+	_assert(board.daily == full, "Long absences preserve a full bank without granting money or extra slots")
+	var all_at_once := {"day": monday, "daily": {"score": 9, "deploy": 7, "attack": 1}, "weekly": {"play": 9, "win": 3}}
+	_assert(Tasks.advance(all_at_once, victory).size() == 5 and Tasks.advance(all_at_once, victory).is_empty(),
+		"One win can pay five missions exactly once")
+	store.clock = real_clock
+	store.reset_for_testing()
+
+
+func _test_shards(store: Node) -> void:
+	var db := root.get_node("CardDB")
+	for cid in ["riv_grunts", "myc_stalker", "riv_napalm", "sol_dreadnought"]:
+		store.reset_for_testing()
+		var card: Dictionary = db.get_card(cid)
+		var rarity: String = card.rarity
+		store.data.owned_cards[cid] = 3
+		for grade in store.data.shards:
+			store.data.shards[grade] = 0 if grade == rarity else 100
+		var quote: Dictionary = store.burn_quote(cid)
+		var fake := quote.duplicate()
+		fake.scrap = 9999
+		var before: Dictionary = store.data.duplicate(true)
+		_assert(not store.burn_duplicate(fake).ok and before == store.data, "Altered %s burn quotes are rejected" % rarity)
+		var first: Dictionary = store.burn_duplicate(quote)
+		_assert(first.ok and store.get_owned_count(cid) == 2 and store.get_shard_count(rarity) == 1
+			and store.data.scrap == before.scrap + store.SALVAGE_VALUE[rarity] and not store.burn_duplicate(quote).ok,
+			"Burn one %s duplicate exactly once" % rarity)
+		before = store.data.duplicate(true)
+		_assert(not store.craft_card(cid).ok and store.data == before, "Other shards cannot fill a %s recipe" % rarity)
+		var second: Dictionary = store.burn_duplicate(store.burn_quote(cid))
+		_assert(second.ok and store.get_owned_count(cid) == 1 and store.burn_quote(cid).is_empty()
+			and not store.burn_duplicate({}).ok, "Keep the last %s copy" % rarity)
+		_assert(store.craft_card(cid).ok and store.get_owned_count(cid) == 2 and store.get_shard_count(rarity) == 0,
+			"Only the correct type of shard pays a %s recipe" % rarity)
+
+		var next: Dictionary = store._collect_pull(card, false)
+		var excess: Dictionary = store._collect_pull(card, false)
+		_assert(next.shards == 0 and excess.shards == 1 and store.get_shard_count(rarity) == 1
+			and store.get_owned_count(cid) == 3, "Only excess %s pulls burn automatically" % rarity)
+		for i in 3:
+			var foil: Dictionary = store._collect_pull(card, true)
+			_assert(not foil.is_new and foil.foils_now == i + 1 and foil.owned_now == 3 and foil.shards == 1
+				and foil.salvaged_scrap == store.SALVAGE_VALUE[rarity], "At the cap keep a better finish and burn the replaced %s" % rarity)
+		var last: Dictionary = store._collect_pull(card, true)
+		_assert(last.shards == 1 and last.salvaged_scrap == store.FOIL_SALVAGE_VALUE[rarity]
+			and store.get_shard_count(rarity) == 5 and store.get_foil_count(cid) == 3,
+			"An excess %s foil yields one matching shard and foil Scrap" % rarity)
+		var foil_quote: Dictionary = store.burn_quote(cid)
+		_assert(foil_quote.foil and store.burn_duplicate(foil_quote).ok and store.get_foil_count(cid) == 2
+			and store.get_owned_count(cid) == 2, "A spare %s foil can be burned when there are no regular copies" % rarity)
+		_assert(store.craft_card(cid).ok and not store.burn_quote(cid).foil and not store.craft_card(cid).ok
+			and store.get_foil_count(cid) == 2, "Prefer burning a regular copy and enforce the %s playset limit" % rarity)
+	store.reset_for_testing()
+	var unowned: Dictionary = db.get_card("sol_college")
+	var new_foil: Dictionary = store._collect_pull(unowned, true)
+	var repeat: Dictionary = store._collect_pull(unowned, false)
+	_assert(new_foil.is_new and not repeat.is_new and repeat.owned_now == 2,
+		"Only the first copy of a new card counts, even when the first pull is foil")
+	var new_finish: Dictionary = store._collect_pull(db.get_card("myc_drones"), true)
+	_assert(not new_finish.is_new and new_finish.foils_now == 1 and new_finish.shards == 0,
+		"The first foil of an owned card leaves the distinct card count unchanged")
+	var hero: Dictionary = db.get_card("riv_hero_colonel")
+	var extra: Dictionary = store._collect_pull(hero, false)
+	_assert(extra.shards == 1 and store.burn_quote(hero.id).is_empty() and store.get_owned_count(hero.id) == 1
+		and store.get_foil_count(hero.id) == 1 and not store.craft_card(hero.id).ok,
+		"A unique hero burns only on an excess pull, never from the collection")
+	_assert(store.burn_quote("riv_hq").is_empty() and store.burn_quote("no_card").is_empty()
+		and not store.craft_foil_card("no_card").ok, "HQs and unknown cards cannot be burned")
+	store.reset_for_testing()
+
+
+func _test_pack_odds(store: Node) -> void:
+	var mixed: Dictionary = store.get_pack_info("supply_drop")
+	var river: Dictionary = store.get_pack_info("faction_riverine")
+	_assert(store.card_pack_chance("riv_hq", mixed) == 0.0, "Granted HQs never take pack slots")
+	_assert(store.card_pack_chance("riv_grunts", river) > store.card_pack_chance("riv_grunts", mixed)
+			and store.card_pack_chance("sol_fusiliers", river) < store.card_pack_chance("sol_fusiliers", mixed),
+		"Faction weighting improves the odds of a matching card")
+	var gold := "gold_sol_riv"
+	var owned: Dictionary = store.data.owned_cards
+	store.data.owned_cards = {}
+	for pack in store.PACK_CATALOG:
+		_assert(is_equal_approx(store.first_copy_chance(pack), 1.0), "%s always gives a first copy in an empty collection" % pack.name)
+	for card in root.get_node("CardDB").card_list:
+		store.data.owned_cards[card.id] = 1
+	_assert(store.first_copy_chance(mixed) == 0.0, "A full collection cannot pull a new name")
+	store.data.owned_cards.erase(gold)
+	for pack in store.PACK_CATALOG:
+		_assert(is_equal_approx(store.first_copy_chance(pack), store.card_pack_chance(gold, pack)),
+			"%s first-copy odds for a single missing coalition card" % pack.name)
+	store.data.owned_cards.erase("riv_grunts")
+	var expected := 1.0 - pow(1.0 - 0.5 / 104.0 - 0.06 / 92.0, 4) * (1.0 - 0.81 / 92.0)
+	_assert(is_equal_approx(store.first_copy_chance(mixed), expected), "New card odds combine slots, rarities and repeated draws")
+	# One missing Common and one missing Rare. Spare shards cannot cross rarities.
+	var shards: Dictionary = store.data.shards
+	store.data.shards = {"common": 5, "uncommon": 6, "rare": 1, "epic": 10}
+	var collection: Dictionary = store.get_collection_progress()
+	_assert(collection.craftable_new == 1 and collection.by_rarity.common.craftable_new == 1
+		and collection.by_rarity.rare.craftable_new == 0, "Only affordable missing names count towards new crafts")
+	store.data.shards.rare = 2
+	_assert(store.get_collection_progress().craftable_new == 2, "The last missing names are affordable across both rarities")
+	store.data.shards = shards
+	store.data.owned_cards = owned
+	for target in ["faction_solari", "faction_riverine", "faction_neutral"]:
+		_assert(store.card_pack_chance(gold, store.get_pack_info(target)) > store.card_pack_chance(gold, mixed),
+			"Coalition card benefits from %s" % target)
+	for pack in store.PACK_CATALOG:
+		var exact := true
+		for final in [false, true]:
+			var weights: Dictionary = store.pack_odds(pack.faction, final)
+			var counts := {}
+			for grade in weights:
+				counts[grade] = 0
+			for roll in range(1, 101):
+				counts[store._rarity_at(weights, roll)] += 1
+			exact = exact and counts == weights
+		_assert(exact, "%s rolls match the displayed slot odds at all 100 thresholds" % pack.name)
+		var previous := 1.0
+		for grade in ["common", "uncommon", "rare", "epic"]:
+			var eligible: Array = store._pack_pool(grade, pack.faction)
+			if eligible.is_empty():
+				continue
+			var chance: float = store.card_pack_chance(eligible[0].id, pack)
+			_assert(chance > 0.0 and chance < previous, "%s · chance for a specific eligible %s decreases" % [pack.name, grade])
+			previous = chance
 
 
 func _test_ai_vs_ai_simulation(card_db: Node) -> void:

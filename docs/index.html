@@ -140,7 +140,7 @@
           <h2 class="sec-title">SUNPILLAR 3D HOLOGRAPHIC FOILS</h2>
         </div>
         <p class="sec-desc">
-          Move your pointer over a card to tilt it. Watch the subject move against the scenery while a band of rainbow light follows your pointer across the foil.
+          Move your pointer over a card to tilt the foil. The stripes above the name show rarity. Every rarity comes in both regular and Sunpillar foil finishes.
         </p>
       </div>
 
@@ -254,12 +254,30 @@
         <div>
           <div class="idx-row">
             <span class="idx-pill">05 // ZERO PAY-TO-WIN</span>
-            <span class="idx-meta">EARN SCRIP · SALVAGE SCRAP · FORGE SUNPILLAR FOILS</span>
+            <span class="idx-meta">EARN SCRIP · BURN SPARES · CRAFT CARDS</span>
           </div>
           <h2 class="sec-title" style="margin-bottom:14px;">CRACK SUPPLY DROPS. FORGE EVERY FOIL.</h2>
-          <p class="sec-desc" style="max-width:680px;margin-bottom:24px;">
-            Finish a skirmish or multiplayer match to earn Scrip. Complete contracts for extra rewards. Excess duplicates turn into Scrap for crafting new cards or upgrading favorites to Sunpillar foils. Forfeiting earns no rewards.
+          <ul class="rarity-scale" aria-label="Distinct cards in packs by rarity">{{RARITY_SCALE}}</ul>
+          <p class="sec-desc" style="max-width:680px;margin-bottom:14px;">
+            You start with every HQ. Use Find Missing in Wardeck Architect to see which cards you still need.
+            Inspect any card to compare packs. The shop shows your chance of opening a new card and how many missing cards your shards can cover.
           </p>
+          <p class="sec-desc" style="max-width:680px;margin-bottom:14px;">
+            Packs cost 100 Scrip. Earn 15 for finishing a match, 10 more for a win and up to 10 for victory points.
+            Bank up to three daily missions worth 30 each. Two weekly missions pay 100 each. Forfeiting pays nothing.
+          </p>
+          <p class="sec-desc" style="max-width:680px;margin-bottom:24px;">
+            Excess pulls burn automatically. Choose Spares to review and burn other duplicates.
+            Each burn gives you one matching shard and some Scrap. Two Rare shards craft a Rare. The same rule applies at every rarity.
+            Spend Scrap to turn an owned card into a foil.
+          </p>
+          <details id="starter-swaps">
+            <summary>Starter supply swaps</summary>
+            <p>Open your free packs first. Each list below starts from the original deck.
+              The one-card swap keeps both outposts and gives you a better chance of drawing supply.</p>
+            <p>Paste a code into Wardeck Architect and choose <b>Load</b>. Select <b>Needed</b> to see any missing copies.</p>
+            {{STARTER_SWAPS}}
+          </details>
           <div style="display:flex;flex-wrap:wrap;gap:12px;">
             <a href="#play" class="btn-volt btn-lg" id="packs-play-demo">▶ PLAY AND OPEN FREE PACKS</a>
             <a href="play/index.html?v={{PACK_REVISION}}" target="_blank" rel="noopener" class="btn-ghost btn-lg">↗ STANDALONE FULLSCREEN CLIENT</a>

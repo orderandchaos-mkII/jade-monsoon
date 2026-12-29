@@ -13,6 +13,36 @@ extends Control
 var sector_code := ""
 
 
+## Shared by the shop and the Wardeck Architect. Letter and colour both
+## identify each rarity, even when the four balances are different widths.
+class ShardCounter extends HBoxContainer:
+	var _amounts := {}
+
+	func _init() -> void:
+		add_theme_constant_override("separation", 8)
+		mouse_filter = Control.MOUSE_FILTER_STOP
+		var tag := Label.new()
+		tag.text = "SHARDS"
+		ThemePalette.style_mono_label(tag, 9, ThemePalette.BONE_WHITE, true)
+		add_child(tag)
+		for grade: String in ThemePalette.RARITY_COLORS:
+			var amount := Label.new()
+			ThemePalette.style_mono_label(amount, 11, ThemePalette.rarity_color(grade), true)
+			add_child(amount)
+			_amounts[grade] = amount
+
+	func sync(balances: Dictionary) -> void:
+		var lines: Array[String] = []
+		for grade: String in _amounts:
+			var count := int(balances.get(grade, 0))
+			# Bound the shared header width. The tooltip always gives the exact balance.
+			var amount := str(count) if count < 10000 else "9999+"
+			_amounts[grade].text = "%s %s" % [grade.left(1).to_upper(), amount]
+			lines.append("%s  %d" % [grade.capitalize(), count])
+		tooltip_text = "   ·   ".join(lines) + "\nBurn a spare for 1 matching shard. Extra copies beyond a full playset burn automatically."
+		tooltip_text += "\n%d shards craft one card of the same rarity. Scrap only upgrades the finish." % ProfileStore.SHARDS_PER_CARD
+
+
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -398,9 +428,17 @@ static func make_odometer_counter(value_int: int, digits: int = 4, highlight_las
 		var val := maxi(0, int(ctrl.get_meta("odo_val", 0)))
 		var fmt := "%0" + str(digits) + "d"
 		var s := fmt % val
-		if s.length() > digits:
-			s = s.substr(s.length() - digits, digits)
 		var fd: Font = ThemePalette.font_poster if ThemePalette.font_poster != null else ThemeDB.fallback_font
+		# Currency can exceed four digits. Keep the header width and show the
+		# complete balance, including the leading digits.
+		if s.length() > digits:
+			var compact_size := int(digit_h * 0.74)
+			while compact_size > 6 and fd.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, compact_size).x > total_w - 4:
+				compact_size -= 1
+			ctrl.draw_rect(Rect2(0, 0, total_w, digit_h), ThemePalette.GRAPHITE_SURFACE)
+			ctrl.draw_rect(Rect2(0, 0, total_w, 2), accent_last)
+			ctrl.draw_string(fd, Vector2(0, digit_h * 0.77), s, HORIZONTAL_ALIGNMENT_CENTER, int(total_w), compact_size, accent_active)
+			return
 		var started := false
 		var fsz := int(digit_h * 0.74)
 		for i in range(digits):

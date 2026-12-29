@@ -15,7 +15,74 @@ Use `godot --editor --path .` to open the project. No Python setup is needed to 
 
 - **Deploy to Theater** starts a match. The default Neural AI runs offline on desktop and web. Heuristic AI uses tactical rules. The optional desktop Local PyTorch opponent uses a server on `127.0.0.1:5577` and falls back to the embedded model if unavailable. See the [AI guide](ml/README.md).
 - **Wardeck Architect** manages decks, crafting and `JM1:` share codes. You can save unfinished decks. On the [website](https://orderandchaos-mkii.github.io/jade-monsoon/), choose a faction, use **Copy deck code**, paste the code in Wardeck Architect and select **Load**. Launch checks the selected budget, coalition, copies and ownership.
-- **Supply Requisition** opens packs. New players receive two starter decks, every HQ, four foils, three free drops, 250 Scrip and 120 Scrap. Cards beyond the copy limit yield Scrap. Forfeiting grants no rewards or contract progress to the player who concedes.
+- In the Architect, **Drops** filters the catalog to resource deliveries from your factions and neutral mercenaries. Hover over the **Drops** count to see your chance of drawing at least one in the opening six. The calculation accounts for Outposts and Firebases being set aside. **Event** still shows all events.
+- The website’s **Starter supply swaps** section shows the change in your opening odds. For up to two Common shards, replace Orbital Targeting Lock with one Orbital Munitions Drop in Brass & Velvet. That moves the chance of opening with a delivery from 18.8% to 34.5%. Both free decks also have a two-card option for up to four Common shards. Each code starts from the original deck. Open your free packs before crafting. Loading a code saves a separate deck and leaves your starter in place.
+- **Find Missing** shows cards you have never collected across all factions. Choose a rarity or look for **Ready** on cards you can craft with your current shards. Inspect a card to see pack odds or craft it. The collection counts include all 15 HQs and count each card once, regardless of finish.
+- For a draft or shared deck, **Needed** shows cards you still need to collect, including extra copies. Check the shard cost for each rarity. Tap a card to review it and craft one copy at a time. Crafting stops at the quantity the deck needs, or at the first copy in **Find Missing**. Use the regular catalog to make extras.
+- **Supply Requisition** opens packs. New players receive two starter decks, every HQ, four foils, three free packs, 250 Scrip and 120 Scrap. Finish both tutorials to bring the starting total to five free packs and 550 Scrip.
+- A finished match pays **15 Scrip**. A victory earns another **10**. Each victory point adds **1**, up to **10** per match. You also earn mission rewards on losses. A player who forfeits receives no Scrip or mission progress.
+
+<details>
+<summary><strong>Daily and weekly missions</strong></summary>
+
+The Command Hub shows active missions, progress, rewards and reset times. Every eligible match updates all relevant objectives. Scrip arrives automatically at the debrief. It lists objectives you advanced, rewards paid and how far your balance goes in the pack shop. Tutorials have their own one-time rewards.
+
+- **Daily** missions pay **30 Scrip** each. One arrives at midnight UTC. Bank up to three unfinished dailies, including their progress. A full bank keeps its existing missions until you finish one.
+- **Weekly** missions pay **100 Scrip** each. Finish ten matches for one and win four for the other. Either pays independently. Both reset Monday at midnight UTC.
+- The calendar uses the device clock. Closing the game for a few days still adds missions up to the bank limit. A long session continues earning match Scrip after all available missions are paid.
+
+</details>
+
+<details>
+<summary><strong>Reading rarity and choosing a pack</strong></summary>
+
+Read the [card-by-card ratings](CARD_RATINGS.md) for all 350 designs, including why each rarity changed and which counters to try. Ratings describe how a card plays. Rarity governs how often it appears in packs.
+
+Look just above the card name. The number of slanted stripes and the printed word identify its rarity. A foil has the same rarity, stats and deck limits as a regular copy. All 15 HQs start in your collection, leaving 335 distinct cards in packs.
+
+| Stripes | Rarity | Cards in packs | Mixed slots 1–4 | Mixed final | Faction slots 1–3 | Faction final | Scrap from a regular / foil burn |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | Common | 104 | 50% | — | 59% | — | 5 / 15 |
+| 2 | Uncommon | 103 | 40% | — | 29% | 29% | 10 / 25 |
+| 3 | Rare | 92 | 6% | 81% | 9% | 60% | 25 / 60 |
+| 4 | Epic | 36 | 4% | 19% | 3% | 11% | 60 / 150 |
+
+Each pack costs 100 Scrip. A mixed pack has five cards with at least one Rare or Epic. A faction pack has four cards with at least one Uncommon or better. After rolling each rarity, a faction pack selects from matching cards 78% of the time when available. The remaining draws use the full pool of that rarity. Coalition Gold cards match both factions and the Mercenary Contract Crate.
+
+For a broad collection, start with **Monsoon Supply Drops**. The fifth card and guaranteed Rare or Epic help fill gaps across factions. A faction pack can be better for a specific card or deck. There are 92 different Rares to find in packs and only 36 Epics, so completing the Rare group can take longer even though an individual Epic is harder to pull.
+
+For a particular card, inspect it in Wardeck Architect to compare a mixed pack with the best faction pack. The chance shown includes both finishes and counts at least one copy. For example, a specific Epic appears in about 0.97% of mixed packs even though the last slot has a 19% chance of an Epic.
+
+The shop shows the chance of opening at least one card you do not own in the selected pack. This updates after each reveal. Finding a new foil of a card you already own does not count. Hover over the guarantee label for foil chances.
+
+When your shards can fill a gap, **Find Missing** in the shop shows how many new cards you can make right now. It opens the Architect without spending anything. The **Ready** count alongside each rarity shows how many first copies your balance covers. A Ready marker on a card means it is one of your choices.
+
+</details>
+
+<details>
+<summary><strong>Burning duplicates and crafting cards</strong></summary>
+
+**Two shards of one rarity craft one card of that rarity.** Burn two spare Rares, even from the same card, and you can choose any Rare you still need. Each duplicate earns one matching shard, even if it is a foil. The four balances are separate. Common (C), Uncommon (U), Rare (R) and Epic (E) shards never convert into one another.
+
+- Open **Spares** in Wardeck Architect to see duplicates from every faction. Choose a rarity. Cards with a spare that no deck needs appear first. **In Use** means burning another copy would leave a saved or open deck short.
+- Choose **Burn** or inspect a card and select **Burn spare**. Check the finish, remaining copies and return. **Keep copy** or Escape cancels. A confirmed burn is permanent. You cannot burn the last copy.
+- The game burns excess pulls automatically after three copies, or one for a unique card. It keeps foils first. A new foil at the playset limit replaces a regular copy when possible, and you get the regular copy’s burn rewards.
+- Use **Craft** to spend shards or **Make foil** to spend Scrap on the finish of an owned card. A foil upgrade leaves your playable count unchanged. Older saves keep their cards, Scrip and Scrap and start with zero shards.
+
+</details>
+
+<details>
+<summary><strong>What changed in v0.11.2</strong></summary>
+
+Eighteen cards moved up in rarity and 27 moved down. Each faction has Common supply, anti-air and a combat counter. For example, Canopy Spine-Flak is now Common, Needle-Spire Watcher is Rare and Orbital Slag Hammer is Epic. Existing collections keep all their copies.
+
+Two Solo opponents have revised decks. Verdant Bloom trades a Spore Spire Nest and a Chrysalis Brood-Hulk for a Saprophytic Surge and a Spore-Pod Lobber. Iron Monsoon trades a Reactive Slag Plating and a Swarm-Hulk Drone Rig for a Scrap-Barge Airdrop and a Sky-Sweeper Flak Tripod. Both free player decks and all card combat stats stay the same.
+
+The Command Hub replaces the former three contracts with daily and weekly missions. Existing balances and completed rewards carry over. The new board starts fresh. Each duplicate now gives one shard of the corresponding rarity and a smaller amount of Scrap. Scrap pays for foil finishes on cards you own.
+
+The Architect now shows collection progress by rarity, missing cards, spare copies, crafting costs by rarity and opening odds for Supply Drops. The shop shows the odds and guarantee for the selected pack. Cards show their rarity in the hand, collection, inspection view and pack reveal.
+
+</details>
 
 <details>
 <summary><strong>What changed in v0.11.1</strong></summary>
@@ -118,7 +185,7 @@ The host validates actions and sends each player their own view of the match. St
 
 ### Saves
 
-Desktop saves live in Godot's `user://jade_monsoon_profile.json`. Browser saves belong to that site's storage in the current browser profile. Keep a copy of deck codes before clearing site data. The game writes a temporary file before replacing a save. It preserves a damaged original with a `.corrupt` suffix before recovery. A warning appears in the command hub if recovery was necessary or saving is blocked.
+Desktop saves live in Godot's `user://jade_monsoon_profile.json`. Browser saves belong to that site's storage in the current browser profile. A deck code preserves a list. Clearing site data also clears your cards, currencies and missions. If the browser renders only a few frames a second, check that graphics acceleration is enabled and give the game time to save before closing the tab. The game writes a temporary file before replacing a save. It preserves a damaged original with a `.corrupt` suffix before recovery. A warning appears in the command hub if recovery was necessary or saving is blocked.
 
 ## Project layout
 
@@ -174,9 +241,16 @@ Review the preview before copying it to `docs/media/jade_monsoon_promo.mp4`. The
 godot --headless --path . --script tests/playtest_live_match.gd
 godot --headless --path . --script tests/balance_sim.gd -- --seeds=5
 godot --headless --path . --script tests/elo_tournament.gd -- --seeds=1
+godot --headless --path . --script tests/collection_sim.gd -- --players=100 --wins=50 --extras=0
 ```
 
 The live audit follows two matches in detail. The balance report plays 100 games across the five starter decks at five seeds. Use `--seeds=50` for 1,000 matches. The tournament plays 182 games at one seed using those starters and the [nine shared simulation decks](tools/simulation_roster.json). Each pairing swaps seats on the same map seed. Both reports use Bradley–Terry ratings centered on 1,000 within their own fields. Small samples and win rates conditional on drawing a card can be misleading.
+
+The [collection simulation](tests/collection_sim.gd) checks the target of roughly four months to collect one of each card at 20 matches a week. It plays the two free lists on three maps in both seats, then samples match results by win rate. Each simulated account completes both tutorials, plays over five days a week, buys mixed packs and spends automatic shards every five packs on randomly selected missing cards. It only makes extra copies after completing that rarity. It prints the median and 10th–90th percentiles for matches and the median number of packs bought with Scrip for both goals. CI samples 64 accounts with three seeds per map. For the standard plan, it prints the number who finish by match 348 and warns if the median shifts more than half a month away from four months.
+
+With `--players=512 --seeds=16`, the simulator sampled 96 starter matches. At 50% wins, 242 of the 512 accounts had every card by match 348. The median was **350 matches** (17½ weeks) for all 350 names. The middle 80% took 323–384 matches. A full playable set of 934 copies took a median of 577 matches. The median pack counts were 170 and 275 purchases with Scrip respectively, plus the five free packs. These figures include crafting and assume no voluntary burns. The same test took 362 matches at 40% wins, 388 for weekend play and 378 when players spent a quarter of their crafts on extra copies whenever possible. Saving for particular decks changes the pace.
+
+Use `--weekend` to spread those 20 matches across Saturday and Sunday, `--wins=40` for a 40% win chance or `--extras=25` for a 25% chance to make an extra copy when both options exist. The sim uses in-memory profiles with independent random seeds for payouts, packs and recipes.
 
 ### Parallel deck testing
 
@@ -215,7 +289,7 @@ Use `--pairs` to cap a sweep at any size, for example `--sweep full --pairs 300`
 The [counterplay test](tools/counterplay.py) runs 30 single-faction decks through the same league. Each faction has six plans in [counter_decks.json](tools/counter_decks.json). Balanced includes mobility, long range, anti-air and Siege. Battery concentrates fire from a distance. Grove rush races to score. Flank tries to reach the back line. Blockade protects objectives. Siege attacks fortifications. Each faction keeps its HQ and 16 support cards fixed while changing 20 units.
 
 ```sh
-# Five public faction guides and five benchmark decks
+# Five public faction guides and seven benchmark decks
 python3 tools/counterplay.py ml/runs/playbook --roster tools/playbook.json --players heuristic --sets 1 --workers 4
 # Full 30-deck field
 python3 tools/counterplay.py ml/runs/field --players heuristic --sets 1 --workers 4

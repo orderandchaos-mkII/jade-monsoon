@@ -158,5 +158,35 @@
       {"id": "myc_hero_vesper", "count": 1}, {"id": "myc_hero_singer", "count": 1}, {"id": "myc_hero_silas", "count": 1},
       {"id": "myc_hero_nyx", "count": 1}
     ]
+  },
+  {
+    "id": "counter_delta_counterbattery",
+    "name": "Delta Counterbattery",
+    "style": "Counterbattery",
+    "primary_faction": "riverine",
+    "factions": ["riverine", "mycelial"],
+    "hq_id": "riv_hq_delta",
+    "cards": [
+      {"id": "riv_collector", "count": 3}, {"id": "riv_event_airdrop", "count": 3}, {"id": "myc_event_nutrients", "count": 3},
+      {"id": "merc_event_convoy", "count": 3}, {"id": "myc_mortar", "count": 3}, {"id": "myc_thorn_bastion", "count": 3},
+      {"id": "myc_moth", "count": 3}, {"id": "myc_spine_hydra", "count": 2}, {"id": "riv_spooky", "count": 2},
+      {"id": "riv_puff_mortar", "count": 2}, {"id": "riv_hero_mac", "count": 1}, {"id": "riv_hero_kowalski", "count": 1},
+      {"id": "riv_hero_doc", "count": 1}
+    ]
+  },
+  {
+    "id": "counter_mangrove_screen",
+    "name": "Mangrove Screen",
+    "style": "Intercept",
+    "primary_faction": "riverine",
+    "factions": ["riverine", "mycelial"],
+    "hq_id": "riv_hq_delta",
+    "cards": [
+      {"id": "riv_collector", "count": 3}, {"id": "riv_event_airdrop", "count": 3}, {"id": "merc_event_convoy", "count": 3},
+      {"id": "myc_event_nutrients", "count": 3}, {"id": "myc_thorn_bastion", "count": 3}, {"id": "myc_spine_hydra", "count": 3},
+      {"id": "myc_moth", "count": 3}, {"id": "riv_spooky", "count": 2}, {"id": "riv_huey", "count": 2},
+      {"id": "merc_flak_team", "count": 2}, {"id": "riv_hero_mac", "count": 1}, {"id": "riv_hero_kowalski", "count": 1},
+      {"id": "riv_hero_doc", "count": 1}
+    ]
   }
 ]

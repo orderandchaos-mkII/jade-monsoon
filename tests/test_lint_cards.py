@@ -23,6 +23,13 @@ class CardLintTests(unittest.TestCase):
             self.assertEqual(lint.main(), 0)
         self.assertIn("Advisory only", output.getvalue())
 
+    def test_opening_drop_chance_matches_the_architect(self):
+        counts, _ = lint.validate_deck(self.deck, self.cards, self.factions)
+        self.assertAlmostEqual(lint.opening_chance(counts, self.cards, 2), 0.3447580645)
+        self.assertEqual(lint.opening_chance(counts, self.cards, 0), 0)
+        small = {"riv_outpost": 2, "riv_grunts": 4, "riv_event_airdrop": 1}
+        self.assertAlmostEqual(lint.opening_chance(small, self.cards, 1), 6 / 7)
+
     def test_duplicate_ids_and_missing_references_fail_cleanly(self):
         with TemporaryDirectory() as folder:
             root = Path(folder)

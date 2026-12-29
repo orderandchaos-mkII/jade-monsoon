@@ -64,6 +64,7 @@ jobs:
           }
           run_godot --import
           run_godot --script tests/run_tests.gd
+          run_godot --script tests/collection_sim.gd -- --players=64 --seeds=3
           run_godot --script tests/test_visibility.gd
           run_godot --script tests/test_maps.gd -- 1000
           run_godot --script tests/test_student_parity.gd -- --dump-parity="$RUNNER_TEMP/decision.bin"

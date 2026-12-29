@@ -14,6 +14,31 @@ Players alternate single orders. The bid winner opens Operations. Two consecutiv
 
 Observation version 2 encodes the active order phase, the initiative winner, the opponent’s pass and smoke. The layout changed even though the tensor sizes stayed the same. Generate new demonstration shards and retrain both networks. The worker, inference server and embedded model loader reject incompatible data.
 
+## v0.11.2 Solo decks
+
+Desktop and WebAssembly retain the v0.11.1 student. Rarity and collection changes leave the policy inputs and combat stats intact. Two [opponent lists](../data/starter_decks.json) changed. Each gained a second supply card. Verdant Bloom also gained a second Spore-Pod Lobber, and Iron Monsoon a second Sky-Sweeper Flak Tripod. The two free lists keep their original cards.
+
+After selecting the swaps on separate deals, each AI played all ten pairs of presets against itself. Each pairing had 18 seeds per map across three maps, with the seats reversed for every deal. The same seeds starting at `1671300000` were reused with the original lists. Each cell shows wins in 432 games.
+
+| Preset | Neural before | Neural after | Heuristic before | Heuristic after |
+| --- | ---: | ---: | ---: | ---: |
+| 7th Air-Cav | 258 | 250 | 233 | 207 |
+| Brass & Velvet | 213 | 193 | 242 | 223 |
+| Verdant Bloom | 186 | 205 | 177 | 223 |
+| Iron Monsoon | 169 | 199 | 175 | 211 |
+| Delta Coalition | 254 | 233 | 253 | 216 |
+
+In a separate Solo check on Monsoon Sector, SkirmishAI piloted the free list against the Neural opponent. These are wins by the free list in the usual player seat on 128 deals per row. The seeds start at `1672700000` and cycle through the four rows in order. The test also reversed the seats, keeping each AI on its assigned deck.
+
+| Free list | Neural opponent | Before | After | After, reversed |
+| --- | --- | ---: | ---: | ---: |
+| 7th Air-Cav | Verdant Bloom | 70 | 58 | 45 |
+| 7th Air-Cav | Iron Monsoon | 58 | 43 | 53 |
+| Brass & Velvet | Verdant Bloom | 65 | 54 | 51 |
+| Brass & Velvet | Iron Monsoon | 54 | 45 | 40 |
+
+For the default pairing and usual seat, Air-Cav won 45.3% against Verdant Bloom. Iron was harder for both lists. These figures measure a specific AI matchup. Human results may differ.
+
 ## v0.11.1 model
 
 Desktop and WebAssembly use the same 302,904-byte int16 student with 151,370 parameters. The model keeps the eight range coefficients and the artillery smoke check. It uses the existing observation format and legal orders.

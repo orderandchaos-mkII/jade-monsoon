@@ -108,8 +108,8 @@ func _show_lobby() -> void:
 	_swap_screen(lobby)
 
 
-func _show_deck_builder() -> void:
-	var db := DeckBuilderView.new()
+func _show_deck_builder(find_missing := false) -> void:
+	var db := DeckBuilderView.new(find_missing)
 	db.back_requested.connect(_show_main_menu)
 	_swap_screen(db)
 
@@ -117,6 +117,7 @@ func _show_deck_builder() -> void:
 func _show_pack_shop() -> void:
 	var ps := PackShopView.new()
 	ps.back_requested.connect(_show_main_menu)
+	ps.find_missing_requested.connect(_show_deck_builder.bind(true))
 	_swap_screen(ps)
 
 

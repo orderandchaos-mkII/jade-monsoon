@@ -14,7 +14,7 @@ const InitiativeBid = preload("res://src/ui/match/InitiativeBid.gd")
 const BattleOrder = preload("res://src/ui/match/BattleOrder.gd")
 const CombatPanel = preload("res://src/ui/match/CombatPanel.gd")
 const Debrief = preload("res://src/ui/match/Debrief.gd")
-const ForfeitDialog = preload("res://src/ui/match/ForfeitDialog.gd")
+const ConfirmAction = preload("res://src/ui/ConfirmAction.gd")
 const SpyIntel = preload("res://src/ui/match/SpyIntel.gd")
 
 var view: Dictionary = {}
@@ -69,7 +69,7 @@ var _battle_order_modal: BattleOrder
 var _combat_modal: CombatPanel
 var _combat_input_pending := false
 var _gameover_modal: Debrief
-var _forfeit_dialog: ForfeitDialog
+var _forfeit_dialog: ConfirmAction
 var _spy_intel: SpyIntel
 
 
@@ -859,7 +859,9 @@ func _build_overlays() -> void:
 		NetworkManager.start_tutorial(sp)
 	)
 
-	_forfeit_dialog = ForfeitDialog.new()
+	_forfeit_dialog = ConfirmAction.new("FORFEIT THIS MATCH?",
+		"Your opponent wins immediately. You receive no rewards or mission progress. This cannot be undone.",
+		"KEEP PLAYING", "FORFEIT MATCH")
 	_forfeit_dialog.confirmed.connect(func():
 		if not view.is_empty() and view["phase"] != "game_over":
 			NetworkManager.send_match_action({"type": "FORFEIT"})

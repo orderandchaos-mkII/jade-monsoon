@@ -436,18 +436,10 @@ func _draw_card_graphics() -> void:
 		c.draw_rect(Rect2(3, y0, w - 6, y1 - y0 + 1.0), Color(dark_plate.r, dark_plate.g, dark_plate.b, t1 * t1 * 0.97), true)
 	c.draw_rect(Rect2(3, fade_bot, w - 6, h - fade_bot - 3), dark_plate, true)
 
-	# 2. Asymmetric Asymmetric Tactical Seam Bar & Rarity Signal Diamond
+	# Separate the art and the nameplate.
 	var seam_y := h * (0.46 if compact_hand else 0.53)
 	c.draw_line(Vector2(3, seam_y), Vector2(w - 3, seam_y), ThemePalette.LINE_CRISP, 1.0)
 	c.draw_rect(Rect2(3, seam_y - 1.5, w * 0.34, 3.0), _accent, true)
-	# Rarity signal diamond + 4-bar micro-glyph on right side of seam
-	var rx := w - 14.0
-	var rsz := 3.4
-	var rdia := PackedVector2Array([Vector2(rx, seam_y - rsz), Vector2(rx + rsz, seam_y), Vector2(rx, seam_y + rsz), Vector2(rx - rsz, seam_y)])
-	c.draw_colored_polygon(rdia, ThemePalette.rarity_color(_rarity))
-	for bi in range(4):
-		var bx := rx - 12.0 - float(bi) * 3.5
-		c.draw_rect(Rect2(bx, seam_y - 2.0, 1.8 if (bi % 2 == 0) else 1.0, 4.0), Color(1, 1, 1, 0.35), true)
 
 	# 3. Architectural Outer Frame per Rarity Tier (0px Sharp Graphic Realism — ZERO tab/stat overlap!)
 	var is_combat_hot := is_combat_ready()
@@ -473,6 +465,7 @@ func _draw_card_graphics() -> void:
 		c.draw_line(Vector2(w - 4.0, rail_top), Vector2(w - 4.0, rail_bot), conduit, 2.2)
 		c.draw_rect(Rect2(4.0, 4.0, w - 8.0, h - 8.0), gold * Color(1, 1, 1, 0.38), false, 1.0)
 		c.draw_rect(Rect2(w * 0.36, seam_y - 1.0, w * 0.44, 2.0), conduit * Color(1, 1, 1, 0.8), true)
+	ThemePalette.draw_rarity_mark(c, _rarity, seam_y)
 
 	# 4. Top-Left Stark Inverse Deck-Point Index Tab (cleanly inset inside border!)
 	var tab_w := 24.0

@@ -17,8 +17,13 @@ var _archive_lbl: Label
 var _holo_lbl: Label
 var _deck_lbl: Label
 var _deck_meta_lbl: Label
-var _contracts_box: VBoxContainer
-var _contracts_count_lbl: Label
+const Missions := preload("res://src/meta/FieldMissions.gd")
+
+var _mission_panel: Control
+var _mission_rows: VBoxContainer
+var _daily_time: Label
+var _bank_full := false
+var _weekly_time: Label
 var _archive_pct_lbl: Label
 var _archive_bar: Control
 var _name_edit: LineEdit
@@ -35,11 +40,16 @@ var _adv_tut_badge_lbl: Label
 
 
 func _ready() -> void:
-	ProfileStore.ensure_loaded()
+	ProfileStore.refresh_missions()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_build_ui()
 	ProfileStore.profile_changed.connect(refresh)
 	refresh()
+	var timer := Timer.new()
+	timer.wait_time = 5.0
+	timer.timeout.connect(_tick_missions)
+	add_child(timer)
+	timer.start()
 
 
 func _build_ui() -> void:
@@ -216,7 +226,7 @@ func _build_ui() -> void:
 	deck_badge_p.add_child(_deck_badge_lbl)
 
 	left_vb.add_child(_make_command_slab(
-		"02", "WARDECK ARCHITECT", "1–3 FACTION COALITIONS  ·  FORGE HOLO FOILS",
+		"02", "WARDECK ARCHITECT", "1–3 FACTIONS  ·  CRAFT CARDS & FOILS",
 		ThemePalette.BONE_WHITE, false, deck_badge_p,
 		func(): open_deck_builder.emit()
 	))
@@ -363,13 +373,14 @@ func _build_ui() -> void:
 	ThemePalette.style_mono_label(mute_lbl, 9, ThemePalette.BONE_WHITE, true)
 	mb_hb.add_child(mute_lbl)
 
-	# 5. Top-Right Chamfered Field Contracts Hardware Card (XCR1 C/01 Style!)
+	# 5. Mission progress and collection gauge.
 	var c_host := Control.new()
 	c_host.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	c_host.offset_left = -336
+	_mission_panel = c_host
+	c_host.offset_left = -358
 	c_host.offset_right = -24
 	c_host.offset_top = 24
-	c_host.offset_bottom = 228
+	c_host.offset_bottom = 294
 	add_child(c_host)
 
 	_save_notice = Label.new()
@@ -407,7 +418,7 @@ func _build_ui() -> void:
 	c_vb.add_child(chdr_hb)
 
 	var chdr := Label.new()
-	chdr.text = "FIELD CONTRACTS"
+	chdr.text = "FIELD MISSIONS"
 	chdr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ThemePalette.style_expanded_label(chdr, 9, ThemePalette.BONE_WHITE, true)
 	chdr_hb.add_child(chdr)
@@ -421,19 +432,18 @@ func _build_ui() -> void:
 	cp_sb.content_margin_bottom = 1
 	cnt_pill.add_theme_stylebox_override("panel", cp_sb)
 	chdr_hb.add_child(cnt_pill)
-	_contracts_count_lbl = Label.new()
-	_contracts_count_lbl.text = "03"
-	ThemePalette.style_mono_label(_contracts_count_lbl, 9, ThemePalette.BG_CARBON, true)
-	cnt_pill.add_child(_contracts_count_lbl)
+	var currency := Label.new()
+	currency.text = "SCRIP"
+	ThemePalette.style_mono_label(currency, 9, ThemePalette.BG_CARBON, true)
+	cnt_pill.add_child(currency)
 
-	c_vb.add_child(GraphicChrome.make_ruler_strip(ThemePalette.SIGNAL_VOLT, 8.0, -1.0, false))
+	c_vb.add_child(GraphicChrome.make_ruler_strip(ThemePalette.SIGNAL_VOLT, 6.0, -1.0, false))
 
-	_contracts_box = VBoxContainer.new()
-	_contracts_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_contracts_box.add_theme_constant_override("separation", 5)
-	c_vb.add_child(_contracts_box)
+	_mission_rows = VBoxContainer.new()
+	_mission_rows.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_mission_rows.add_theme_constant_override("separation", 5)
+	c_vb.add_child(_mission_rows)
 
-	# Embedded XCR1 Lifespan-style Archive Completion Gauge inside Contracts Card
 	var arch_vb := VBoxContainer.new()
 	arch_vb.add_theme_constant_override("separation", 3)
 	c_vb.add_child(arch_vb)
@@ -484,7 +494,7 @@ func _build_ui() -> void:
 	scrap_hb.alignment = BoxContainer.ALIGNMENT_CENTER
 	bot_hb.add_child(scrap_hb)
 	var sr_t := Label.new()
-	sr_t.text = "SCRAP"
+	sr_t.text = "FOIL SCRAP"
 	ThemePalette.style_mono_label(sr_t, 9, ThemePalette.TEXT_MUTED, true)
 	scrap_hb.add_child(sr_t)
 	_scrap_odo = GraphicChrome.make_odometer_counter(0, 4, false, 18.0, 26.0, ThemePalette.BONE_WHITE, ThemePalette.BONE_WHITE)
@@ -666,7 +676,8 @@ func _refresh_save_notice() -> void:
 func refresh() -> void:
 	ProfileStore.ensure_loaded()
 	_refresh_save_notice()
-	_name_edit.text = str(ProfileStore.data.get("commander_name", "Commander"))
+	if not _name_edit.has_focus():
+		_name_edit.text = str(ProfileStore.data.get("commander_name", "Commander"))
 	var scrip := int(ProfileStore.data.get("scrip", 0))
 	var scrap := int(ProfileStore.data.get("scrap", 0))
 	var packs: int = ProfileStore.data.get("unopened_packs", []).size()
@@ -723,46 +734,97 @@ func refresh() -> void:
 		"+".join(facs).to_upper(), pts, budget, "LEGAL" if val["valid"] else "REVIEW"
 	]
 
-	for ch in _contracts_box.get_children():
+	_show_missions()
+
+
+func _show_missions() -> void:
+	for ch in _mission_rows.get_children():
+		_mission_rows.remove_child(ch)
 		ch.queue_free()
-	var contracts: Array = ProfileStore.data.get("contracts", [])
-	_contracts_count_lbl.text = "%02d" % contracts.size()
-	for ci in range(contracts.size()):
-		var c: Dictionary = contracts[ci]
-		var done := bool(c.get("done", false))
+	var board: Dictionary = ProfileStore.data.missions
+	var open := 0
+	for id in board.daily:
+		if board.daily[id] < Missions.DAILY[id].goal:
+			open += 1
+	_bank_full = open == Missions.DAILY_LIMIT
+	_mission_panel.offset_bottom = 242.0 + 31.0 * (board.daily.size() - 1)
+	_daily_time = _mission_header("DAILY · %d/%d BANKED" % [open, Missions.DAILY_LIMIT], ThemePalette.SIGNAL_CYAN)
+	_daily_time.tooltip_text = "One new mission at midnight UTC. Keep up to three unfinished dailies, including their progress."
+	_add_mission_rows(board.daily, Missions.DAILY, Missions.DAILY_REWARD, ThemePalette.SIGNAL_CYAN)
+	_weekly_time = _mission_header("WEEKLY", ThemePalette.SIGNAL_VOLT)
+	_weekly_time.tooltip_text = "Both weekly missions reset Monday at midnight UTC. Each pays independently."
+	_add_mission_rows(board.weekly, Missions.WEEKLY, Missions.WEEKLY_REWARD, ThemePalette.SIGNAL_VOLT)
+	_update_reset_times()
+
+
+func _mission_header(title: String, color: Color) -> Label:
+	var row := HBoxContainer.new()
+	_mission_rows.add_child(row)
+	var heading := Label.new()
+	heading.text = title
+	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ThemePalette.style_mono_label(heading, 10, color, true)
+	row.add_child(heading)
+	var reset := Label.new()
+	reset.mouse_filter = Control.MOUSE_FILTER_STOP
+	ThemePalette.style_mono_label(reset, 10, ThemePalette.TEXT_MUTED, true)
+	row.add_child(reset)
+	return reset
+
+
+func _tick_missions() -> void:
+	ProfileStore.refresh_missions()
+	_update_reset_times()
+
+
+func _update_reset_times() -> void:
+	var now := float(ProfileStore.clock.call())
+	var day := int(ProfileStore.data.missions.day)
+	var minutes := maxi(1, ceili(((day + 1) * Missions.DAY_SECONDS - now) / 60.0))
+	_daily_time.text = "BANK FULL" if _bank_full else "NEXT IN %02dH %02dM" % [minutes / 60, minutes % 60]
+	var reset := (Missions.week_start(day) + 7) * Missions.DAY_SECONDS
+	var hours := maxi(1, ceili((reset - now) / 3600.0))
+	_weekly_time.text = "RESET IN %dD %02dH" % [hours / 24, hours % 24]
+
+
+func _add_mission_rows(tasks: Dictionary, rules: Dictionary, reward: int, accent: Color) -> void:
+	for id in tasks:
+		var goal: int = rules[id].goal
+		var progress := int(tasks[id])
+		var done := progress == goal
 		var row := PanelContainer.new()
 		var rsb := StyleBoxFlat.new()
 		rsb.bg_color = Color(0.045, 0.058, 0.068, 0.90) if not done else Color(0.03, 0.04, 0.048, 0.65)
-		rsb.border_color = (ThemePalette.SIGNAL_VOLT if done else ThemePalette.LINE_CRISP)
-		rsb.set_border_width_all(1)
+		rsb.border_color = ThemePalette.LINE_CRISP if done else accent
 		rsb.border_width_left = 3
 		rsb.content_margin_left = 7
 		rsb.content_margin_right = 7
-		rsb.content_margin_top = 4
-		rsb.content_margin_bottom = 4
+		rsb.content_margin_top = 5
+		rsb.content_margin_bottom = 5
 		row.add_theme_stylebox_override("panel", rsb)
-		_contracts_box.add_child(row)
+		_mission_rows.add_child(row)
 
 		var hb := HBoxContainer.new()
 		hb.add_theme_constant_override("separation", 7)
 		hb.alignment = BoxContainer.ALIGNMENT_CENTER
 		row.add_child(hb)
 
-		var sq := ColorRect.new()
-		sq.custom_minimum_size = Vector2(7, 7)
-		sq.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		sq.color = ThemePalette.SIGNAL_VOLT if done else ThemePalette.SIGNAL_AMBER
-		hb.add_child(sq)
-
 		var lbl := Label.new()
-		lbl.text = str(c["title"]).to_upper()
+		lbl.text = str(rules[id].title).to_upper()
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		lbl.clip_text = true
 		lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		ThemePalette.style_mono_label(lbl, 9, ThemePalette.TEXT_FAINT if done else ThemePalette.BONE_WHITE, not done)
+		ThemePalette.style_mono_label(lbl, 12, ThemePalette.TEXT_MUTED if done else ThemePalette.BONE_WHITE, not done)
 		hb.add_child(lbl)
 
+		var count := Label.new()
+		count.text = "%d/%d" % [progress, goal]
+		ThemePalette.style_mono_label(count, 12, ThemePalette.TEXT_MUTED if done else accent, true)
+		hb.add_child(count)
+
 		var rew := Label.new()
-		rew.text = "+%03d" % int(c["reward"])
-		ThemePalette.style_mono_label(rew, 9, ThemePalette.TEXT_FAINT if done else ThemePalette.SIGNAL_VOLT, true)
+		rew.custom_minimum_size.x = 44
+		rew.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		rew.text = "PAID" if done else "+%d" % reward
+		ThemePalette.style_mono_label(rew, 12, ThemePalette.TEXT_MUTED if done else ThemePalette.SIGNAL_VOLT, true)
 		hb.add_child(rew)

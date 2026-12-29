@@ -206,21 +206,23 @@ def hq_economy(abilities):
     return (3, 3, 3, 2), (1, 1, 2, 1)
 
 
+def opening_chance(counts, cards, hits):
+    """Chance to draw one or more of the specified non-FOB copies in the opening hand."""
+    total = sum(counts.values())
+    bases = sum(n for cid, n in counts.items()
+                if cards[cid]["card_type"] == "facility" and cards[cid].get("facility_kind") in ("firebase", "outpost"))
+    # MatchEngine only sets bases aside if a complete hand can still be drawn.
+    pool = total - bases if total - bases >= OPENING_HAND else total
+    draws = min(OPENING_HAND, pool)
+    return 1 - comb(pool - hits, draws) / comb(pool, draws)
+
+
 def deck_economy(counts, cards, abilities):
     stock, income = hq_economy(abilities)
     demand = tuple(sum(cards[c]["cost"][r] * n for c, n in counts.items()) for r in RESOURCES)
-    eligible = affordable = 0
-    for cid, count in counts.items():
-        card = cards[cid]
-        if card["card_type"] == "facility" and card.get("facility_kind") in ("firebase", "outpost"):
-            continue
-        eligible += count
-        if card["card_type"] in TROOPS and all(card["cost"][r] <= s for r, s in zip(RESOURCES, stock)):
-            affordable += count
-    # MatchEngine only filters out FOBs when a complete hand can be drawn.
-    pool = eligible if eligible >= OPENING_HAND else sum(counts.values())
-    chance = 1 - comb(pool - affordable, OPENING_HAND) / comb(pool, OPENING_HAND)
-    return demand, income, chance
+    affordable = sum(n for cid, n in counts.items() if cards[cid]["card_type"] in TROOPS
+                     and all(cards[cid]["cost"][r] <= s for r, s in zip(RESOURCES, stock)))
+    return demand, income, opening_chance(counts, cards, affordable)
 
 
 def deck_report(deck, cards, factions):

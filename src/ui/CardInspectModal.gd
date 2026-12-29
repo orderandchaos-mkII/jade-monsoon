@@ -7,7 +7,17 @@ extends Control
 ## 2D Data-Matrix serial stamps, Forge Foil CTA, and balanced Close action.
 
 
+const ConfirmAction = preload("res://src/ui/ConfirmAction.gd")
+
 var _card_slot: CenterContainer
+var _stock_label := Label.new()
+var _stock_actions := HBoxContainer.new()
+var _craft_btn := Button.new()
+var _burn_btn := Button.new()
+var _burn_dialog := ConfirmAction.new("BURN A DUPLICATE?", "", "KEEP COPY", "BURN ONE COPY")
+var _burn_quote := {}
+var _draft_count := 0
+var _craft_to := 0
 var _dossier_host: VBoxContainer
 var _watermark_ctrl: Control
 var _top_bar_strip: ColorRect
@@ -27,6 +37,8 @@ func _ready() -> void:
 	z_index = 150
 	visible = false
 	_build_ui()
+	add_child(_burn_dialog)
+	_burn_dialog.confirmed.connect(_on_confirm_burn)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -53,7 +65,8 @@ func _build_ui() -> void:
 	add_child(center)
 
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(912, 536)
+	# Leave room for long event rules and the pack odds above the buttons.
+	panel.custom_minimum_size = Vector2(912, 584)
 	var psb := ThemePalette.make_panel_style(ThemePalette.BG_CARBON, ThemePalette.LINE_BRIGHT, 1, 0, 0)
 	psb.border_width_bottom = 3
 	panel.add_theme_stylebox_override("panel", psb)
@@ -111,10 +124,18 @@ func _build_ui() -> void:
 	sf_dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	sf_dot.color = ThemePalette.SIGNAL_VOLT
 	stage_foot.add_child(sf_dot)
-	var sf_l := Label.new()
-	sf_l.text = "MOVE CURSOR TO TILT  //  3D PARALLAX STAGE"
-	ThemePalette.style_mono_label(sf_l, 8, ThemePalette.TEXT_MUTED, true)
-	stage_foot.add_child(sf_l)
+	ThemePalette.style_mono_label(_stock_label, 10, ThemePalette.TEXT_MUTED, true)
+	stage_foot.add_child(_stock_label)
+	_stock_actions.add_theme_constant_override("separation", 8)
+	left_vb.add_child(_stock_actions)
+	for button in [_craft_btn, _burn_btn]:
+		button.custom_minimum_size.y = 38
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_stock_actions.add_child(button)
+	ThemePalette.apply_button_theme(_burn_btn, ThemePalette.SIGNAL_AMBER)
+	_burn_btn.add_theme_font_size_override("font_size", 13)
+	_craft_btn.pressed.connect(_on_craft)
+	_burn_btn.pressed.connect(_on_request_burn)
 
 	# RIGHT: Brutalist Editorial Dossier + Forge Foil / Close Actions
 	var rvb := VBoxContainer.new()
@@ -182,7 +203,7 @@ func _draw_modal_backdrop() -> void:
 	var bx0 := 28.0
 	var by0 := 26.0
 	var bx1 := 354.0
-	var by1 := h - 42.0
+	var by1 := h - (86.0 if _stock_actions.visible else 42.0)
 	var leg := 16.0
 	var bcol := _wm_accent * Color(1, 1, 1, 0.58)
 	c.draw_line(Vector2(bx0, by0), Vector2(bx0 + leg, by0), bcol, 1.8)
@@ -204,7 +225,11 @@ func _draw_modal_backdrop() -> void:
 	c.draw_string(font_p, Vector2(w - 252, 186), _wm_num, HORIZONTAL_ALIGNMENT_RIGHT, 236, 188, Color(_wm_accent.r, _wm_accent.g, _wm_accent.b, 0.068))
 
 
-func show_card(card: Dictionary, is_foil: bool, allow_craft: bool = true) -> void:
+func show_card(card: Dictionary, is_foil: bool, allow_craft: bool = true, draft_count: int = 0, craft_to: int = 0) -> void:
+	_burn_dialog.hide()
+	_burn_quote.clear()
+	_draft_count = draft_count
+	_craft_to = craft_to
 	_card_data = card.duplicate(true)
 	_is_foil = is_foil
 	_allow_craft = allow_craft
@@ -217,6 +242,8 @@ func get_card_stage() -> ParallaxCardStage:
 
 
 func close() -> void:
+	_burn_dialog.hide()
+	_burn_quote.clear()
 	visible = false
 	_clear_showcase()
 
@@ -260,7 +287,7 @@ func _refresh_showcase() -> void:
 	var owned := ProfileStore.get_owned_count(cid)
 	var foils := ProfileStore.get_foil_count(cid)
 	var max_c := 1 if bool(_card_data.get("unique", false)) else 3
-	var fcost := int(ProfileStore.FOIL_CRAFT_COST.get(rarity, 100))
+	var fcost := int(ProfileStore.FOIL_CRAFT_COST.get(rarity, 0))
 
 	# 1. TOP TELEMETRY RIBBON + BARCODE + 2D DATA-MATRIX STAMP
 	var top_strip := HBoxContainer.new()
@@ -282,7 +309,7 @@ func _refresh_showcase() -> void:
 	ThemePalette.style_expanded_label(fac_l, 9, ThemePalette.BG_CARBON, true)
 	fac_pill.add_child(fac_l)
 
-	var rar_txt := "%s · %s" % [rarity.to_upper(), str(_card_data.get("subtype", ctype)).to_upper()]
+	var rar_txt := "%s · %s" % [rarity.to_upper(), CardText.label(str(_card_data.get("subtype", ctype)))]
 	if _is_foil:
 		rar_txt += " · ★ SUNPILLAR FOIL"
 	var rar_l := Label.new()
@@ -409,24 +436,68 @@ func _refresh_showcase() -> void:
 		"SUNPILLAR FOIL" if _is_foil else "FIELD ISSUE"
 	]
 	if _allow_craft:
-		var serial_l := Label.new()
-		serial_l.text = serial_str
-		serial_l.clip_text = true
-		serial_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		ThemePalette.style_mono_label(serial_l, 9, ThemePalette.TEXT_FAINT)
-		_dossier_host.add_child(serial_l)
+		var source := Label.new()
+		source.text = _source_hint(cid, ctype)
+		source.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		ThemePalette.style_mono_label(source, 10, ThemePalette.TEXT_MUTED)
+		_dossier_host.add_child(source)
 
-	# Balanced Footer Layout (Forge CTA when craftable, clean Serial Stamp + Right-Aligned Close when inspect-only!)
+	_stock_actions.visible = _allow_craft and ctype != "hq"
+	_stock_label.text = "MOVE CURSOR TO TILT  //  3D PARALLAX STAGE"
+	_stock_label.remove_theme_color_override("font_color")
+	if _stock_actions.visible:
+		var balance := ProfileStore.get_shard_count(rarity)
+		var cost := ProfileStore.SHARDS_PER_CARD
+		_stock_label.text = "%s SHARDS  %d  ·  %d PER COPY" % [rarity.to_upper(), balance, cost]
+		_stock_label.add_theme_color_override("font_color", ThemePalette.rarity_color(rarity))
+		ThemePalette.apply_button_theme(_craft_btn, ThemePalette.rarity_color(rarity))
+		_craft_btn.add_theme_font_size_override("font_size", 13)
+		_craft_btn.text = "FULL PLAYSET" if owned >= max_c else "CRAFT · %d SHARDS" % cost
+		_craft_btn.disabled = owned >= max_c or balance < cost
+		_craft_btn.tooltip_text = "Burn spare %s copies for %s shards. Extra pulls beyond the playset limit burn automatically." % [
+			rarity.capitalize(), rarity.capitalize()]
+		# A filtered list can disappear while this card is open. Keep its
+		# original goal until the player leaves the inspector.
+		if _craft_to > 0:
+			_stock_label.text = "%s SHARDS  %d  ·  COPIES  %d/%d" % [rarity.to_upper(), balance, owned, _craft_to]
+			if owned >= _craft_to:
+				_craft_btn.text = "ENOUGH COPIES"
+				_craft_btn.disabled = true
+				_craft_btn.tooltip_text = "Close this card and use the regular catalog to craft extra copies."
+		_burn_btn.disabled = owned < 2
+		_burn_btn.text = "BURN SPARE · +1 SHARD" if owned >= 2 else "NO SPARE COPY"
+		_burn_btn.tooltip_text = "Review the return before burning. You always keep your last copy."
+
 	_foil_btn.visible = _allow_craft
 	_footer_serial_lbl.visible = not _allow_craft
 	_footer_serial_lbl.text = "SERIAL // " + serial_str
 	if _allow_craft:
-		if foils >= max_c:
+		if foils >= owned:
 			_foil_btn.disabled = true
-			_foil_btn.text = "MAX FOIL PLAYSET (%d/%d)" % [foils, max_c]
+			_foil_btn.text = "OWN A CARD TO UPGRADE" if owned == 0 else "ALL OWNED COPIES ARE FOIL"
 		else:
-			_foil_btn.disabled = int(ProfileStore.data.get("scrap", 0)) < fcost
-			_foil_btn.text = "★ FORGE HOLO FOIL (%d SCRAP · %d AVAIL)" % [fcost, int(ProfileStore.data.get("scrap", 0))]
+			_foil_btn.disabled = int(ProfileStore.data.scrap) < fcost
+			_foil_btn.text = "★ MAKE FOIL · %d SCRAP (%d AVAIL)" % [fcost, int(ProfileStore.data.scrap)]
+		_foil_btn.tooltip_text = "Cosmetic upgrade of one owned copy. Your playable count stays the same."
+
+
+func _source_hint(card_id: String, kind: String) -> String:
+	if kind == "hq":
+		return "HQ  //  Included with every starting collection"
+	var mixed := 0.0
+	var best := 0.0
+	var best_name := ""
+	for pack: Dictionary in ProfileStore.PACK_CATALOG:
+		var chance := ProfileStore.card_pack_chance(card_id, pack)
+		if pack.faction == "":
+			mixed = chance
+		elif chance > best:
+			best = chance
+			best_name = pack.name
+	var source := "PER PACK  ·  Includes regular and foil copies\nMixed %.2f%%" % (mixed * 100.0)
+	if best > mixed:
+		source += "  ·  %s %.2f%%" % [best_name, best * 100.0]
+	return source
 
 
 func _make_vrule() -> ColorRect:
@@ -605,12 +676,54 @@ func _show_rule(chip: Button, detail: Label, explanation: String) -> void:
 	detail.text = explanation
 
 
+func _on_craft() -> void:
+	if _stock_actions.is_visible_in_tree() and not _craft_btn.disabled:
+		_finish_change(ProfileStore.craft_card(_card_data.id))
+
+
+func review_duplicate(card: Dictionary, is_foil: bool, draft_count: int) -> void:
+	show_card(card, is_foil, true, draft_count)
+	_on_request_burn()
+
+
+func _on_request_burn() -> void:
+	if not _stock_actions.is_visible_in_tree() or _burn_dialog.visible:
+		return
+	_burn_quote = ProfileStore.burn_quote(_card_data.id)
+	if _burn_quote.is_empty():
+		return
+	var quote := _burn_quote
+	var lines: Array[String] = [
+		"%s  ·  %s copy  ·  %d → %d owned" % [
+			_card_data.name, "Foil" if quote.foil else "Regular", quote.owned, int(quote.owned) - 1],
+		"Receive 1 %s shard and %d Scrap. This cannot be undone." % [str(quote.rarity).capitalize(), quote.scrap],
+	]
+	if int(quote.affected) > 0:
+		lines.append("%d saved %s will be short of this card." % [quote.affected, "deck" if quote.affected == 1 else "decks"])
+	if _draft_count >= int(quote.owned):
+		lines.append("The open deck needs %d copies. Replace this copy or edit the deck before playing." % _draft_count)
+	_burn_dialog.warning.text = "\n\n".join(lines)
+	_burn_dialog.open()
+
+
+func _on_confirm_burn() -> void:
+	if _stock_actions.is_visible_in_tree() and _burn_quote.get("id") == _card_data.id:
+		var result := ProfileStore.burn_duplicate(_burn_quote)
+		_burn_quote.clear()
+		_finish_change(result)
+
+
 func _on_craft_foil() -> void:
-	var cid := str(_card_data.get("id", ""))
-	var res := ProfileStore.craft_foil_card(cid)
-	if res["ok"]:
+	if _foil_btn.is_visible_in_tree() and not _foil_btn.disabled:
+		_finish_change(ProfileStore.craft_foil_card(_card_data.id))
+
+
+func _finish_change(result: Dictionary) -> void:
+	if result.ok:
 		NoirAudio.play_sfx("pack")
-		_is_foil = true
+		_is_foil = ProfileStore.get_foil_count(_card_data.id) > 0
 		_refresh_showcase()
 	else:
 		NoirAudio.play_sfx("error")
+		_stock_label.text = str(result.error)
+		_stock_label.add_theme_color_override("font_color", ThemePalette.SIGNAL_RED)

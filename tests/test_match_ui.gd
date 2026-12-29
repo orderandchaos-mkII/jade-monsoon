@@ -56,6 +56,7 @@ func _run() -> void:
 	await _check_exit()
 	await _check_new_session()
 	await _check_auto_pass()
+	await _check_mission_progress()
 	NetworkManager.disconnect_session()
 	print("Match UI failures = ", _failures)
 	get_tree().quit(0 if _failures == 0 else 1)
@@ -453,6 +454,9 @@ func _check_return_fire() -> void:
 	await _settle()
 	_check(dice.find_children("*", "Label", true, false).any(func(line): return "NO RETURN FIRE +2 CARD" in line.text),
 		"Strikes are visible separately from a blocked weapon counter")
+	var decoy := CardDB.get_card("kur_event_decoy")
+	_check(CardText.combat_badge(decoy, "defender", battle) == "−1 HIT"
+		and CardText.body(decoy, true).ends_with("CANCEL 1 HIT"), "Single-hit wards agree on the card and in combat")
 	_check(CardText.combat_badge(CardDB.get_card("rus_event_thermite"), "defender", battle) == "2 TO BOTH"
 		and CardText.combat_hint(CardDB.get_card("rus_event_thermite"), "defender", battle).contains("own force"),
 		"Two-sided damage warns the player before spending")
@@ -691,6 +695,29 @@ func _check_auto_pass() -> void:
 	_match._process(1.0)
 	_check(st.round == 2 and st.phase == "initiative_bid" and not auto.visible and not auto.empty_button.button_pressed, "No setting carries through upkeep or into the new bid")
 	_check(_match._pass_hint.text.is_empty(), "Pass advice clears before bidding")
+
+
+func _check_mission_progress() -> void:
+	ProfileStore.reset_for_testing()
+	ProfileStore.data.scrip = 0
+	var st := _engine.state
+	st.phase = "game_over"
+	st.win_type = "vp"
+	st.winner = 1
+	st.win_reason = "Enemy holds the groves."
+	st.players[0].vp = 4
+	NetworkManager._push_views_to_all()
+	await _settle()
+	var modal := _match._gameover_modal
+	var report := modal._gameover_body.get_parsed_text()
+	_check(modal.visible and modal._gameover_stat_scrip.text == "+19"
+		and "Daily · Finish 2 matches   1/2" in report and "Weekly · Finish 10 matches   1/10" in report
+		and "Win 4 matches" not in report, "Debrief distinguishes partial progress from payments after a loss")
+	_check("Wallet   19 Scrip" in report and "81 more to buy a pack" in report,
+		"Debrief shows how far the player is from the next pack")
+	NetworkManager._push_views_to_all()
+	_check(ProfileStore.data.scrip == 19 and modal._gameover_body.get_parsed_text() == report,
+		"A repeated game-over view retains the receipt and pays only once")
 
 
 func _check_pass_layout() -> void:

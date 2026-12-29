@@ -847,8 +847,12 @@ static func ward_strength(effect: Dictionary, side: String, combat: Dictionary) 
 	return amount
 
 
+static func hit_count_text(hits: int) -> String:
+	return "%d HIT%s" % [hits, "" if hits == 1 else "S"]
+
+
 static func _ward_text(effect: Dictionary, side: String, combat: Dictionary) -> String:
-	var result := "CANCEL %d HITS" % ward_strength(effect, side, combat)
+	var result := "CANCEL " + hit_count_text(ward_strength(effect, side, combat))
 	if combat.is_empty():
 		if effect.has("range_cancel"):
 			result += " (+%d WHEN DEFENDING OUT OF REACH)" % int(effect.range_cancel)
@@ -900,7 +904,7 @@ static func describe_card_effect(card: Dictionary, side := "", combat: Dictionar
 				ex_s = " · " + _dice_text(int(eff["dice"]), side)
 			return "CLEAR BOTH SIDES’ UNSPENT FATE" + ex_s
 		"damage_both_front":
-			return "%d HITS TO BOTH SIDES · ANY RANGE" % int(eff.get("value", 2))
+			return hit_count_text(int(eff.get("value", 2))) + " TO BOTH SIDES · ANY RANGE"
 		"terraform_combat":
 			return "CREATE CANOPY · " + _dice_text(int(eff.get("dice", 2)), side)
 		"bounty_on_win":
@@ -925,12 +929,12 @@ static func describe_card_effect(card: Dictionary, side := "", combat: Dictionar
 			var repairs := " · REPAIR 1 DISABLED ROUND" if eff.has("repair") else ""
 			return _ward_text(eff, side, combat) + " · HEAL %d HP EACH" % int(eff.get("heal", 1)) + repairs
 		"add_defense_and_cancel":
-			return _dice_text(int(eff.get("dice", 2)), side) + " · CANCEL %d HIT" % int(eff.get("cancel", 1))
+			return _dice_text(int(eff.get("dice", 2)), side) + " · CANCEL " + hit_count_text(int(eff.get("cancel", 1)))
 		"rebirth_reinforce":
 			return "CANCEL %d · HEAL +%d · SPAWN HUSK" % [int(eff.get("cancel", 2)), int(eff.get("heal", 2))]
 		"sniper_strike":
 			var hits := int(eff.get("impact", 2))
-			return "SNIPER · +%d HIT%s AT ANY RANGE · " % [hits, "" if hits == 1 else "S"] + _dice_text(int(eff.get("dice", 2)), side)
+			return "SNIPER · +" + hit_count_text(hits) + " AT ANY RANGE · " + _dice_text(int(eff.get("dice", 2)), side)
 		"add_attack_dice", "add_defense_dice":
 			return _dice_text(int(eff.get("value", 2)), side)
 		"cancel_hits":
@@ -938,7 +942,7 @@ static func describe_card_effect(card: Dictionary, side := "", combat: Dictionar
 		"bonus_fate":
 			return "+%d HERO FATE" % int(eff.get("value", 2))
 		"air_strike":
-			return "STRIKE · +%d HITS AT ANY RANGE" % int(eff.get("value", 2))
+			return "STRIKE · +" + hit_count_text(int(eff.get("value", 2))) + " AT ANY RANGE"
 		_:
 			return et.replace("_", " ").to_upper()
 

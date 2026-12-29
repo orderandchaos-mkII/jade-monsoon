@@ -214,6 +214,25 @@
   const facStage = document.getElementById('faction-stage');
   const facTabs = [...document.querySelectorAll('.fac-tab')];
 
+  function wireDeckCode(deck) {
+    const copy = deck.querySelector('.copy-deck');
+    const input = deck.querySelector('input');
+    const status = deck.querySelector('[role="status"]');
+    copy.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(input.value);
+        status.textContent = 'Copied. Paste the code in Wardeck Architect and choose Load.';
+      } catch {
+        input.hidden = false;
+        input.focus();
+        input.select();
+        status.textContent = 'Copy the selected code and load it in Wardeck Architect.';
+      }
+    });
+    input.addEventListener('click', () => input.select());
+  }
+  document.querySelectorAll('#starter-swaps .fac-deck').forEach(wireDeckCode);
+
   function renderFaction(tab) {
     const fid = tab.dataset.faction;
     const f = FACTIONS[fid];
@@ -245,21 +264,7 @@
     if (guide) {
       const deck = guide.content.firstElementChild.cloneNode(true);
       facStage.firstElementChild.appendChild(deck);
-      const copy = deck.querySelector('.copy-deck');
-      const input = deck.querySelector('input');
-      const status = deck.querySelector('[role="status"]');
-      copy.addEventListener('click', async () => {
-        try {
-          await navigator.clipboard.writeText(input.value);
-          status.textContent = 'Copied. Paste the code in Wardeck Architect and choose Load.';
-        } catch {
-          input.hidden = false;
-          input.focus();
-          input.select();
-          status.textContent = 'Copy the selected code and load it in Wardeck Architect.';
-        }
-      });
-      input.addEventListener('click', () => input.select());
+      wireDeckCode(deck);
     }
     const card = source.cloneNode(true);
     facStage.appendChild(card);

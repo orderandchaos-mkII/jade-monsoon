@@ -11,6 +11,7 @@ extends Control
 ## Act IV:  Molten-amber welding salvage tracers to SCRAP, click-to-inspect 3D Foil modal, NEXT DROP.
 
 signal back_requested()
+signal find_missing_requested()
 
 enum StageMode {
 	PEDESTAL = 0,
@@ -22,6 +23,9 @@ enum StageMode {
 var _mode: StageMode = StageMode.PEDESTAL
 var _selected_pack_id: String = "supply_drop"
 var _scrip_lbl: Label
+var _shards := GraphicChrome.ShardCounter.new()
+var _find_missing := Button.new()
+var _batch_shards := {}
 var _scrap_lbl: Label
 var _scrip_odo: Control
 var _scrap_odo: Control
@@ -29,6 +33,10 @@ var _spec_name_lbl: Label
 var _spec_sub_lbl: Label
 var _spec_cnt_lbl: Label
 var _spec_price_lbl: Label
+var _slot_header: Label
+var _slot_rows: Dictionary = {}
+var _guarantee: Label
+var _first_copy := Label.new()
 var _displayed_scrap: int = 0
 var _left_panel: PanelContainer
 var _theater_panel: PanelContainer
@@ -158,6 +166,16 @@ func _build_ui() -> void:
 	hdr_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_hb.add_child(hdr_box)
 
+	ThemePalette.apply_button_theme(_find_missing, ThemePalette.SIGNAL_VOLT)
+	_find_missing.add_theme_font_size_override("font_size", 11)
+	_find_missing.pressed.connect(func():
+		if _find_missing.visible and not _inspect_modal.visible:
+			NoirAudio.play_sfx("click")
+			find_missing_requested.emit()
+	)
+	top_hb.add_child(_find_missing)
+	top_hb.add_child(_shards)
+
 	# Split-Flap Odometer SCRIP Display (XCR1 motif!)
 	var sc_hb := HBoxContainer.new()
 	sc_hb.add_theme_constant_override("separation", 6)
@@ -176,7 +194,7 @@ func _build_ui() -> void:
 	sr_hb.alignment = BoxContainer.ALIGNMENT_CENTER
 	top_hb.add_child(sr_hb)
 	_scrap_lbl = Label.new()
-	_scrap_lbl.text = "SCRAP"
+	_scrap_lbl.text = "FOIL SCRAP"
 	ThemePalette.style_mono_label(_scrap_lbl, 8, ThemePalette.BONE_WHITE, true)
 	sr_hb.add_child(_scrap_lbl)
 	_scrap_odo = GraphicChrome.make_odometer_counter(0, 4, false, 16.0, 26.0, ThemePalette.BONE_WHITE, ThemePalette.BONE_WHITE)
@@ -230,8 +248,7 @@ func _build_ui() -> void:
 	for p in ProfileStore.PACK_CATALOG:
 		var pid := str(p["id"])
 		var b := Button.new()
-		var short_name := str(p["name"]).replace("Monsoon ", "").replace("House ", "").replace(" Dossier", "").replace(" Crate", "").replace(" Pod", "").replace(" Contraband", "").replace(" Telemetry Box", "")
-		b.text = "%02d  %s  [%d · %dS]" % [pack_idx, short_name.to_upper(), int(p["count"]), int(p["price"])]
+		b.text = "%02d  %s  [%d · %dS]" % [pack_idx, _short_pack_name(p), int(p["count"]), int(p["price"])]
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		b.custom_minimum_size = Vector2(0, 32)
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -286,6 +303,26 @@ func _build_ui() -> void:
 	ThemePalette.style_grotesk_label(_spec_sub_lbl, 10, ThemePalette.TEXT_MUTED)
 	svb.add_child(_spec_sub_lbl)
 
+	var odds := GridContainer.new()
+	odds.columns = 3
+	odds.add_theme_constant_override("h_separation", 8)
+	odds.add_theme_constant_override("v_separation", 2)
+	svb.add_child(odds)
+	_odds_cell(odds, "PER CARD", ThemePalette.TEXT_MUTED)
+	_slot_header = _odds_cell(odds, "", ThemePalette.TEXT_MUTED, true)
+	_odds_cell(odds, "FINAL", ThemePalette.TEXT_MUTED, true)
+	for rarity: String in ProfileStore.MIXED_ODDS:
+		_odds_cell(odds, rarity.to_upper(), ThemePalette.rarity_color(rarity))
+		_slot_rows[rarity] = [
+			_odds_cell(odds, "", ThemePalette.BONE_WHITE, true),
+			_odds_cell(odds, "", ThemePalette.BONE_WHITE, true),
+		]
+
+	ThemePalette.style_mono_label(_first_copy, 10, ThemePalette.SIGNAL_CYAN, true)
+	_first_copy.mouse_filter = Control.MOUSE_FILTER_STOP
+	_first_copy.tooltip_text = "Chance that your next pack of this type contains at least one card you do not own. A new finish of a card you own does not count."
+	svb.add_child(_first_copy)
+
 	var sp_flex := Control.new()
 	sp_flex.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	svb.add_child(sp_flex)
@@ -322,16 +359,13 @@ func _build_ui() -> void:
 	ThemePalette.style_mono_label(c2_t, 7, ThemePalette.TEXT_FAINT, true)
 	c2_v.add_child(c2_t)
 	_spec_price_lbl = Label.new()
-	_spec_price_lbl.text = "100 SCRIP"
+	_spec_price_lbl.text = "%d SCRIP" % ProfileStore.PACK_PRICE_SCRIP
 	ThemePalette.style_mono_label(_spec_price_lbl, 10, ThemePalette.SIGNAL_VOLT, true)
 	c2_v.add_child(_spec_price_lbl)
 
-	var odds_l := Label.new()
-	odds_l.text = "GUARANTEED RARE+ · SUNPILLAR FOIL CHANCE"
-	odds_l.clip_text = true
-	odds_l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	ThemePalette.style_mono_label(odds_l, 7, ThemePalette.TEXT_MUTED)
-	svb.add_child(odds_l)
+	_guarantee = Label.new()
+	ThemePalette.style_mono_label(_guarantee, 9, ThemePalette.TEXT_MUTED)
+	svb.add_child(_guarantee)
 
 	_open_free_btn = Button.new()
 	_open_free_btn.text = "RIP FREE DROP"
@@ -342,7 +376,7 @@ func _build_ui() -> void:
 	lvb.add_child(_open_free_btn)
 
 	_buy_open_btn = Button.new()
-	_buy_open_btn.text = "RIP PACK (100 SCRIP)"
+	_buy_open_btn.text = "RIP PACK (%d SCRIP)" % ProfileStore.PACK_PRICE_SCRIP
 	_buy_open_btn.clip_text = true
 	_buy_open_btn.custom_minimum_size = Vector2(0, 38)
 	ThemePalette.apply_button_theme(_buy_open_btn, ThemePalette.BONE_WHITE)
@@ -551,8 +585,20 @@ func _sync_currency_displays() -> void:
 		_scrap_odo.queue_redraw()
 
 
+func _sync_shards() -> void:
+	_shards.sync(ProfileStore.data.shards)
+	var collection := ProfileStore.get_collection_progress()
+	var count := int(collection.craftable_new)
+	_find_missing.visible = count > 0
+	_find_missing.text = "FIND MISSING  ·  %d READY" % count
+	_find_missing.tooltip_text = "Your shards cover %d of %d missing cards. Review them in Wardeck Architect before spending." % [
+		count, collection.total - collection.owned]
+
+
 func refresh() -> void:
 	ProfileStore.ensure_loaded()
+	if _mode in [StageMode.PEDESTAL, StageMode.COMPLETE]:
+		_sync_shards()
 	var actual_scrap := int(ProfileStore.data.get("scrap", 0))
 	if _scrap_orbs.is_empty():
 		_displayed_scrap = actual_scrap
@@ -570,15 +616,58 @@ func _free_pack_id() -> String:
 	return "" if packs.is_empty() else packs.front()
 
 
+func _short_pack_name(pack: Dictionary) -> String:
+	var name_text := str(pack["name"]).trim_prefix("Monsoon ").trim_prefix("House ")
+	for suffix in [" Dossier", " Crate", " Pod", " Contraband", " Telemetry Box"]:
+		name_text = name_text.trim_suffix(suffix)
+	return name_text.to_upper()
+
+
 func _update_purchase_controls() -> void:
 	var busy := _mode == StageMode.UNSEALING or _mode == StageMode.REVEALING
 	for btn in _pack_btns.values():
 		btn.disabled = busy
-	var unop: int = ProfileStore.data["unopened_packs"].size()
-	_open_free_btn.disabled = busy or unop == 0
-	_open_free_btn.text = "RIP FREE DROP  (%d LEFT)" % unop if unop > 0 else "NO FREE DROPS (0)"
-	_open_free_btn.tooltip_text = str(ProfileStore.get_pack_info(_free_pack_id()).get("name", ""))
+	# A free mixed pack may still be available while a paid faction crate is selected.
+	var free_id := _free_pack_id()
+	var free_pack := ProfileStore.get_pack_info(free_id)
+	_open_free_btn.disabled = busy or free_pack.is_empty()
+	_open_free_btn.text = "NO FREE DROPS"
+	_open_free_btn.tooltip_text = str(free_pack.get("name", ""))
+	if not free_pack.is_empty():
+		_open_free_btn.text = "FREE %s  (%d)" % [_short_pack_name(free_pack), ProfileStore.data["unopened_packs"].count(free_id)]
 	_buy_open_btn.disabled = busy
+
+
+func _odds_cell(grid: GridContainer, text: String, color: Color, numeric := false) -> Label:
+	var cell := Label.new()
+	cell.text = text
+	cell.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT if numeric else HORIZONTAL_ALIGNMENT_LEFT
+	cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ThemePalette.style_mono_label(cell, 10, color, true)
+	grid.add_child(cell)
+	return cell
+
+
+func _refresh_odds(info: Dictionary) -> void:
+	var target := str(info["faction"])
+	var regular := ProfileStore.pack_odds(target, false)
+	var final := ProfileStore.pack_odds(target, true)
+	_slot_header.text = "SLOTS 1–%d" % (int(info["count"]) - 1)
+	for rarity: String in _slot_rows:
+		var row: Array = _slot_rows[rarity]
+		row[0].text = "%d%%" % regular[rarity]
+		row[1].text = "%d%%" % final[rarity] if final[rarity] else "—"
+	var chance := ProfileStore.first_copy_chance(info)
+	var percent := "%.2f%%" % (chance * 100.0)
+	if chance < 1.0 and percent == "100.00%":
+		percent = ">99.99%"
+	_first_copy.text = "1+ NEW CARD  ·  %s PER PACK" % percent
+	_guarantee.text = "GUARANTEED %s+  ·  FOIL CHANCE" % ("UNCOMMON" if final.uncommon else "RARE")
+	_guarantee.mouse_filter = Control.MOUSE_FILTER_STOP
+	_guarantee.tooltip_text = "Foil chance by rarity (regular / final slot)"
+	for rarity: String in regular:
+		_guarantee.tooltip_text += "\n%s  %d%% / %d%%" % [
+			rarity.capitalize(), ProfileStore.FOIL_ODDS[rarity], ProfileStore.FINAL_FOIL_ODDS[rarity]]
 
 
 func _refresh_catalog_highlights() -> void:
@@ -598,8 +687,11 @@ func _refresh_catalog_highlights() -> void:
 		var info := ProfileStore.get_pack_info(_selected_pack_id)
 		_spec_name_lbl.text = str(info["name"]).to_upper()
 		_spec_sub_lbl.text = str(info["subtitle"])
+		if not str(info["faction"]).is_empty():
+			_spec_sub_lbl.text = "%d%% faction pool when available at that rarity." % ProfileStore.FACTION_BIAS_PERCENT
 		_spec_cnt_lbl.text = "%02d CARDS" % int(info["count"])
 		_spec_price_lbl.text = "%03d SCRIP" % int(info["price"])
+		_refresh_odds(info)
 
 
 func _enter_pedestal_mode(play_drop_in: bool = true) -> void:
@@ -624,7 +716,6 @@ func _enter_pedestal_mode(play_drop_in: bool = true) -> void:
 	_update_pedestal_copy()
 	_reveal_status.text = "DRAG ACROSS THE ORDNANCE SEAL TO BREAK OPEN  —  OR CLICK PACK / PRESS SPACE"
 	_action_btn.visible = true
-	_action_btn.text = "BREAK SEAL [SPACE]"
 	ThemePalette.apply_solid_cta_button(_action_btn, ThemePalette.SIGNAL_VOLT)
 	call_deferred("_layout_stage_elements")
 
@@ -635,6 +726,7 @@ func _update_pedestal_copy() -> void:
 	var unop: int = ProfileStore.data["unopened_packs"].count(_selected_pack_id)
 	var cost_note := "FREE DROP (%d AVAILABLE)" % unop if unop > 0 else "%d SCRIP" % int(info["price"])
 	_pedestal_sub.text = "%s  //  %s" % [str(info["subtitle"]).to_upper(), cost_note]
+	_action_btn.text = "OPEN FREE [SPACE]" if unop > 0 else "%d SCRIP [SPACE]" % int(info["price"])
 
 
 func _on_primary_stage_action() -> void:
@@ -654,6 +746,7 @@ func _open_pack(pack_id: String, use_unopened: bool, already_torn: bool = false)
 
 	_selected_pack_id = pack_id
 	var prev_scrap := int(ProfileStore.data.get("scrap", 0))
+	var prev_shards: Dictionary = ProfileStore.data.shards.duplicate()
 	var res := ProfileStore.buy_and_open_pack(pack_id, use_unopened)
 	if not res["ok"]:
 		NoirAudio.play_sfx("error")
@@ -662,6 +755,10 @@ func _open_pack(pack_id: String, use_unopened: bool, already_torn: bool = false)
 		_reveal_status.text = "REQUISITION DENIED: " + str(res.get("error", "")).to_upper()
 		return
 
+	# The profile signal refreshed the wallet. Hold back the rarity breakdown until the last reveal.
+	_shards.sync(prev_shards)
+	_find_missing.hide()
+	_first_copy.visible = false
 	_begin_pack_reveal(res, prev_scrap, already_torn)
 
 
@@ -790,6 +887,7 @@ func _deal_pending_pack_cards() -> void:
 	_batch_foil_hits = 0
 	_batch_epic_hits = 0
 	_batch_scrap_total = 0
+	_batch_shards.clear()
 
 	# Zero text spoilers before player flips!
 	_reveal_status.text = "CRATE UNSEALED [%s]  //  HOVER TO SCAN · CLICK OR SWIPE CARDS TO DECRYPT" % str(res["pack"]["name"]).to_upper()
@@ -817,13 +915,15 @@ func _deal_pending_pack_cards() -> void:
 		var is_f := bool(item.get("is_foil", false))
 		var rarity := str(card.get("rarity", "common"))
 		var badge := ""
-		if int(item["salvaged_scrap"]) > 0:
-			badge = "+%d SCRAP" % int(item["salvaged_scrap"])
+		if int(item.get("shards", 0)) > 0:
+			badge = "+1 %s SHARD" % rarity.to_upper()
+		elif is_f and bool(item.is_new):
+			badge = "✦ NEW · FOIL" if rarity == "epic" else "★ NEW · FOIL"
 		elif is_f and rarity == "epic":
 			badge = "✦ PRISMATIC!"
 		elif is_f:
 			badge = "★ HOLO FOIL!"
-		elif bool(item["is_new"]):
+		elif bool(item.is_new):
 			badge = "NEW"
 
 		var stage := ParallaxCardStage.new()
@@ -845,9 +945,9 @@ func _deal_pending_pack_cards() -> void:
 			if stage.face_down:
 				stage.flip_face_up_tiered()
 			else:
-				_inspect_modal.show_card(cd, is_f, true)
+				_inspect_modal.show_card(cd, is_f, _mode == StageMode.COMPLETE)
 		)
-		stage.card_inspect_requested.connect(func(cd, fl): _inspect_modal.show_card(cd, fl, true))
+		stage.card_inspect_requested.connect(func(cd, fl): _inspect_modal.show_card(cd, fl, _mode == StageMode.COMPLETE))
 		stage.reveal_apex.connect(func(st, cd, fl, rar, did_upg): _on_card_reveal_apex(st, cd, fl, rar, did_upg, cap_item))
 		stage.reveal_finished.connect(_on_card_reveal_finished)
 
@@ -893,6 +993,8 @@ func _on_card_reveal_apex(stage: ParallaxCardStage, _card: Dictionary, is_f: boo
 		_batch_epic_hits += 1
 	var scrap_gain := int(item.get("salvaged_scrap", 0))
 	_batch_scrap_total += scrap_gain
+	if int(item.get("shards", 0)) > 0:
+		_batch_shards[rarity] = int(_batch_shards.get(rarity, 0)) + int(item.shards)
 
 	if DisplayServer.get_name() == "headless":
 		_displayed_scrap = int(ProfileStore.data.get("scrap", 0))
@@ -1000,19 +1102,36 @@ func _on_card_reveal_apex(stage: ParallaxCardStage, _card: Dictionary, is_f: boo
 			})
 
 
+static func _shard_summary(shards: Dictionary) -> String:
+	if shards.size() == 1:
+		var grade := str(shards.keys()[0])
+		var count := int(shards[grade])
+		return "+%d %s SHARD%s" % [count, grade.to_upper(), "" if count == 1 else "S"]
+	var gains: Array[String] = []
+	for grade: String in ProfileStore.MIXED_ODDS:
+		if shards.has(grade):
+			gains.append("+%d%s" % [shards[grade], grade.left(1).to_upper()])
+	return " ".join(gains) + " SHARDS" if not gains.is_empty() else ""
+
+
 func _on_card_reveal_finished(_stage: ParallaxCardStage) -> void:
 	_flipped_count += 1
 	if _flipped_count >= _revealed_widgets.size() and _mode == StageMode.REVEALING:
 		_mode = StageMode.COMPLETE
 		_set_rail_dimmed(false)
-		var parts: Array[String] = ["%d CARDS ARCHIVED" % _revealed_widgets.size()]
+		_sync_shards()
+		_first_copy.visible = true
+		var added := _pulled_items.filter(func(item): return item.is_new).size()
+		var parts: Array[String] = ["%d CARDS" % _revealed_widgets.size(), "%d NEW" % added]
 		if _batch_foil_hits > 0:
 			parts.append("★ %d HOLO FOIL%s" % [_batch_foil_hits, "S" if _batch_foil_hits > 1 else ""])
 		if _batch_epic_hits > 0:
 			parts.append("✦ %d EPIC%s" % [_batch_epic_hits, "S" if _batch_epic_hits > 1 else ""])
+		if not _batch_shards.is_empty():
+			parts.append(_shard_summary(_batch_shards))
 		if _batch_scrap_total > 0:
 			parts.append("+%d SCRAP" % _batch_scrap_total)
-		_reveal_status.text = "  ·  ".join(parts)
+		_reveal_status.text = " · ".join(parts)
 
 		var unop: int = ProfileStore.data["unopened_packs"].count(_selected_pack_id)
 		_action_btn.visible = true

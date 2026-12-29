@@ -3,6 +3,7 @@
 
 import base64
 import hashlib
+from collections import Counter
 from html import escape
 import json
 import mmap
@@ -15,9 +16,9 @@ import tempfile
 from urllib.parse import urlsplit
 
 if __package__:
-    from .lint_cards import validate_deck
+    from .lint_cards import opening_chance, validate_deck
 else:
-    from lint_cards import validate_deck
+    from lint_cards import opening_chance, validate_deck
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,6 +33,73 @@ SIGNATURE_CARDS = {
     "kur_hero_rei": "#ff3b6b", "rus_colossus": "#ff7a2e",
 }
 
+RARITIES = ("common", "uncommon", "rare", "epic")
+
+# Each recipe starts with a free deck. The single swap keeps both outposts.
+STARTER_SWAPS = (
+    ("starter_solari_noir_dual", "Munitions", ("sol_tactic_salvo",), ("sol_event_supply",)),
+    ("starter_solari_noir_dual", "Light Supply", ("sol_outpost", "sol_tactic_salvo"), ("sol_event_supply", "sol_event_supply")),
+    ("starter_riverine_mono", "Light Supply", ("riv_outpost", "riv_tactic_broken_arrow"), ("riv_event_airdrop", "merc_event_convoy")),
+)
+
+
+def rarity_mark(rarity):
+    """The same stripe count and word as the in-game card face."""
+    stripes = '<i aria-hidden="true"></i>' * (RARITIES.index(rarity) + 1)
+    return f'<span class="holo-grade" data-rarity="{rarity}">{stripes}<b>{rarity}</b></span>'
+
+
+def deck_controls(deck, hint):
+    """Mirror WardeckValidator.encode_deck_code. Leave out league metadata."""
+    share = dict(n=deck["name"], p=deck["primary_faction"], f=deck["factions"], h=deck["hq_id"],
+                 b=deck.get("budget", 200), c=deck["cards"])
+    code = base64.b64encode(json.dumps(share, separators=(",", ":")).encode()).decode()
+    return (
+        f'<button type="button" class="copy-deck" aria-label="Copy deck code for {escape(deck["name"])}">Copy deck code</button>'
+        f'<small role="status">{escape(hint)}</small>'
+        f'<input hidden type="text" readonly aria-label="Deck code for {escape(deck["name"])}" value="JM1:{code}">'
+    )
+
+
+def supply_odds(counts, cards):
+    drops = sum(n for cid, n in counts.items() if cards[cid].get("subtype") == "supply_drop")
+    return drops, opening_chance(counts, cards, drops)
+
+
+def render_starter_swaps(cards, factions):
+    """Check every published starter edit and compute its opening odds."""
+    decks = json.loads((ROOT / "data/starter_decks.json").read_bytes())["starter_decks"]
+    starters = {d["id"]: d for d in decks if d.get("starter_granted")}
+
+    def names(ids):
+        return " and ".join((f"{n}× " if n > 1 else "") + escape(cards[cid]["name"])
+                            for cid, n in Counter(ids).items())
+
+    rows = []
+    for key, title, cuts, adds in STARTER_SWAPS:
+        starter = starters[key]
+        counts, _ = validate_deck(starter, cards, factions)
+        _, before = supply_odds(counts, cards)
+        if len(cuts) != len(adds) or Counter(cuts) - counts or any(
+                cards[k]["rarity"] != "common" or cards[k].get("subtype") != "supply_drop" for k in adds):
+            raise ValueError(f"Outdated starter swaps for {key}")
+        counts.subtract(cuts)
+        counts.update(adds)
+        name = starter["name"].split(" (")[0]
+        draft = dict(starter, name=f"{name} · {title}",
+                     cards=[dict(id=k, count=n) for k, n in counts.items() if n])
+        updated, _ = validate_deck(draft, cards, factions)
+        _, after = supply_odds(updated, cards)
+        rows.append(
+            '<div class="fac-deck">'
+            f'<h4>{escape(name)} · {len(adds)} {"swap" if len(adds) == 1 else "swaps"}</h4>'
+            f'<span>Up to {len(adds) * 2} Common shards</span>'
+            f'<span>Drop in opening six &nbsp;{before:.1%}&nbsp;→&nbsp;{after:.1%}</span>'
+            f'<p><b>Remove</b> {names(cuts)}.<br><b>Add</b> {names(adds)}.</p>'
+            + deck_controls(draft, "Loading saves a new list and spends nothing.") + '</div>'
+        )
+    return "".join(rows)
+
 
 def render_playbook(cards, factions):
     """Use the same legal lists for playtesting and the copyable faction guides."""
@@ -44,18 +112,14 @@ def render_playbook(cards, factions):
         faction = deck["primary_faction"]
         if faction in guides:
             raise ValueError(f"Duplicate featured deck for {faction}")
-        # Mirror WardeckValidator.encode_deck_code. Leave out league metadata.
-        share = dict(n=deck["name"], p=faction, f=deck["factions"], h=deck["hq_id"],
-                     b=deck.get("budget", 200), c=deck["cards"])
-        code = base64.b64encode(json.dumps(share, separators=(",", ":")).encode()).decode()
+        drops, chance = supply_odds(counts, cards)
         guides[faction] = (
             f'<template id="guide-{escape(faction)}"><div class="fac-deck">'
-            f'<h4>{escape(deck["name"])}</h4><span>{sum(counts.values())} cards · {points} pts</span>'
+            f'<h4>{escape(deck["name"])}</h4><span>{sum(counts.values())} cards · {points} pts · '
+            f'{drops} supply {"drop" if drops == 1 else "drops"} · {chance:.1%} to open with one or more</span>'
             f'<p>{escape(deck["guide"])}</p>'
-            '<button type="button" class="copy-deck">Copy deck code</button>'
-            '<small role="status">Load in Wardeck Architect. Ownership applies outside All-Access.</small>'
-            f'<input hidden type="text" readonly aria-label="Deck code for {escape(deck["name"])}" value="JM1:{code}">'
-            '</div></template>'
+            + deck_controls(deck, "Load in Wardeck Architect. Ownership applies outside All-Access.")
+            + '</div></template>'
         )
     if guides.keys() != factions.keys():
         raise ValueError("Each faction needs a featured deck")
@@ -81,12 +145,17 @@ def render_showcase(index: Path) -> None:
             id=cid, accent=accent, faction=escape(faction), name=escape(card["name"]),
             hqs=escape(" / ".join(hqs)), resources=escape(" + ".join(factions[faction]["favored_resources"]).title()),
             symbol="✦" if card["rarity"] == "epic" else "★", tag=faction[:3].upper(),
-            subtype=escape(card["subtype"].upper()), tier=card["tier"], deck_points=card["deck_points"],
+            rarity_mark=rarity_mark(card["rarity"]),
+            subtype=escape(card["subtype"].replace("_", " ").upper()), tier=card["tier"], deck_points=card["deck_points"],
             abilities=escape(" · ".join(card["abilities"]).replace("_", " ").upper()),
             attack=card["attack"], defense=card["defense"], hp=card["hp"],
         ))
     html = index.read_text(encoding="utf-8").replace("{{SIGNATURE_CARDS}}", "".join(gallery))
+    pool = [card["rarity"] for card in cards.values() if card["card_type"] != "hq"]
+    legend = "".join(f'<li>{rarity_mark(r)} {pool.count(r)}</li>' for r in RARITIES)
+    html = html.replace("{{RARITY_SCALE}}", legend)
     html = html.replace("{{DECK_GUIDES}}", render_playbook(cards, factions))
+    html = html.replace("{{STARTER_SWAPS}}", render_starter_swaps(cards, factions))
     html = html.replace("{{GAME_VERSION}}", escape(version[1]))
     index.write_text(html.replace("{{CARD_COUNT}}", str(len(cards))), encoding="utf-8")
 
