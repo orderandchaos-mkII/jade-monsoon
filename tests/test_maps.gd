@@ -4,6 +4,12 @@ extends SceneTree
 ## godot --headless --path . --script tests/test_maps.gd -- 1000
 
 func _init() -> void:
+	call_deferred("_run")
+
+
+func _run() -> void:
+	var db := root.get_node("CardDB")
+	db.ensure_loaded()
 	var args := OS.get_cmdline_user_args()
 	var samples := maxi(1, int(args[0])) if not args.is_empty() else 64
 	for preset in MapGenerator.PRESETS:
@@ -12,11 +18,13 @@ func _init() -> void:
 			var problem := _check_board(board)
 			if map_seed == 1 and board != MapGenerator.generate(preset, map_seed):
 				problem = "same seed produced different boards"
+			if problem == "":
+				problem = _check_river_landings(board, db)
 			if problem != "":
 				printerr("[FAIL] %s seed %d: %s" % [preset, map_seed, problem])
 				quit(1)
 				return
-		print("[PASS] ", preset, " · ", samples, " maps with equal starts and paired resources")
+		print("[PASS] ", preset, " · ", samples, " maps with equal starts, paired resources and river landings")
 	quit()
 
 
@@ -65,4 +73,24 @@ func _check_board(board: Dictionary) -> String:
 		return "invalid starting rings " + str(starters)
 	if enclaves != preset.enclaves or groves != preset.groves or caches != 16:
 		return "incorrect counts of enclaves, groves or caches"
+	return ""
+
+
+func _check_river_landings(board: Dictionary, db: Node) -> String:
+	# Use the same board players receive, including terrain, enclaves, supply
+	# and sight. A river in the ordinary HQ spawn ring grants no extra route.
+	var state := {"map": board, "players": [], "armies": {}, "round": 1}
+	for seat in 2:
+		var key := HexMath.key(board.hq_spawns[seat])
+		state.players.append({"hq_key": key})
+		var hq: Dictionary = db.get_card("riv_hq_mekong").duplicate()
+		hq.owner = seat
+		board.tiles[key].facility = hq
+	var supplied := MatchEngine.supply_by_player(state)
+	for seat in 2:
+		var sight: Dictionary = FogOfWar.compute_visibility(state, seat).visible
+		var plan := MatchEngine.deployment_plan(state, seat, supplied[seat], sight)
+		var modes := MatchEngine.troop_deployment_modes(state, seat, db.get_card("riv_grunts"), plan, {})
+		if not modes.values().has("river_landing"):
+			return "no river landing for seat %d with Command Barge Mekong-4" % seat
 	return ""

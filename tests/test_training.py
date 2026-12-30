@@ -396,6 +396,13 @@ class ArenaTests(unittest.TestCase):
         torch.testing.assert_close(delta(), torch.tensor([[5., 1., -5., 0., 0.]]))
         grid[0, 32, 3, 4] = 2 / 3
         torch.testing.assert_close(delta(), torch.tensor([[1., 1., -1., 0., 0.]]))
+        # Smoke blocks a distant direct shot, but adjacent direct fire still
+        # works. An indirect-only battery in smoke cannot fire at any range.
+        actions[0, :2, 50] = 1
+        actions[0, 2, 51] = 1
+        torch.testing.assert_close(delta(), torch.tensor([[0., 1., 0., 0., 0.]]))
+        actions[0, 1, 50] = -1
+        torch.testing.assert_close(delta(), torch.zeros(1, 5))
 
     def test_optional_range_weights_round_trip_and_require_a_complete_tensor(self):
         student = with_range_priors(JadeMonsoonStudent(hidden_dim=16), [float(i) for i in range(8)])

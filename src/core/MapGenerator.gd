@@ -3,6 +3,8 @@ extends RefCounted
 
 ## Generates fair, mirrored-balance procedural jungle hex maps for Vespera-IV.
 
+const RIVER_LANDING_RADIUS := 3
+
 const PRESETS := {
 	"blitz": {
 		"name": "Blitz Delta (30-45m)",
@@ -204,6 +206,8 @@ static func generate(preset_id: String, map_seed: int) -> Dictionary:
 			tile["resource"] = {"type": kind, "yield": amount}
 			tile["enclave"] = enclave.duplicate(true)
 
+	_add_river_landings(tiles, hq0, width, height, rng)
+
 	return {
 		"preset": preset_id,
 		"seed": map_seed,
@@ -214,6 +218,44 @@ static func generate(preset_id: String, map_seed: int) -> Dictionary:
 		"hq_spawns": [hq0, hq1],
 		"tiles": tiles,
 	}
+
+
+## The central river starts 4–6 steps from HQ. Add one mirrored pair of
+## shallow channels outside normal HQ deployment. Pick after resources so
+## each seed keeps its existing caches, groves and enclaves.
+static func _add_river_landings(tiles: Dictionary, hq: Vector2i, width: int, height: int, rng: RandomNumberGenerator) -> void:
+	var visible := {}
+	FogOfWar._project_sight(hq, RIVER_LANDING_RADIUS, RIVER_LANDING_RADIUS, width, height, tiles, visible)
+	var sites: Array[Vector2i] = []
+	var best := -1
+	for pos in HexMath.hexes_in_radius(hq, RIVER_LANDING_RADIUS, width, height):
+		var distance := HexMath.distance(hq, pos)
+		var key := HexMath.key(pos)
+		var tile: Dictionary = tiles[key]
+		if distance < 2 or not visible.has(key) or not tile.resource.is_empty():
+			continue
+		var other := _reflect(pos, width / 2, height / 2)
+		if other.x >= width or pos.x >= other.x:
+			continue
+		# Prefer a forward channel at full reach on already slow ground.
+		var rank := 4 * int(pos.x > hq.x) + 2 * int(distance == RIVER_LANDING_RADIUS) + int(tile.terrain in ["canopy", "spore"])
+		if rank > best:
+			sites.clear()
+			best = rank
+		if rank == best:
+			sites.append(pos)
+	var site := hq + Vector2i(2, 0)
+	if not sites.is_empty():
+		site = sites[rng.randi_range(0, sites.size() - 1)]
+	else:
+		# A ring of ridges can hide every candidate. Open a short channel
+		# straight ahead, inside the two-step enclave exclusion zone.
+		var near := hq + Vector2i.RIGHT
+		tiles[HexMath.key(near)].terrain = "river"
+		tiles[HexMath.key(_reflect(near, width / 2, height / 2))].terrain = "river"
+	var opposite := _reflect(site, width / 2, height / 2)
+	tiles[HexMath.key(site)].terrain = "river"
+	tiles[HexMath.key(opposite)].terrain = "river"
 
 
 static func build_custom_map(spec: Dictionary) -> Dictionary:

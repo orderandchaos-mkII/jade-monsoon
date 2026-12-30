@@ -21,6 +21,9 @@ const ObsBuilder = preload("res://src/ai/ObservationBuilder.gd")
 const DEFAULT_WEIGHTS_PATH := "res://data/neural_student.jmnet"
 const MAGIC := "JMNT"
 
+enum Personality { STRATEGIST, WARDEN, BLITZ, RANDOM }
+
+var personality := Personality.STRATEGIST
 var _loaded: bool = false
 var _load_attempted: bool = false
 var _hidden_dim: int
@@ -106,6 +109,15 @@ static func _readout(x: PackedVector4Array, weights: PackedVector4Array, bias: f
 
 func _init(weights_path: String = DEFAULT_WEIGHTS_PATH) -> void:
 	_weights_path = weights_path
+
+
+func configure_personality(choice: Personality, match_seed: int) -> void:
+	personality = choice
+	if choice == Personality.RANDOM:
+		# Resolve once, without consuming map, draw or combat randomness.
+		var rng := RandomNumberGenerator.new()
+		rng.seed = match_seed ^ 0x4A414445
+		personality = rng.randi_range(Personality.STRATEGIST, Personality.BLITZ) as Personality
 
 
 func is_available() -> bool:
@@ -213,7 +225,7 @@ func choose_action(engine: MatchEngine, player_idx: int) -> Dictionary:
 		return actions[0]
 
 	var obs: Dictionary = ObsBuilder.build_observation(engine, player_idx, false, view)
-	var en: Dictionary = ActionEnum.encode(engine, player_idx, view, actions)
+	var en: Dictionary = ActionEnum.encode(player_idx, view, actions)
 	var res := score_arrays(obs["grid"], obs["global_vec"], en["feats"], en["coords"], actions.size(), true)
 	return _select_order(engine, player_idx, view, actions, res)
 
@@ -228,7 +240,7 @@ static func _is_smoke_shell(action: Dictionary) -> bool:
 static func _select_order(
 	engine: MatchEngine, player_idx: int, view: Dictionary, actions: Array, scores: Dictionary
 ) -> Dictionary:
-	var best: int = scores.best_idx
+	var best: int = scores.get("best_idx", -1)
 	if best < 0 or best >= actions.size():
 		return {}
 	var pick: Dictionary = actions[best]
@@ -257,9 +269,16 @@ class Ranges:
 	var reach: Array[int] = []
 	var threats: Array[Vector2i] = []
 	var weights: PackedFloat32Array
+	var hold_home: float
+	var hq_reach: float
+	var blitz: bool
 
-	func _init(grid: PackedFloat32Array, learned: PackedFloat32Array) -> void:
+	func _init(grid: PackedFloat32Array, learned: PackedFloat32Array, style := Personality.STRATEGIST) -> void:
+		# Keep the learned tensor intact when a new match switches opponents.
 		weights = learned
+		blitz = style == Personality.BLITZ
+		hold_home = weights[HOLD_HOME] * (2.0 if style == Personality.WARDEN else 1.0)
+		hq_reach = weights[HQ_REACH] * (1.5 if blitz else 1.0)
 		for i in range(PLANE):
 			if grid[18 * PLANE + i] > 0.5:
 				home = Vector2i(i % W, i / W)
@@ -267,13 +286,15 @@ class Ranges:
 				away = Vector2i(i % W, i / W)
 			if grid[28 * PLANE + i] > 0.5:
 				foes.append(Vector2i(i % W, i / W))
-				reach.append(maxi(1, roundi(grid[32 * PLANE + i] * 3)))
+				reach.append(maxi(0, roundi(grid[32 * PLANE + i] * 3)))
 		# Include nearby attackers before they step into HQ range.
 		for i in range(foes.size()):
 			if HexMath.distance(foes[i], home) <= maxi(3, reach[i]):
 				threats.append(foes[i])
 
-	func _position(tile: Vector2i, radius: int) -> float:
+	func _position(tile: Vector2i, radius: int, smoke: float) -> float:
+		if smoke != 0:
+			radius = 1 if smoke > 0 else 0
 		var exposed := false
 		var shot := false
 		var defend := false
@@ -283,7 +304,7 @@ class Ranges:
 			if d <= radius:
 				shot = true
 				defend = defend or foes[i] in threats
-		var score := weights[HQ_REACH] if HexMath.distance(tile, away) <= radius else 0.0
+		var score := hq_reach if HexMath.distance(tile, away) <= radius else 0.0
 		if shot:
 			score += weights[SHOT]
 			if not exposed:
@@ -291,7 +312,7 @@ class Ranges:
 		if defend:
 			score += weights[GUARD]
 		if tile == home and not threats.is_empty():
-			score += weights[HOLD_HOME]
+			score += hold_home
 		return score
 
 	func _valid_tile(tile: Vector2i) -> bool:
@@ -310,16 +331,22 @@ class Ranges:
 		if not (moving or deploy) or feats[off + 34] <= 0:
 			return 0.0
 		var radius := maxi(1, roundi(feats[off + 37] * 3))
-		var value := _position(dst, radius)
+		var value := _position(dst, radius, feats[off + 50])
 		if moving:
 			var src := Vector2i(coords[index * 4], coords[index * 4 + 1])
 			if not _valid_tile(src):
 				return 0.0
 			var start := HexMath.distance(src, away)
-			# Only push on the HQ from far away with siege or high-attack armies.
-			if start <= radius + 3 or feats[off + 44] > 0 or feats[off + 34] >= 0.65:
-				value += weights[ADVANCE] * clampi(start - HexMath.distance(dst, away), -3, 3)
-			value -= _position(src, radius)
+			# Blitz pushes even light units forward. The other commanders
+			# reserve long approaches for siege or high-attack armies.
+			if blitz or start <= radius + 3 or feats[off + 44] > 0 or feats[off + 34] >= 0.65:
+				var advance := 2.25 if blitz else weights[ADVANCE]
+				value += advance * clampi(start - HexMath.distance(dst, away), -3, 3)
+			value -= _position(src, radius, feats[off + 51])
+		elif blitz:
+			# Favour getting armed units into play, especially forward drops.
+			var gain := HexMath.distance(home, away) - HexMath.distance(dst, away)
+			value += 1.5 + clampi(gain, 0, 3)
 		return value
 
 
@@ -331,6 +358,12 @@ func score_arrays(
 	n_actions: int,
 	skip_value := false
 ) -> Dictionary:
+	# The parity tools can call the scorer directly before any solo turn.
+	# Reject incomplete decisions before slicing tensors or indexing a layer.
+	if (n_actions <= 0 or grid.size() != ObsBuilder.GRID_SIZE or global_vec.size() != ObsBuilder.GLOBAL_DIM
+			or action_feats.size() != n_actions * ActionEnum.ACTION_DIM
+			or action_coords.size() != n_actions * ActionEnum.COORD_DIM or not is_available()):
+		return {}
 	var gc: int = ObsBuilder.GRID_C
 	var gh: int = ObsBuilder.GRID_H
 	var gw: int = ObsBuilder.GRID_W
@@ -412,7 +445,7 @@ func score_arrays(
 
 	var ranges: Ranges
 	if not _range_weights.is_empty() and global_vec[1] > 0.5:
-		ranges = Ranges.new(grid, _range_weights)
+		ranges = Ranges.new(grid, _range_weights, personality)
 	var logits := PackedFloat32Array()
 	logits.resize(n_actions)
 	var best_idx := 0

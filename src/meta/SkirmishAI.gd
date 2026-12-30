@@ -291,7 +291,7 @@ static func choose_next_action(engine: MatchEngine, ai_idx: int) -> Dictionary:
 				if str(engine.state.get("weather", "")) == "" and _count_facilities(engine, ai_idx, "collector") >= 1:
 					return {"type": "PLAY_OPERATION", "card_index": i}
 			elif et_op in ["salvage_unit", "salvage_hero", "reanimate_husk"]:
-				if _has_eligible_salvage(engine, ai_idx, et_op) and p["hand"].size() < int(view["players"][ai_idx]["hand_limit"]):
+				if has_known_salvage(p.discard, et_op):
 					return {"type": "PLAY_OPERATION", "card_index": i}
 
 	# 1. Build a Collector on an unclaimed supplied resource node
@@ -299,7 +299,7 @@ static func choose_next_action(engine: MatchEngine, ai_idx: int) -> Dictionary:
 		var c: Dictionary = p["hand"][i]
 		if str(c.get("card_type", "")) == "facility" and str(c.get("facility_kind", "")) == "collector":
 			if _can_play_before_deploy(p, c, keep_unit):
-				var best_tile := _find_best_collector_tile(engine, ai_idx, supplied)
+				var best_tile := _find_best_collector_tile(engine, ai_idx, supplied, tiles)
 				if best_tile != "":
 					return {"type": "DEPLOY_CARD", "card_index": i, "target_key": best_tile}
 
@@ -325,7 +325,7 @@ static func choose_next_action(engine: MatchEngine, ai_idx: int) -> Dictionary:
 					var forward := fk in ["silo", "airbase", "intel"]
 					var sup_tile := _find_forward_support_tile(engine, ai_idx, supplied) if forward else ""
 					if sup_tile.is_empty():
-						sup_tile = _find_support_facility_tile(engine, ai_idx, supplied, hq_pos)
+						sup_tile = _find_support_facility_tile(engine, ai_idx, supplied, hq_pos, tiles)
 					var relays := MatchEngine.spore_relay_targets(view, ai_idx, c, supplied)
 					if not relays.is_empty():
 						sup_tile = relays.keys()[0]
@@ -380,8 +380,7 @@ static func choose_next_action(engine: MatchEngine, ai_idx: int) -> Dictionary:
 					return {"type": "BRIBE_ENCLAVE", "target_key": k}
 
 	# 5b. Execute Covert Operations (Assassinate / Sabotage / Spy) — supports free 0-Juice shadow_ledger!
-	var free_cov_ok: bool = engine._player_has_ability(ai_idx, "shadow_ledger") and not bool(p.get("free_covert_used", false))
-	if (free_cov_ok or int(p["resources"].get("juice", 0)) >= 1):
+	if int(p["resources"].get("juice", 0)) >= MatchEngine.covert_cost(engine.state, ai_idx):
 		var cov_act := _pick_covert_action(engine, ai_idx, enemy_idx, view)
 		if not cov_act.is_empty():
 			return cov_act
@@ -621,8 +620,7 @@ static func _choose_attack(engine: MatchEngine, ai_idx: int, view: Dictionary) -
 			var strength := _army_strength(army)
 			var siege := _army_has_any_ability(army, ["siege", "artillery_barrage"])
 			if not enemy.is_empty():
-				var dist := HexMath.distance(Vector2i(army.x, army.y), HexMath.parse_key(key))
-				var safe := MatchEngine.defender_is_outranged(enemy, facility, {}, dist, MatchEngine.is_flying_army(army))
+				var safe := MatchEngine.assault_is_outranged(view, army, key, enemy)
 				if safe:
 					score += 68.0
 				elif strength + 3 >= _army_strength(enemy) or flanks.has(key):
@@ -854,15 +852,12 @@ static func _army_has_siege(army: Dictionary) -> bool:
 	return false
 
 
-static func _find_best_collector_tile(engine: MatchEngine, ai_idx: int, supplied: Dictionary) -> String:
-	var tiles: Dictionary = engine.state["map"]["tiles"]
+static func _find_best_collector_tile(engine: MatchEngine, ai_idx: int, supplied: Dictionary, known_tiles: Dictionary) -> String:
 	var best := ""
 	var best_y := -1
 	for k in supplied.keys():
-		var t: Dictionary = tiles[k]
-		if t.get("resource", {}).is_empty() or not t.get("facility", {}).is_empty() or not t.get("enclave", {}).is_empty():
-			continue
-		if engine._find_army_at(k, 1 - ai_idx) != "":
+		var t: Dictionary = known_tiles[k]
+		if t.resource.is_empty() or not _can_build_at(engine, ai_idx, k):
 			continue
 		var yd := int(t["resource"].get("yield", 1)) + (3 if bool(t["is_grove"]) else 0)
 		if yd > best_y:
@@ -871,15 +866,17 @@ static func _find_best_collector_tile(engine: MatchEngine, ai_idx: int, supplied
 	return best
 
 
-static func _find_support_facility_tile(engine: MatchEngine, ai_idx: int, supplied: Dictionary, hq_pos: Vector2i) -> String:
-	var tiles: Dictionary = engine.state["map"]["tiles"]
+static func _can_build_at(engine: MatchEngine, ai_idx: int, key: String) -> bool:
+	# The host checks occupancy. Score resource yield only from the player's map.
+	var tile: Dictionary = engine.state.map.tiles[key]
+	return tile.facility.is_empty() and tile.enclave.is_empty() and engine._find_army_at(key, 1 - ai_idx) == ""
+
+
+static func _find_support_facility_tile(engine: MatchEngine, ai_idx: int, supplied: Dictionary, hq_pos: Vector2i, known_tiles: Dictionary) -> String:
 	var best := ""
 	var best_d := 999
 	for k in supplied.keys():
-		var t: Dictionary = tiles[k]
-		if not t.get("facility", {}).is_empty() or not t.get("enclave", {}).is_empty() or not t.get("resource", {}).is_empty():
-			continue
-		if engine._find_army_at(k, 1 - ai_idx) != "":
+		if not known_tiles[k].resource.is_empty() or not _can_build_at(engine, ai_idx, k):
 			continue
 		var d := HexMath.distance(HexMath.parse_key(k), hq_pos)
 		if d >= 1 and d < best_d:
@@ -907,16 +904,12 @@ static func _find_forward_firebase_tile(engine: MatchEngine, ai_idx: int, enemy_
 
 
 static func _find_forward_support_tile(engine: MatchEngine, ai_idx: int, supplied: Dictionary) -> String:
-	var tiles: Dictionary = engine.state["map"]["tiles"]
 	var mid := Vector2i(int(engine.state["map"]["width"]) / 2, int(engine.state["map"]["height"]) / 2)
 	var hq_pos := HexMath.parse_key(str(engine.state["players"][ai_idx]["hq_key"]))
 	var best := ""
 	var best_d := 999
 	for k in supplied.keys():
-		var t: Dictionary = tiles[k]
-		if not t.get("facility", {}).is_empty() or not t.get("enclave", {}).is_empty():
-			continue
-		if engine._find_army_at(k, 1 - ai_idx) != "":
+		if not _can_build_at(engine, ai_idx, k):
 			continue
 		var pos := HexMath.parse_key(k)
 		if HexMath.distance(pos, hq_pos) < 2:
@@ -1037,17 +1030,11 @@ static func _enemy_uses_airlift(view: Dictionary, enemy_idx: int) -> bool:
 	return air_cnt >= 2
 
 
-static func _has_eligible_salvage(engine: MatchEngine, ai_idx: int, etype: String) -> bool:
-	var want_hero := (etype == "salvage_hero")
-	var search_ps: Array[int] = [ai_idx]
-	if etype == "reanimate_husk":
-		search_ps.append(1 - ai_idx)
-	for sp in search_ps:
-		for dc in engine.state["players"][sp]["discard"]:
-			var dct := str(dc.get("card_type", ""))
-			if (want_hero and dct == "hero") or (not want_hero and dct == "unit"):
-				return true
-	return false
+static func has_known_salvage(own_discard: Array, effect: String) -> bool:
+	# Necrobloom searches both piles at resolution. Only our pile is public
+	# to us when choosing the order. Playing the card frees its hand slot.
+	var kind := "hero" if effect == "salvage_hero" else "unit"
+	return MatchEngine.next_card_index(own_discard, [kind]) >= 0
 
 
 static func _pick_defoliate_action(engine: MatchEngine, ai_idx: int, enemy_idx: int, detected: Dictionary) -> Dictionary:

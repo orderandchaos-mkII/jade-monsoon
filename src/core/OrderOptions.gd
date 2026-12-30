@@ -116,8 +116,7 @@ static func collect(engine: MatchEngine, view: Dictionary, player_idx: int, out:
 					var vt_s: Dictionary = view["map"]["tiles"].get(tk_s, {})
 					if str(vt_s.get("fog", "unexplored")) == "unexplored" or MatchEngine.is_tile_smoked(tiles[tk_s]):
 						continue
-					var has_e_rng := vis_enemy_by_key.has(tk_s) and MatchEngine.get_army_attack_range(vis_enemy_by_key[tk_s]) >= 2
-					if exhaustive or my_army_by_key.has(tk_s) or has_e_rng or bool(tiles[tk_s].get("is_grove", false)):
+					if exhaustive or _smoke_target(view, player_idx, tk_s, my_army_by_key, vis_enemy_by_key):
 						out.append({"type": "SMOKE_HEX", "card_index": ci, "target_key": tk_s})
 			continue
 
@@ -147,7 +146,9 @@ static func collect(engine: MatchEngine, view: Dictionary, player_idx: int, out:
 						continue
 					if enemy_army_by_key.has(sk):
 						continue
-					if fkind == "collector" and t.get("resource", {}).is_empty():
+					# Supply can extend beyond scouting range. The player can only
+					# select resource nodes they have discovered.
+					if fkind == "collector" and view.map.tiles[sk].resource.is_empty():
 						continue
 					out.append({"type": "DEPLOY_CARD", "card_index": ci, "target_key": sk})
 			continue
@@ -159,8 +160,7 @@ static func collect(engine: MatchEngine, view: Dictionary, player_idx: int, out:
 				out.append({"type": "DEPLOY_CARD", "card_index": ci, "target_key": tk})
 
 	# 6. Army actions: MOVE_ARMY, STAGE_ATTACK, UNLOAD_CARGO, TOGGLE_STEALTH, COVERT_OP, DEFOLIATE_HEX
-	var free_cov: bool = engine._player_has_ability(player_idx, "shadow_ledger") and not bool(p.get("free_covert_used", false))
-	var can_pay_cov: bool = (free_cov or int(res.get("juice", 0)) >= 1)
+	var can_pay_cov := operations and int(res.get("juice", 0)) >= MatchEngine.covert_cost(view, player_idx)
 	var can_pay_juice: bool = int(res.get("juice", 0)) >= 1
 
 	for ar in my_armies:
@@ -238,8 +238,7 @@ static func collect(engine: MatchEngine, view: Dictionary, player_idx: int, out:
 				var tk := HexMath.key(pos)
 				if MatchEngine.is_tile_smoked(tiles[tk]):
 					continue
-				var has_e_rng := vis_enemy_by_key.has(tk) and MatchEngine.get_army_attack_range(vis_enemy_by_key[tk]) >= 2
-				if exhaustive or my_army_by_key.has(tk) or has_e_rng or bool(tiles[tk].get("is_grove", false)):
+				if exhaustive or _smoke_target(view, player_idx, tk, my_army_by_key, vis_enemy_by_key):
 					out.append({"type": "SMOKE_HEX", "army_id": aid, "target_key": tk})
 
 	# 7. Silo Bombardment
@@ -281,6 +280,43 @@ static func collect(engine: MatchEngine, view: Dictionary, player_idx: int, out:
 				if HexMath.distance(Vector2i(int(ar["x"]), int(ar["y"])), tpos) <= 1:
 					out.append({"type": "BRIBE_ENCLAVE", "target_key": tk})
 					break
+
+
+static func _smoke_target(view: Dictionary, player_idx: int, key: String, friendly: Dictionary, enemies: Dictionary) -> bool:
+	if friendly.has(key) or view.map.tiles[key].is_grove:
+		return true
+	if enemies.has(key) and MatchEngine.get_army_attack_range(enemies[key]) >= 2:
+		return true
+	# An empty HQ can still be destroyed by ranged fire.
+	return key == view.players[player_idx].hq_key and hq_under_ranged_threat(view, player_idx)
+
+
+static func hq_under_ranged_threat(view: Dictionary, player_idx: int) -> bool:
+	# Only consider spotted weapons. Enemy resources and spotters are private.
+	var home: String = view.players[player_idx].hq_key
+	var tiles: Dictionary = view.map.tiles
+	if MatchEngine.is_tile_smoked(tiles[home]):
+		return false
+	var pos := HexMath.parse_key(home)
+	var armies := MatchEngine.build_visible_armies_by_key(view.armies)
+	for army in armies.values():
+		if army.owner == player_idx or not MatchEngine.army_attack_available(army):
+			continue
+		var distance := HexMath.distance(Vector2i(army.x, army.y), pos)
+		if distance >= 2 and distance <= MatchEngine.get_army_attack_range(army):
+			if MatchEngine.check_attack_los(tiles, armies, army, home, armies.get(home, {})).ok:
+				return true
+	for key in view.visible_keys:
+		var tile: Dictionary = tiles[key]
+		var fac: Dictionary = tile.facility
+		if fac.get("facility_kind") != "silo" or fac.owner == player_idx or fac.get("disabled_rounds", 0) > 0:
+			continue
+		if fac.get("fired_this_round", false) or MatchEngine.is_tile_smoked(tile):
+			continue
+		var distance := HexMath.distance(HexMath.parse_key(key), pos)
+		if distance >= MatchEngine.ARTILLERY_MIN_RANGE and distance <= MatchEngine.SILO_BOMBARD_RANGE:
+			return true
+	return false
 
 
 static func _is_known_hostile(view: Dictionary, vis_enemy_by_key: Dictionary, tk: String, enemy_idx: int) -> bool:

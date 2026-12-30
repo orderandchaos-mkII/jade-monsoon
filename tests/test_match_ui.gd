@@ -621,7 +621,9 @@ func _check_new_session() -> void:
 func _check_auto_pass() -> void:
 	_match.queue_free()
 	await _settle()
-	NetworkManager.start_solo_match(CardDB.starter_decks[0], CardDB.starter_decks[2], {"seed": 126, "solo_ai": NetworkManager.SoloAI.HEURISTIC})
+	NetworkManager.start_solo_match(CardDB.starter_decks[0], CardDB.starter_decks[2], {
+		"seed": 126, "solo_ai": NetworkManager.SoloAI.NEURAL, "solo_personality": DistilledNeuralAI.Personality.RANDOM,
+	})
 	_engine = NetworkManager.engine
 	var st := _engine.state
 	_match = MatchView.new()
@@ -710,6 +712,8 @@ func _check_mission_progress() -> void:
 	await _settle()
 	var modal := _match._gameover_modal
 	var report := modal._gameover_body.get_parsed_text()
+	var rival := str(DistilledNeuralAI.Personality.find_key(NetworkManager._student.personality)).capitalize()
+	_check("Your opponent was %s." % rival in report, "Debrief identifies the opponent behind Random")
 	_check(modal.visible and modal._gameover_stat_scrip.text == "+19"
 		and "Daily · Finish 2 matches   1/2" in report and "Weekly · Finish 10 matches   1/10" in report
 		and "Win 4 matches" not in report, "Debrief distinguishes partial progress from payments after a loss")

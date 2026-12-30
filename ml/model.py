@@ -271,7 +271,8 @@ def range_features(
     home = board[:, 18].argmax(1)
     away = board[:, 19].argmax(1)
     enemy = board[:, 28] > .5
-    reach = (board[:, 32] * 3).round().clamp_min(1)
+    # Indirect-only batteries in smoke have zero stationary reach.
+    reach = (board[:, 32] * 3).round().clamp_min(0)
     # Include nearby attackers before they step into HQ range.
     threat = enemy & (distances[home] <= reach.clamp_min(3))
     d = distances.unsqueeze(0)
@@ -296,17 +297,19 @@ def range_features(
     before = armed & moving
     radius = (actions[..., 37] * 3).round().clamp_min(1)
 
-    def position(index: torch.Tensor, active: torch.Tensor) -> torch.Tensor:
-        shot = active & (nearest.gather(1, index) <= radius)
+    def position(index: torch.Tensor, active: torch.Tensor, smoke: torch.Tensor) -> torch.Tensor:
+        # Smoke at one end of a move does not affect the other end.
+        effective = torch.where(smoke == 0, radius, smoke.clamp_min(0))
+        shot = active & (nearest.gather(1, index) <= effective)
         return torch.stack([
-            active & (distances[away[:, None], index] <= radius),
+            active & (distances[away[:, None], index] <= effective),
             shot & ~exposed.gather(1, index),
-            active & (nearest_threat.gather(1, index) <= radius),
+            active & (nearest_threat.gather(1, index) <= effective),
             shot,
             active & threat.any(1, keepdim=True) & (index == home[:, None]),
         ], dim=2).float()
 
-    change = position(dst, armed) - position(src, before)
+    change = position(dst, armed, actions[..., 50]) - position(src, before, actions[..., 51])
     start = distances[away[:, None], src]
     # Only push on the HQ from far away with siege or high-attack armies.
     press = before & ((start <= radius + 3) | (actions[..., 44] > 0) | (actions[..., 34] >= .65))

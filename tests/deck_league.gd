@@ -83,29 +83,38 @@ func _run() -> void:
 	var args := _parse_args()
 	_record_cards = args.has("record-cards")
 	var players := str(args.get("players", ""))
+	var style := str(args.get("personality", "strategist")).to_upper()
+	var rival := str(args.get("opponent-personality", style)).to_upper()
 	# Process uptime includes Godot startup. Check between completed games.
 	var budget_seconds := float(args.get("budget-seconds", 0))
 	_cdb = root.get_node("CardDB")
 	_cdb.ensure_loaded()
 	var batch = JSON.parse_string(FileAccess.get_file_as_string(args.get("jobs", "")))
 	if not batch is Dictionary or not batch.get("decks") is Array or not batch.get("jobs") is Array \
-			or players not in ["neural", "heuristic", "mixed"]:
+			or players not in ["neural", "heuristic", "mixed"] \
+			or not DistilledAI.Personality.has(style) or not DistilledAI.Personality.has(rival) \
+			or (players == "heuristic" and args.has("personality")) \
+			or (players != "neural" and args.has("opponent-personality")):
 		printerr("[FAIL] Invalid tournament input")
 		quit(1)
 		return
 	_decks = batch.decks
 	if players != "heuristic":
-		_student = DistilledAI.new(DistilledAI.DEFAULT_WEIGHTS_PATH)
-		if not _student.is_available():
+		_student = DistilledAI.new()
+		if players == "neural":
+			_opponent = DistilledAI.new() if rival != style or style == "RANDOM" else _student
+		if not _student.is_available() or (_opponent != null and not _opponent.is_available()):
 			printerr("[FAIL] Embedded model unavailable")
 			quit(1)
 			return
-		if players == "neural":
-			_opponent = _student
 	for row in batch.jobs:
 		if budget_seconds > 0 and Time.get_ticks_usec() >= budget_seconds * 1_000_000.0:
 			break
 		var seat := -1 if players == "heuristic" else int(row[5])
+		if _student != null:
+			_student.configure_personality(DistilledAI.Personality[style], int(row[2]))
+		if _opponent != null and _opponent != _student:
+			_opponent.configure_personality(DistilledAI.Personality[rival], int(row[2]) ^ 0x52495641)
 		var result := _play(row[1], int(row[2]), int(row[3]), int(row[4]), seat)
 		if result.is_empty():
 			printerr("[FAIL] Incomplete match ", row)
@@ -115,6 +124,11 @@ func _run() -> void:
 		result.erase("sequence")
 		game.id = int(row[0])
 		game.merge(result)
+		# Identify the actual pilots, including both rolls in a Random duel.
+		if style != "STRATEGIST" or rival != style:
+			game.personality = DistilledAI.Personality.find_key(_student.personality).to_lower()
+			if _opponent != null:
+				game.opponent_personality = DistilledAI.Personality.find_key(_opponent.personality).to_lower()
 		game.battles = _current.battles
 		game.clears = _current.clears
 		game.advances = _current.advances

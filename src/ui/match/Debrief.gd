@@ -158,7 +158,10 @@ func show_result(view: Dictionary) -> void:
 	var payout := int(reward.get("total_scrip", 0))
 	_gameover_stat_scrip.text = "+%d" % payout if payout > 0 else "0"
 
-	var report: Array[String] = ["[b]%s[/b]" % reason_raw.to_upper().replace("[", "[lb]"), ""]
+	var report: Array[String] = ["[b]%s[/b]" % reason_raw.to_upper().replace("[", "[lb]")]
+	if view.has("revealed_personality"):
+		report.append("Your opponent was [b]%s[/b]." % str(view.revealed_personality).capitalize().replace("[", "[lb]"))
+	report.append("")
 	if wtype == "forfeit" and not won:
 		report.append("Forfeiting ends the match without rewards or mission progress.")
 	elif reward.has("first_time"):

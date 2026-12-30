@@ -5,9 +5,20 @@ extends Control
 
 signal back_requested()
 
+const Personality = DistilledNeuralAI.Personality
+const PERSONALITY_HINTS := {
+	Personality.STRATEGIST: "Contests groves and looks for openings to strike your HQ.",
+	Personality.WARDEN: "Keeps troops at HQ when your forces close in.",
+	Personality.BLITZ: "Deploys forward and pushes for an early attack on your HQ.",
+	Personality.RANDOM: "Picks one style for the match. Find out which in the debrief.",
+}
+
 var _player_deck_opt: OptionButton
 var _ai_deck_opt: OptionButton
 var _ai_engine_opt: OptionButton
+var _personality_box: VBoxContainer
+var _personality_buttons: Dictionary[int, Button] = {}
+var _personality_hint: Label
 var _preset_opt: OptionButton
 var _clock_opt: OptionButton
 var _budget_opt: OptionButton
@@ -277,7 +288,7 @@ func _build_ui() -> void:
 	var solo_vb := VBoxContainer.new()
 	solo_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	solo_vb.size_flags_stretch_ratio = 1.0
-	solo_vb.add_theme_constant_override("separation", 12)
+	solo_vb.add_theme_constant_override("separation", 10)
 	solo_split.add_child(solo_vb)
 
 	var shdr_hb := HBoxContainer.new()
@@ -327,12 +338,13 @@ func _build_ui() -> void:
 	_ai_engine_opt.tooltip_text = "Neural AI uses the built-in model. Heuristic AI uses tactical rules."
 	if not OS.has_feature("web"):
 		_ai_engine_opt.add_item("LOCAL PYTORCH", NetworkManager.SoloAI.LOCAL_SERVER)
-		_ai_engine_opt.tooltip_text += "\nLocal PyTorch uses a teacher on localhost port 5577. If offline, the built-in model takes over."
+		_ai_engine_opt.tooltip_text += "\nLocal PyTorch uses a teacher on localhost port 5577. If offline, Strategist takes over."
 	_ai_engine_opt.item_selected.connect(func(idx: int):
 		NetworkManager.solo_ai = _ai_engine_opt.get_item_id(idx)
-		_refresh_briefing_widgets()
+		_refresh_personality()
 	)
 	ai_sel_hb.add_child(_ai_engine_opt)
+	_add_personalities(solo_vb)
 
 	# Side-by-Side Coalition Matchup Strip
 	var vs_panel := PanelContainer.new()
@@ -649,6 +661,52 @@ func _build_ui() -> void:
 	var chrome := GraphicChrome.new()
 	add_child(chrome)
 	_set_mode_tab("solo")
+
+
+func _add_personalities(parent: VBoxContainer) -> void:
+	_personality_box = VBoxContainer.new()
+	_personality_box.add_theme_constant_override("separation", 6)
+	parent.add_child(_personality_box)
+	var heading := Label.new()
+	heading.text = "AI PERSONALITY"
+	ThemePalette.style_expanded_label(heading, 8, ThemePalette.TEXT_MUTED, true)
+	_personality_box.add_child(heading)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	_personality_box.add_child(row)
+	var group := ButtonGroup.new()
+	for style in Personality.values():
+		var button := Button.new()
+		button.text = Personality.find_key(style)
+		button.tooltip_text = PERSONALITY_HINTS[style]
+		button.toggle_mode = true
+		button.button_group = group
+		button.custom_minimum_size.y = 48
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		ThemePalette.apply_button_theme(button, ThemePalette.SIGNAL_CYAN)
+		button.add_theme_font_size_override("font_size", 17)
+		button.add_theme_stylebox_override("hover", ThemePalette.make_button_style(ThemePalette.SIGNAL_CYAN))
+		button.add_theme_color_override("font_hover_color", ThemePalette.SIGNAL_CYAN)
+		button.add_theme_color_override("font_hover_pressed_color", ThemePalette.BG_CARBON)
+		button.pressed.connect(_select_personality.bind(style))
+		_personality_buttons[style] = button
+		row.add_child(button)
+	_personality_hint = Label.new()
+	_personality_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ThemePalette.style_grotesk_label(_personality_hint, 16, ThemePalette.BONE_WHITE)
+	_personality_box.add_child(_personality_hint)
+
+
+func _select_personality(style: int) -> void:
+	NetworkManager.solo_personality = style
+	_refresh_personality()
+
+
+func _refresh_personality() -> void:
+	_personality_box.visible = _ai_engine_opt.get_selected_id() == NetworkManager.SoloAI.NEURAL
+	var style := NetworkManager.solo_personality
+	_personality_buttons[style].button_pressed = true
+	_personality_hint.text = PERSONALITY_HINTS[style]
 
 
 func _set_mode_tab(mode_id: String) -> void:
@@ -998,6 +1056,7 @@ func refresh() -> void:
 
 	if _ai_engine_opt != null:
 		_ai_engine_opt.select(_ai_engine_opt.get_item_index(NetworkManager.solo_ai))
+		_refresh_personality()
 	_use_saved_budget()
 	_update_lobby_ui()
 
@@ -1021,6 +1080,7 @@ func _on_launch_solo() -> void:
 		"deck_budget": WardeckValidator.BUDGETS[_budget_opt.selected],
 		"clock_seconds": _clock_vals[_clock_opt.selected],
 		"solo_ai": _ai_engine_opt.get_selected_id(),
+		"solo_personality": NetworkManager.solo_personality,
 	}
 	var res := NetworkManager.start_solo_match(pdeck, aideck, cfg)
 	if not res["ok"]:

@@ -75,7 +75,8 @@ static func _build_grid(engine: MatchEngine, view: Dictionary, player_idx: int) 
 	var supplied := engine.compute_supplied_hexes(player_idx, view)
 	var me: Dictionary = view["players"][player_idx]
 	var my_hq_key := str(me.get("hq_key", ""))
-	var nominal_enemy_hq := HexMath.key(Vector2i(width - 2, height / 2) if player_idx == 0 else Vector2i(1, height / 2))
+	# Exactly one target, including on custom maps with a discovered HQ.
+	var enemy_hq_key := HexMath.key(FogOfWar.estimated_enemy_hq(view, player_idx))
 	var plane := GRID_H * GRID_W
 
 	# Index visible armies by tile_key
@@ -127,7 +128,7 @@ static func _build_grid(engine: MatchEngine, view: Dictionary, player_idx: int) 
 			grid[17 * plane + cell] = 1.0
 		if k == my_hq_key:
 			grid[18 * plane + cell] = 1.0
-		if k == nominal_enemy_hq:
+		if k == enemy_hq_key:
 			grid[19 * plane + cell] = 1.0
 
 		var fac: Dictionary = t.get("facility", {})
@@ -148,8 +149,6 @@ static func _build_grid(engine: MatchEngine, view: Dictionary, player_idx: int) 
 			grid[25 * plane + cell] = float(int(fac.get("hp", mhp))) / float(mhp)
 			if int(fac.get("disabled_rounds", 0)) > 0:
 				grid[26 * plane + cell] = 1.0
-			if str(fac.get("card_type", "")) == "hq" and fown == enemy_idx:
-				grid[19 * plane + cell] = 1.0
 
 		if armies_by_key.has(k):
 			var a: Dictionary = armies_by_key[k]
@@ -191,11 +190,15 @@ static func _build_grid(engine: MatchEngine, view: Dictionary, player_idx: int) 
 			grid[29 * plane + cell] = float(atk) / 6.0
 			grid[30 * plane + cell] = float(def) / 6.0
 			grid[31 * plane + cell] = float(hp) / 8.0
+			# Stationary reach. Smoke blocks indirect fire and all direct
+			# shots beyond the adjacent hex, including shots from aircraft.
+			if MatchEngine.is_tile_smoked(t):
+				max_rng = mini(1, MatchEngine.get_army_direct_range(a))
 			grid[32 * plane + cell] = float(max_rng) / 3.0
 			if aown == player_idx:
 				if not bool(a.get("moved_this_round", false)) and not bool(a.get("unloaded_this_round", false)) and str(a.get("committed_to", "")) == "":
 					grid[34 * plane + cell] = 1.0
-				if str(a.get("committed_to", "")) == "":
+				if MatchEngine.army_attack_available(a) and max_rng > 0:
 					grid[35 * plane + cell] = 1.0
 			if bool(a.get("stealthed", false)):
 				grid[36 * plane + cell] = 1.0

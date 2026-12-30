@@ -6,13 +6,63 @@
 | --- | --- | --- |
 | **Neural AI** (default) | Desktop and web | [Godot inference](../src/ai/DistilledNeuralAI.gd) reads the bundled [quantized student](../data/neural_student.jmnet) offline. |
 | **Heuristic AI** | Desktop and web | SkirmishAI applies tactical rules. It also handles decisions when neural inference is unavailable. |
-| **Local PyTorch** | Desktop only | [NetworkManager](../src/net/NetworkManager.gd) checks for a teacher on `127.0.0.1:5577` when the match starts. If the server is unavailable, the embedded student takes over. |
+| **Local PyTorch** | Desktop only | [NetworkManager](../src/net/NetworkManager.gd) checks for a teacher on `127.0.0.1:5577` when the match starts. If the server is unavailable, Strategist takes over. |
+
+## Solo personalities
+
+The three Neural AI opponents in v0.11.3 share one quantized student, one set of legal orders and the same fog of war. Their differences come from scoring positions. Selecting a style leaves the Wardeck, starting resources and dice alone.
+
+- **Strategist** uses the trained scores unchanged. This is the default and the reference for PyTorch comparisons.
+- **Warden** doubles the value of occupying its own HQ when an enemy is visible within three hexes or within that enemy's firing range. Moving off the HQ gives up the same bonus.
+- **Blitz** values closing on the enemy HQ at 2.25 per hex, up to three hexes per move, even for light units. It gives 50% more weight to bringing the HQ into range. Armed deployments and unloads gain 1.5 plus up to three points for forward placement.
+- **Random** picks once from those three using a separate generator seeded from the match. Combat and logs keep the choice hidden until the debrief.
+
+### Matched games
+
+Each pilot faced SkirmishAI with both sides using identical lists. We played [five starters](../data/starter_decks.json) followed by [twelve playbook lists](../tools/playbook.json) on Blitz, Standard and Campaign, switching seats on each deal. With zero-based map and deck indices, the seed was `1806000000 + 100000 * map + 200 * deck`. Each column covers the same 102 games.
+
+| Outcome | Strategist | Warden | Blitz |
+| --- | ---: | ---: | ---: |
+| Wins | 54 | 60 | 60 |
+| Own HQ destroyed | 18 | 11 | 14 |
+| Games attacking the enemy HQ by round five | 3 | 3 | 19 |
+| Battles at the enemy HQ across all rounds | 21 | 22 | 73 |
+| Victories by destroying the enemy HQ | 1 | 1 | 2 |
+
+Blitz put pressure on the HQ much earlier. Grove points still decided most games. One deal per map and deck, played from both seats, gives a useful check on behaviour and limited evidence about relative strength. The [deck league](../README.md#parallel-deck-testing) can run additional mirrored comparisons.
 
 ## Alternating orders
 
 Players alternate single orders. The bid winner opens Operations. Two consecutive passes close Operations or Attacks, and the first passer opens the next phase. The heuristic and neural policies both use [the engine’s legal orders](../src/core/OrderOptions.gd). Auto Pass is a local control for human commanders.
 
 Observation version 2 encodes the active order phase, the initiative winner, the opponent’s pass and smoke. The layout changed even though the tensor sizes stayed the same. Generate new demonstration shards and retrain both networks. The worker, inference server and embedded model loader reject incompatible data.
+
+## Mechanics checks since v0.11.2
+
+The embedded weights and v2 tensor sizes are unchanged. The inputs now distinguish equipment bonuses, reinforcement troops, damage to both sides and supply rewards. The price of a free order is zero. Recovery decisions use the acting player’s discard pile. The opponent’s discard stays private even when a recovery card can search it at resolution.
+
+Both AIs and the player must discover a resource node before building a Collector. Control tests gave Bastion Aurelia one affordable Collector and no other cards on seeds 0–39 for each map. Before the visibility fix, 114 of those 120 openings gave the AIs at least one site hidden from the player. The heuristic chose one in 73 openings and the student in 44. The corrected version offered none. A previously discovered node remains available when sight is lost.
+
+Grid channel 32 represents stationary range under smoke. Channel 35 excludes armies that spent their attack on a smoke shell or cloaking. For moves, deployments and unloads, action slots 50 and 51 describe smoke at the destination and origin. Zero keeps normal reach, +1 allows adjacent direct fire and −1 blocks an indirect-only weapon. Other order types use these slots for their own attributes. Python and Godot apply the same projection. Actual attack orders go through the engine’s line-of-sight and joint return-fire checks.
+
+Regenerate demonstrations before further training. Older v2 shards still load and lack these distinctions. A distinct input lets a new model learn a difference. The current weights may still undervalue that input.
+
+### Mechanics seen in full matches
+
+The two neural seats played 165 self-play games on 330 generated lists, then 108 more on 14 specialist lists selected to exercise infrequent mechanics. Every deck passed the 200-point validator. The same model controlled both seats, with no forced plays.
+
+| Observed at least once | Broad sample | Including specialist decks |
+| --- | ---: | ---: |
+| Cards played from hand | 325 / 335 | 335 / 335 |
+| HQs used at setup | 15 / 15 | 15 / 15 |
+| Printed abilities | 52 / 56 | 56 / 56 |
+| Resolved effect types | 25 / 26 | 26 / 26 |
+| Non-HQ facility types built | 10 / 10 | 10 / 10 |
+| AI order categories chosen | 25 / 25 | 25 / 25 |
+
+The 273 games covered 80,208 decisions and 8,605 plays of printed cards. Plays include countered cards. Passive abilities count when their rule or bonus calculation ran. The focused games establish coverage and should be excluded from estimates of normal play frequency. River Landing appeared in 19 games. Combat withdrawal and Tech Cache each appeared in one. The independent [mechanics test](../tests/test_ai_mechanics.gd) exercises all 335 cards even when the model declines to use one.
+
+Only four of these games ended in HQ destruction. In 46 games the AI could smoke its own HQ against a visible ranged threat. It never chose that target, and none of the threatened HQs fell that round. Use aggressive opponents and examples where racing for points wins when training HQ defense. Keep these test deals out of future training data.
 
 ## v0.11.2 Solo decks
 
@@ -193,10 +243,15 @@ weights="$PWD/data/neural_student.jmnet"
 dump="$PWD/ml/runs/student-decision.bin"
 "$GODOT" --headless --path . --script tests/test_student_parity.gd -- \
   --weights="$weights" --dump-parity="$dump"
+"$GODOT" --headless --path . --script tests/test_ai_mechanics.gd -- \
+  --weights="$weights" --dump-parity="$PWD/ml/runs/mechanics.bin"
+cat ml/runs/mechanics.bin >> "$dump"
 python ml/check_student.py "$dump" --weights "$weights"
 ```
 
 The Godot test plays a fixed-seed match and saves the first nontrivial decision in each phase. It also samples a later move with an enemy in sight when available. Godot multiplies four rows at a time with `Vector4` and `Projection`, so its rounding order differs from PyTorch's. [The Python check](check_student.py) loads the same quantized weights and checks every score against a reference that accumulates the linear layers in double precision. It also compares action probabilities with the float32 model. Both PyTorch runs must agree with Godot on the value estimate and pick exactly the same action.
+
+The second dump adds legal positions for every hand card, both combat roles, custom HQ locations and smoke. Set `weights` to a candidate export to test that same model in both dumps without replacing the bundled student. Add `--details` to the mechanics command for the IDs chosen freely, tested separately and used as HQs. A card offered in isolation can still be passed over in normal play.
 
 To check WebAssembly, [build and serve the site](../README.md#build-the-website) and run the commands below with Playwright and Chromium installed. The first page loads an isolated test pack into the site's WebAssembly engine. It replays the native decisions above, checks the scores, move and position value, then closes. The remaining browser tests load the actual game. The test pack stays outside the published site.
 

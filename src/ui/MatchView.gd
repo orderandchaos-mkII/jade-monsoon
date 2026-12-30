@@ -1227,7 +1227,7 @@ func _on_hand_card_clicked(card: Dictionary, idx: int) -> void:
 		elif ct == "tech" and not MatchEngine.can_attach_tech(view, viewer):
 			_show_toast("A second Tech this round needs a Lab or Scientist.")
 		elif card.get("facility_kind") == "collector":
-			_show_toast("A collector needs an open, supplied resource node.")
+			_show_toast("Scout an open resource node within supply range to place a collector.")
 		elif ct == "facility" and MatchEngine.is_fob_kind(str(card.get("facility_kind", ""))):
 			_show_toast("Build beside a friendly unit at least two hexes from HQ.")
 		else:
@@ -1546,12 +1546,10 @@ func _highlight_army_moves(army_id: String) -> void:
 				for pos in HexMath.hexes_in_radius(start, max_rng, width, height):
 					if not indirect_only or HexMath.distance(start, pos) >= MatchEngine.ARTILLERY_MIN_RANGE:
 						_board.range_highlights[HexMath.key(pos)] = true
-			var flying := MatchEngine.is_flying_army(army)
 			for key in view.get("order_options", {}).get("attacks", {}).get(army_id, {}):
-				var target: Dictionary = tiles[key]
 				var defender: Dictionary = view.armies.get(_find_view_army_at(key, enemy), {})
 				var distance := HexMath.distance(start, HexMath.parse_key(key))
-				var outranged := MatchEngine.defender_is_outranged(defender, target.facility, target.enclave, distance, flying)
+				var outranged := MatchEngine.assault_is_outranged(view, army, key, defender)
 				_board.attack_highlights[key] = {"distance": distance, "outranged": outranged}
 		_board.queue_redraw()
 		return

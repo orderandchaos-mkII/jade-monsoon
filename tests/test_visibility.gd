@@ -20,6 +20,8 @@ func _run() -> void:
 	_test_battle_order()
 	_test_visibility_history()
 	_test_move_rejection()
+	_test_hidden_targets()
+	_test_collector_scouting()
 	_test_simulation_sight()
 	_test_supply()
 	_test_stealth_and_covert()
@@ -35,6 +37,8 @@ func _run() -> void:
 	_test_silo_and_stealth()
 	_test_ai_policy()
 	_test_artillery_choice()
+	_test_joint_return_fire()
+	_test_private_discard()
 	_test_hero_abilities()
 	_test_combat_cards()
 	_test_card_strikes()
@@ -249,6 +253,73 @@ func _test_move_rejection() -> void:
 	move.target_key = "3,4"
 	_check(not game.execute_action(0, move).ok and game.state.armies[mover].x == 2,
 		"Movement cannot enter a nearby enemy position")
+
+
+func _test_hidden_targets() -> void:
+	var game := _game(0)
+	var me: Dictionary = game.state.players[0]
+	me.hand = [_db.get_card("riv_grunts"), _db.get_card("merc_event_smoke")]
+	var key := "9,4"
+	var tile: Dictionary = game.state.map.tiles[key]
+	var deploy := {"type": "DEPLOY_CARD", "card_index": 0, "target_key": key}
+	var bribe := {"type": "BRIBE_ENCLAVE", "target_key": key}
+	var smoke := {"type": "SMOKE_HEX", "card_index": 1, "target_key": key}
+	var empty := game.execute_action(0, deploy)
+	var no_enclave := game.execute_action(0, bribe)
+	var no_smoke := game.execute_action(0, smoke)
+	var enemy := _place(game, 1, key, "riv_grunts")
+	_check(not empty.ok and game.execute_action(0, deploy) == empty, "Invalid deployment conceals unseen troops")
+	game.state.armies.erase(enemy)
+	tile.enclave = MapGenerator.NEUTRAL_ENCLAVES[0].duplicate(true)
+	_check(not no_enclave.ok and game.execute_action(0, bribe) == no_enclave
+		and game.execute_action(0, deploy) == empty, "A distant order cannot identify a hidden enclave")
+	tile.enclave = {}
+	tile.smoke = {"owner": 1, "expires_round": game.state.round}
+	_check(not no_smoke.ok and game.execute_action(0, smoke) == no_smoke, "Unexplored smoke stays hidden")
+	tile.smoke = {}
+	var aid := _place(game, 0, "7,4", "kur_ghost")
+	var facility := game._instantiate_entity(_db.get_card("myc_lab"), 1)
+	facility.stealth = 10
+	for op in ["spy", "sabotage"]:
+		var order := {"type": "COVERT_OP", "op": op, "army_id": aid, "target_key": key}
+		var missing := game.execute_action(0, order)
+		tile.facility = facility
+		_check(not missing.ok and game.execute_action(0, order) == missing, "Hidden facility stays private on " + op)
+		tile.facility = {}
+
+
+func _test_collector_scouting() -> void:
+	for seat in [0, 1]:
+		var game := _game(seat)
+		var me: Dictionary = game.state.players[seat]
+		me.hand = [_db.get_card("sol_collector")]
+		me.drew_this_round = true
+		var tiles: Dictionary = game.state.map.tiles
+		for tile in tiles.values():
+			tile.resource = {}
+		# Aurelia supplies one hex beyond its vision. Groves are marked from
+		# orbit, but even their resource node must first be surveyed.
+		tiles[me.hq_key].facility = game._instantiate_entity(_db.get_card("sol_hq"), seat)
+		var key := "6,4"
+		me.explored.erase(key)
+		var build := {"type": "DEPLOY_CARD", "card_index": 0, "target_key": key}
+		var empty := game.execute_action(seat, build)
+		tiles[key].resource = {"type": "resin", "yield": 2}
+		var view := game.get_view_for_player(seat)
+		_check(game.compute_supplied_hexes(seat).has(key) and view.map.tiles[key].fog == "unexplored"
+			and not view.order_options.cards.has("sol_collector"), "An unseen node cannot light up the collector card")
+		_check(not ActionEnumerator.enumerate(game, seat).actions.has(build)
+			and SkirmishAI.choose_next_action(game, seat) != build, "Neither AI locates an undiscovered node")
+		_check(not empty.ok and empty == game.execute_action(seat, build), "Blind building cannot reveal a node")
+		var army := _place(game, seat, key, "riv_grunts")
+		_check(ActionEnumerator.enumerate(game, seat).actions.has(build), "A new sighting immediately enables construction")
+		game._refresh_explored(seat)
+		game.state.armies.erase(army)
+		view = game.get_view_for_player(seat)
+		_check(view.map.tiles[key].fog == "explored" and view.order_options.cards.has("sol_collector")
+			and ActionEnumerator.enumerate(game, seat).actions.has(build) and SkirmishAI.choose_next_action(game, seat) == build,
+			"A surveyed resource stays available under fog")
+		_play(game, seat, build)
 
 
 func _test_simulation_sight() -> void:
@@ -849,6 +920,55 @@ func _test_artillery_choice() -> void:
 	view = game.get_view_for_player(0, false)
 	_check(game.attack_targets(0, gun, view).has("8,4") and DistilledNeuralAI._select_order(game, 0, view, orders, scores) == shell,
 		"An optional shot at an enclave does not preempt smoke")
+
+
+func _test_joint_return_fire() -> void:
+	var game := _game(0, "attacks")
+	var mortar := _place(game, 1, "7,4", "riv_puff_mortar")
+	var close := _place(game, 0, "6,4", "riv_grunts")
+	var ground := _place(game, 0, "5,4", "sol_fusiliers")
+	var aircraft := _place(game, 0, "9,4", "riv_huey")
+	var distant := _place(game, 0, "2,4", "sol_howitzer")
+	# The mortar has a 2–4 hex firing band. A formation is exposed if
+	# at least one ground attacker actually falls in that band.
+	for attackers in [[close, ground], [ground, close], [aircraft, distant], [distant, aircraft]]:
+		var combat := CombatResolver.start_combat(game.state, 0, 1, attackers, "7,4", {}, game.rng)
+		var exposed: bool = attackers.has(ground)
+		_check(combat.def_outranged != exposed, "Return fire checks each member of a joint assault")
+		game.state.contested_battles.clear()
+		var first: Dictionary = game.state.armies[attackers[0]]
+		game._stage_contested_battle(0, 1, first.id, HexMath.key(Vector2i(first.x, first.y)), "7,4")
+		var view := game.get_view_for_player(0, false)
+		_check(MatchEngine.assault_is_outranged(view, view.armies[attackers[1]], "7,4", view.armies[mortar])
+			== combat.def_outranged, "Joint attack preview agrees with resolution")
+		var orders: Array[Dictionary] = [{"type": "STAGE_ATTACK", "army_id": attackers[1], "target_key": "7,4"}]
+		var encoded := ActionEnumerator.encode(0, view, orders)
+		_check(encoded.feats[67] == float(combat.def_outranged), "Neural standoff input agrees with resolution")
+		combat.stage = "post_roll"
+		combat.att_roll = {"rolls": [1]}
+		combat.def_roll = {"rolls": [3]}
+		CombatResolver._recalc_tentative_damage(combat)
+		_check(combat.dmg_breakdown.def_counters == int(exposed), "Only reachable attackers enable weapon counters")
+
+
+func _test_private_discard() -> void:
+	var game := _game(0)
+	var me: Dictionary = game.state.players[0]
+	me.hand = [_db.get_card("myc_event_necrobloom")]
+	var before := ActionEnumerator.enumerate(game, 0)
+	var order := SkirmishAI.choose_next_action(game, 0)
+	game.state.players[1].discard.append(_db.get_card("riv_grunts"))
+	var after := ActionEnumerator.enumerate(game, 0)
+	_check(before.feats == after.feats, "Private enemy discards cannot change neural salvage features")
+	_check(SkirmishAI.choose_next_action(game, 0) == order, "Private enemy discards cannot change heuristic salvage")
+	me.discard.append(_db.get_card("riv_grunts"))
+	_check(ActionEnumerator.enumerate(game, 0).feats != before.feats, "Own discard is available for salvage planning")
+	while me.hand.size() < me.hand_limit:
+		me.hand.append(_db.get_card("sol_tactic_salvo"))
+	var salvage := SkirmishAI.choose_next_action(game, 0)
+	_check(salvage.type == "PLAY_OPERATION", "Playing recovery frees a slot even at the hand limit")
+	_play(game, 0, salvage)
+	_check(me.hand.size() == me.hand_limit and me.hand.back().id == "riv_grunts", "Salvage returns a unit to the freed slot")
 
 
 func _test_ai_policy() -> void:

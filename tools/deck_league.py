@@ -36,6 +36,7 @@ else:
 
 ROOT = Path(__file__).resolve().parents[1]
 MAPS = ("blitz", "standard", "campaign")
+PERSONALITIES = ("strategist", "warden", "blitz", "random")
 # Use different priorities within a fixed unit count and a playable opening curve.
 STYLES = {
     "Siege": {"siege", "breakthrough", "defoliate", "defoliate_barrage", "air_strike"},
@@ -247,7 +248,7 @@ def check_roster(decks):
 class Schedule:
     """Circle method with random access so a million-game run needs no job list."""
 
-    def __init__(self, count, rounds, seed, maps, players, mirrored):
+    def __init__(self, count, rounds, seed, maps, players, mirrored, different_styles=False):
         if count % 2 or not 0 < rounds < count:
             raise ValueError("Use an even deck count and 1 to deck count minus 1 rounds.")
         if maps == "sweep" and rounds != 1:
@@ -258,10 +259,11 @@ class Schedule:
         self.seed = seed
         self.maps = maps
         self.players = players
-        self.legs = (4 if players == "mixed" else 2) if mirrored else 1
+        self.different_pilots = players == "mixed" or different_styles
+        self.legs = (4 if self.different_pilots else 2) if mirrored else 1
         self.per_pair = self.legs * (len(MAPS) if maps == "all" else 1)
         self.stride = len(MAPS) if maps == "rotate" else 1
-        self.roles = self._mixed_roles() if players == "mixed" and not mirrored and maps != "sweep" else None
+        self.roles = self._mixed_roles() if self.different_pilots and not mirrored and maps != "sweep" else None
         self.rounds = rounds
         self.pairs = count // 2 * rounds
         # Godot parses JSON numbers as doubles.
@@ -311,7 +313,7 @@ class Schedule:
         if self.maps == "sweep":
             # Consecutive entries were designed as a pair. Seats are already
             # randomized. Alternate the neural seat independently on each map.
-            if self.players == "mixed" and self.legs == 1:
+            if self.different_pilots and self.legs == 1:
                 seat = (pair // len(MAPS)) % 2
             a = pair * 2 + leg % 2
             return [index, MAPS[pair % len(MAPS)], self.seed + index - leg, a, a ^ 1, seat]
@@ -463,7 +465,8 @@ def worker_lines(stream, stop, stall_seconds):
         yield line
 
 
-def run_batch(godot, decks, jobs, players, deadline, write, stop, stall_seconds=600, record_cards=False):
+def run_batch(godot, decks, jobs, players, deadline, write, stop, stall_seconds=600, record_cards=False,
+              personality=None, opponent_personality=None):
     with tempfile.TemporaryDirectory(prefix="jm-league-") as work:
         folder = Path(work)
         batch_file = folder / "jobs.json"
@@ -472,6 +475,10 @@ def run_batch(godot, decks, jobs, players, deadline, write, stop, stall_seconds=
         cmd = [godot, "--headless", "--path", str(ROOT), "--log-file", str(folder / "godot.log"),
                "--script", "res://tests/deck_league.gd", "--", f"--jobs={batch_file}",
                f"--players={players}"]
+        if personality:
+            cmd.append(f"--personality={personality}")
+        if opponent_personality:
+            cmd.append(f"--opponent-personality={opponent_personality}")
         if deadline:
             # Python and Godot use different clock origins. Pass a duration
             # so neither process depends on adjustments to the system clock.
@@ -541,7 +548,8 @@ def play(args, jobs, done, decks, result_file, deadline=0):
                         if not batch:
                             break
                         running.add(pool.submit(run_batch, args.godot, decks, batch, args.players,
-                                                deadline, write, stop, args.stall_seconds, args.record_cards))
+                                                deadline, write, stop, args.stall_seconds, args.record_cards,
+                                                args.personality, args.opponent_personality))
                     if not running:
                         break
                     finished, running = wait(running, return_when=FIRST_COMPLETED)
@@ -556,7 +564,9 @@ def play(args, jobs, done, decks, result_file, deadline=0):
 
 
 def controller(players, row, seat):
-    return "neural" if players == "neural" or row["seat"] == seat else "heuristic"
+    if row["seat"] == seat:
+        return row.get("personality", "neural")
+    return row.get("opponent_personality", "neural") if players == "neural" else "heuristic"
 
 
 def record_usage(totals, decks, players, row):
@@ -700,7 +710,11 @@ def main():
     parser.add_argument("--rounds", type=int, help="Different opponents per Wardeck (default 12)")
     parser.add_argument("--maps", choices=("rotate", "all", *MAPS), help="Map selection (default rotate)")
     parser.add_argument("--players", choices=("heuristic", "neural", "mixed"), default="heuristic")
-    parser.add_argument("--mirrored", action="store_true", help="Swap seats. Mixed also swaps which AI controls each deck.")
+    parser.add_argument("--personality", choices=PERSONALITIES, help="Neural play style (default strategist)")
+    parser.add_argument("--opponent-personality", choices=PERSONALITIES,
+                        help="With two neural players, use this style for the other seat (default same)")
+    parser.add_argument("--mirrored", action="store_true",
+                        help="Swap seats. Different AIs or styles also swap which one controls each deck.")
     parser.add_argument("--record-cards", action="store_true", help="Record opening hands, cards played and cards left in the deck")
     parser.add_argument("--godot", default=shutil.which("godot"))
     source = parser.add_mutually_exclusive_group()
@@ -712,6 +726,10 @@ def main():
     parser.add_argument("--pairs", type=int, help="Number of sweep pairings. With --sweep full, extend to 1,471,635.")
     parser.add_argument("--varied", action="store_true", help="Vary deck size (30–45) and card mix across styles")
     args = parser.parse_args()
+    if args.personality and args.players == "heuristic":
+        parser.error("--personality requires --players mixed or neural.")
+    if args.opponent_personality and args.players != "neural":
+        parser.error("--opponent-personality requires --players neural.")
     if args.sweep and (args.maps or args.rounds is not None or args.varied):
         parser.error("A sweep sets its own rounds, maps and deck sizes.")
     if args.pairs is not None and not args.sweep:
@@ -737,12 +755,17 @@ def main():
 
 def run_tournament(args, parser, started):
     """Count new completions across blocks, excluding results loaded on resume."""
+    # Counterplay also calls this entry point with the default pilots.
+    args.personality = getattr(args, "personality", None) or ("strategist" if args.players != "heuristic" else None)
+    args.opponent_personality = getattr(args, "opponent_personality", None) or (
+        args.personality if args.players == "neural" else None)
     deadline = started + args.minutes * 60 if args.minutes else 0
     out = args.output.resolve()
     out.mkdir(parents=True, exist_ok=True)
     version = subprocess.check_output([args.godot, "--version"], text=True).strip()
     settings = {"game": fingerprint(), "godot": version, "seed": args.seed, "maps": args.maps, "record_cards": args.record_cards,
-                "players": args.players, "mirrored": args.mirrored, "rounds": args.rounds, "sweep": args.sweep}
+                "players": args.players, "mirrored": args.mirrored, "rounds": args.rounds, "sweep": args.sweep,
+                "personality": args.personality, "opponent_personality": args.opponent_personality}
     if args.pairs is None:
         _, _, played = run_schedule(args, parser, out, settings, deadline=deadline)
         return played
@@ -834,7 +857,8 @@ def run_schedule(args, parser, out, settings, fixtures=None, deadline=0):
             decks = json.loads(args.roster.read_bytes()) if args.roster else make_roster(args.cycles, seed, args.varied)
             roster = json.dumps(decks, separators=(",", ":")).encode()
         coverage = saved["cards"] if saved and args.sweep else check_roster(decks)
-        jobs = Schedule(len(decks), args.rounds, seed, args.maps, args.players, args.mirrored)
+        different_styles = args.players == "neural" and args.personality != args.opponent_personality
+        jobs = Schedule(len(decks), args.rounds, seed, args.maps, args.players, args.mirrored, different_styles)
         settings.update(games=len(jobs), cards=coverage, roster=hashlib.sha256(roster).hexdigest())
         if saved:
             if saved != settings or (not args.sweep and roster_file.read_bytes() != roster):

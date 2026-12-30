@@ -44,7 +44,7 @@ static func enumerate(engine: MatchEngine, player_idx: int, view: Dictionary = {
 	##   "coords": PackedInt32Array (len = N * 4, [src_gx, src_gy, tgt_gx, tgt_gy] or -1),
 	## }
 	var v: Dictionary = view if not view.is_empty() else engine.get_view_for_player(player_idx, false)
-	return encode(engine, player_idx, v, choices(engine, player_idx, v))
+	return encode(player_idx, v, choices(engine, player_idx, v))
 
 
 static func choices(engine: MatchEngine, player_idx: int, v: Dictionary) -> Array[Dictionary]:
@@ -64,7 +64,7 @@ static func choices(engine: MatchEngine, player_idx: int, v: Dictionary) -> Arra
 	return actions
 
 
-static func encode(engine: MatchEngine, player_idx: int, v: Dictionary, actions: Array[Dictionary]) -> Dictionary:
+static func encode(player_idx: int, v: Dictionary, actions: Array[Dictionary]) -> Dictionary:
 	var n := actions.size()
 	var feats := PackedFloat32Array()
 	feats.resize(n * ACTION_DIM)
@@ -75,7 +75,7 @@ static func encode(engine: MatchEngine, player_idx: int, v: Dictionary, actions:
 
 	var ctx := _build_featurize_context(v, player_idx)
 	for i in range(n):
-		_featurize_action(engine, v, player_idx, ctx, actions[i], feats, i * ACTION_DIM, coords, i * COORD_DIM)
+		_featurize_action(v, player_idx, ctx, actions[i], feats, i * ACTION_DIM, coords, i * COORD_DIM)
 
 	return {
 		"actions": actions,
@@ -269,12 +269,14 @@ static func _build_featurize_context(view: Dictionary, player_idx: int) -> Dicti
 		var k := HexMath.key(Vector2i(int(a["x"]), int(a["y"])))
 		vis_army_by_key["%d:%s" % [int(a["owner"]), k]] = a
 
-	# Check whether my HQ has a visible threat within dist 2
+	# Keep the close perimeter warning and include visible long-range fire.
 	var hq_threatened := false
 	for a in view.get("armies", {}).values():
 		if int(a["owner"]) == enemy_idx and HexMath.distance(Vector2i(int(a["x"]), int(a["y"])), my_hq_pos) <= 2:
 			hq_threatened = true
 			break
+	if not hq_threatened and view.get("phase") == "action" and view.get("order_phase") == "operations":
+		hq_threatened = OrderOptions.hq_under_ranged_threat(view, player_idx)
 
 	return {
 		"width": width,
@@ -290,7 +292,6 @@ static func _build_featurize_context(view: Dictionary, player_idx: int) -> Dicti
 
 
 static func _featurize_action(
-	engine: MatchEngine,
 	view: Dictionary,
 	player_idx: int,
 	ctx: Dictionary,
@@ -353,7 +354,6 @@ static func _featurize_action(
 				var ci := int(act.get("card_index", -1))
 				if ci >= 0 and ci < hand.size():
 					card = hand[ci]
-					_encode_combat_card_details(card, feats, off)
 
 		"PASS":
 			feats[off + VERB_PASS] = 1.0
@@ -365,7 +365,7 @@ static func _featurize_action(
 
 		"DEVELOP_TACTIC":
 			feats[off + VERB_DEVELOP_TACTIC] = 1.0
-			feats[off + 32] = 1.0 / 5.0
+			feats[off + 32] = float(MatchEngine.development_cost(me)) / 5.0
 			return
 
 		"CONVERT_RESOURCE":
@@ -411,7 +411,7 @@ static func _featurize_action(
 				elif et_op == "reanimate_husk":
 					feats[off + 59] = 1.0
 				if et_op in ["salvage_unit", "salvage_hero", "reanimate_husk"]:
-					feats[off + 67] = 1.0 if SkirmishAI._has_eligible_salvage(engine, player_idx, et_op) else -1.0
+					feats[off + 67] = 1.0 if SkirmishAI.has_known_salvage(me.discard, et_op) else -1.0
 
 		"DEPLOY_CARD":
 			var ci_d := int(act.get("card_index", -1))
@@ -468,14 +468,8 @@ static func _featurize_action(
 			if ctx["contested_map"].has(tgt_key):
 				feats[off + 66] = 1.0
 			if src_key != "" and tgt_key != "":
-				var att_d := HexMath.distance(HexMath.parse_key(src_key), HexMath.parse_key(tgt_key))
-				var ea_sa: Dictionary = ctx["vis_army_by_key"].get("%d:%s" % [enemy_idx, tgt_key], {})
-				var vt_sa: Dictionary = tiles.get(tgt_key, {})
-				var vf_sa: Dictionary = vt_sa.get("facility", {})
-				var ef_sa: Dictionary = vf_sa if (not vf_sa.is_empty() and int(vf_sa.get("owner", -1)) == enemy_idx) else {}
-				var enc_sa: Dictionary = vt_sa.get("enclave", {})
-				var att_fly_sa: bool = (not army.is_empty()) and MatchEngine.is_flying_army(army)
-				if MatchEngine.defender_is_outranged(ea_sa, ef_sa, enc_sa, att_d, att_fly_sa):
+				var defender: Dictionary = ctx.vis_army_by_key.get("%d:%s" % [enemy_idx, tgt_key], {})
+				if MatchEngine.assault_is_outranged(view, army, tgt_key, defender):
 					feats[off + 67] = 1.0
 
 		"UNLOAD_CARGO":
@@ -514,7 +508,9 @@ static func _featurize_action(
 			if armies.has(aid_c):
 				army = armies[aid_c]
 				src_key = HexMath.key(Vector2i(int(army["x"]), int(army["y"])))
-			feats[off + 31] = 1.0 / 5.0
+			if not ctx.has("covert_cost"):
+				ctx.covert_cost = MatchEngine.covert_cost(view, player_idx)
+			feats[off + 31] = float(ctx.covert_cost) / 5.0
 			var op := str(act.get("op", ""))
 			if op == "assassinate":
 				feats[off + 67] = 1.0
@@ -565,8 +561,23 @@ static func _featurize_action(
 			for ri in range(4):
 				feats[off + 29 + ri] = float(int(cost_c.get(RES_KEYS[ri], 0))) / 5.0
 		_encode_entity_stats_and_flags(card, feats, off)
+		if atype == "COMBAT_RESPONSE":
+			_encode_combat_card_details(card, view.combat, feats, off)
 	elif not army.is_empty():
 		_encode_army_stats_and_flags(army, feats, off)
+
+	# For mobile orders only, 50/51 describe smoke at destination/origin.
+	# +1 retains adjacent direct fire, -1 blocks an indirect-only weapon.
+	if atype == "MOVE_ARMY" or atype == "UNLOAD_CARGO" or (atype == "DEPLOY_CARD" and card.get("card_type") in ["unit", "hero"]):
+		var into_smoke := MatchEngine.is_tile_smoked(tiles.get(tgt_key, {}))
+		var from_smoke := atype == "MOVE_ARMY" and MatchEngine.is_tile_smoked(tiles.get(src_key, {}))
+		if into_smoke or from_smoke:
+			var direct := MatchEngine.get_army_direct_range(army) > 0 if atype == "MOVE_ARMY" else not MatchEngine.is_indirect_artillery_unit(card)
+			var limit := 1.0 if direct else -1.0
+			if into_smoke:
+				feats[off + 50] = limit
+			if from_smoke:
+				feats[off + 51] = limit
 
 	# Encode canonical coordinates (both normalized floats and integer spatial lookup indices!)
 	var src_pos := Vector2i(-1, -1)
@@ -639,7 +650,12 @@ static func _featurize_action(
 			feats[off + 66] = 1.0
 
 
-static func _encode_entity_stats_and_flags(ent: Dictionary, feats: PackedFloat32Array, off: int) -> void:
+static func _encode_entity_stats_and_flags(card: Dictionary, feats: PackedFloat32Array, off: int) -> void:
+	# Tech has a tier and cost on the card, but its granted stats and traits
+	# live under bonuses. Keep equipment independent of hand order and IDs.
+	var ent: Dictionary = card.get("bonuses", card)
+	if card.has("effect"):
+		ent = card.effect.get("token", card)
 	feats[off + 34] = float(int(ent.get("attack", 0))) / 6.0
 	feats[off + 35] = float(int(ent.get("defense", 0))) / 6.0
 	feats[off + 36] = float(int(ent.get("hp", 0))) / 8.0
@@ -647,7 +663,7 @@ static func _encode_entity_stats_and_flags(ent: Dictionary, feats: PackedFloat32
 	feats[off + 38] = float(int(ent.get("move", 0))) / 4.0
 	feats[off + 39] = float(int(ent.get("recon", 0))) / 5.0
 	feats[off + 40] = float(int(ent.get("stealth", 0))) / 5.0
-	feats[off + 41] = float(int(ent.get("tier", 1))) / 3.0
+	feats[off + 41] = float(int(card.get("tier", 1))) / 3.0
 
 	var abs_arr: Array = ent.get("abilities", [])
 	var sub := str(ent.get("subtype", ""))
@@ -667,6 +683,15 @@ static func _encode_entity_stats_and_flags(ent: Dictionary, feats: PackedFloat32
 		feats[off + 48] = 1.0
 	if int(ent.get("transport_capacity", 0)) > 0 or abs_arr.has("mobile_spawn"):
 		feats[off + 49] = 1.0
+	if card.get("card_type") == "tech":
+		# These four slots are otherwise used by facilities and combat cards.
+		feats[off + 50] = float(abs_arr.has("defoliate"))
+		feats[off + 51] = float(abs_arr.has("suppress"))
+		feats[off + 52] = float(abs_arr.has("volatile"))
+		feats[off + 53] = float(abs_arr.has("pavise") or abs_arr.has("ablative") or abs_arr.has("decoy") or abs_arr.has("reactive"))
+	elif card.get("card_type") == "facility":
+		feats[off + 51] = float(card.get("supply_range", 0)) / 3.0
+		feats[off + 52] = float(abs_arr.has("tech_cache") or abs_arr.has("tech_source"))
 
 
 static func _encode_army_stats_and_flags(army: Dictionary, feats: PackedFloat32Array, off: int) -> void:
@@ -724,9 +749,10 @@ static func _encode_army_stats_and_flags(army: Dictionary, feats: PackedFloat32A
 	feats[off + 41] = float(tier) / 3.0
 
 
-static func _encode_combat_card_details(card: Dictionary, feats: PackedFloat32Array, off: int) -> void:
+static func _encode_combat_card_details(card: Dictionary, combat: Dictionary, feats: PackedFloat32Array, off: int) -> void:
 	var eff: Dictionary = card.get("effect", {})
 	var et := str(eff.get("type", ""))
+	feats[off + 50] = float(card.get("uncounterable", false))
 	if et in ["counter_top", "hijack_top"]:
 		feats[off + 51] = 1.0
 	if et in ["air_strike", "sniper_strike", "add_attack_dice", "defoliate_barrage", "damage_both_front", "reinforce_squad"]:
@@ -735,8 +761,16 @@ static func _encode_combat_card_details(card: Dictionary, feats: PackedFloat32Ar
 		feats[off + 53] = 1.0
 
 	# Specific effect magnitudes in 54..62
-	var cancel_v := int(eff.get("cancel", int(eff.get("value", 0)) if et == "cancel_hits" else 0))
+	var cancel_v := int(eff.get("cancel", 0))
+	if et in ["cancel_hits", "cancel_and_fate", "cancel_and_heal"]:
+		cancel_v = CombatResolver.ward_strength(eff, combat.get("awaiting_priority", ""), combat)
 	var dice_v := int(eff.get("dice", int(eff.get("value", 0)) if et in ["add_attack_dice", "add_defense_dice", "defoliate_barrage"] else 0))
+	if et == "supply_drop":
+		dice_v = int(eff.get("bonus_dice", 0)) + int(eff.get("bonus_def_dice", 0))
+		# Combat supply drops grant resources instead of summoning a unit.
+		for ri in range(4):
+			feats[off + 34 + ri] = float(eff.get("resources", {}).get(RES_KEYS[ri], 0)) / 4.0
+		feats[off + 38] = float(eff.get("draw", 0)) / 3.0
 	var dmg_v := int(eff.get("impact", int(eff.get("value", 0)) if et in ["air_strike", "damage_both_front"] else 0))
 	var heal_v := int(eff.get("heal", 0))
 	var fate_v := int(eff.get("fate", int(eff.get("value", 0)) if et == "bonus_fate" else 0))
@@ -749,6 +783,8 @@ static func _encode_combat_card_details(card: Dictionary, feats: PackedFloat32Ar
 	feats[off + 60] = 1.0 if et == "silence_fate" else 0.0
 	feats[off + 61] = 1.0 if et in ["terraform_combat", "defoliate_barrage"] else 0.0
 	feats[off + 62] = 1.0 if et in ["reinforce_squad", "rebirth_reinforce"] else 0.0
+	feats[off + 63] = float(et == "damage_both_front")
+	feats[off + 64] = float(card.get("timing") == "any_stack")
 	feats[off + 67] = 1.0 if et in ["bounty_on_win", "supply_drop"] else 0.0
 
 

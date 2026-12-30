@@ -201,7 +201,9 @@ static func start_combat(
 	var valid_att_ids: Array[String] = []
 	var tpos_c := HexMath.parse_key(target_key)
 	var min_att_dist := 99
-	var all_att_flying := true
+	# Indirect fire needs a single, reachable ground target. An aircraft's
+	# distance and a different attacker's unit type cannot be combined.
+	var nearest_indirect_target := 99
 
 	for raw_aid in attacker_army_ids:
 		var aid := str(raw_aid)
@@ -211,11 +213,11 @@ static func start_combat(
 		if int(a["owner"]) != attacker_idx:
 			continue
 		valid_att_ids.append(aid)
-		if not MatchEngine.is_flying_army(a):
-			all_att_flying = false
 		var fk_a := str(from_keys.get(aid, HexMath.key(Vector2i(int(a["x"]), int(a["y"])))))
 		var dist_a := HexMath.distance(HexMath.parse_key(fk_a), tpos_c)
 		min_att_dist = mini(min_att_dist, dist_a)
+		if dist_a >= MatchEngine.ARTILLERY_MIN_RANGE and not MatchEngine.is_flying_army(a):
+			nearest_indirect_target = mini(nearest_indirect_target, dist_a)
 		if primary_att_id == "":
 			primary_att_id = aid
 			primary_from = fk_a
@@ -278,7 +280,7 @@ static func start_combat(
 	if min_att_dist == 99:
 		min_att_dist = 1
 	var def_can_return_direct: bool = def_direct_range >= min_att_dist
-	var def_can_return_indirect: bool = (not all_att_flying) and def_indirect_range >= min_att_dist and min_att_dist >= MatchEngine.ARTILLERY_MIN_RANGE
+	var def_can_return_indirect := def_indirect_range >= nearest_indirect_target
 	var def_outranged: bool = not (def_can_return_direct or def_can_return_indirect)
 
 	var combat := {

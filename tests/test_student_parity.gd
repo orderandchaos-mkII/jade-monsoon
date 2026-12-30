@@ -180,8 +180,13 @@ func _sample_decision(eng: MatchEngine, p: int, action: Dictionary) -> bool:
 	if not is_finite(scores.v_obs) or DistilledAI._select_order(eng, p, obs.view, choices.actions, scores) != action:
 		return false
 	_sampled[phase] = true
-	_dump.store_32(count)
-	_dump.store_float(scores.v_obs)
-	for values in [scores.logits, obs.grid, obs.global_vec, choices.feats, choices.coords]:
-		_dump.store_buffer(values.to_byte_array())
+	write_sample(_dump, scores, obs, choices)
 	return true
+
+
+# The full match and the card fixtures share one replay format for PyTorch and WebAssembly.
+static func write_sample(dump: FileAccess, scores: Dictionary, obs: Dictionary, choices: Dictionary) -> void:
+	dump.store_32(choices.actions.size())
+	dump.store_float(scores.v_obs)
+	for values in [scores.logits, obs.grid, obs.global_vec, choices.feats, choices.coords]:
+		dump.store_buffer(values.to_byte_array())

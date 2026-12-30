@@ -20,6 +20,7 @@ func _check() -> Dictionary:
 	var decisions := 0
 	var actions := 0
 	var max_error := 0.0
+	var specialists := [Student.Personality.WARDEN, Student.Personality.BLITZ]
 	while dump.get_position() < dump.get_length():
 		var count := dump.get_32()
 		var value := dump.get_float()
@@ -41,6 +42,17 @@ func _check() -> Dictionary:
 			max_error = maxf(max_error, delta)
 		if best != scores.best_idx or not is_finite(scores.v_obs) or absf(scores.v_obs - value) > 1e-5:
 			return {"error": "Move or value mismatch at decision %d" % decisions}
+		# The mechanics dump includes a threatened HQ and a forward push.
+		# Require each specialist to change at least one real order in WASM.
+		if globals[1] > 0.5 and not specialists.is_empty():
+			for style in specialists.duplicate():
+				student.configure_personality(style, 0)
+				var other := student.score_arrays(grid, globals, feats, coords, count)
+				if other.best_idx != best:
+					specialists.erase(style)
+			student.configure_personality(Student.Personality.STRATEGIST, 0)
 		decisions += 1
 		actions += count
+	if not specialists.is_empty():
+		return {"error": "No distinct order for " + str(Student.Personality.find_key(specialists[0]))}
 	return {"decisions": decisions, "actions": actions, "max_error": max_error}

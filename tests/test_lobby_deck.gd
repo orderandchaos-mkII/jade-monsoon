@@ -3,6 +3,7 @@ extends Node
 ## godot --headless --path . res://tests/TestLobbyDeck.tscn
 
 const Store = preload("res://src/meta/ProfileStore.gd")
+const Personality = DistilledNeuralAI.Personality
 
 var _failures := 0
 var _passed := 0
@@ -37,6 +38,9 @@ func _run() -> void:
 	_check(not ProfileStore.validate_player_deck(shared, 150, true)["valid"], "All-Access retains point limits")
 	await _test_builder(shared)
 	await _test_lobby(shared)
+	ProfileStore.reset_for_testing()
+	await _test_personalities()
+	ProfileStore.reset_for_testing()
 	_test_rewards()
 	await get_tree().process_frame
 	print("=== LOBBY & DECK RESULTS: %d passed, %d failed ===" % [_passed, _failures])
@@ -581,6 +585,66 @@ func _test_lobby(shared: Dictionary) -> void:
 	ui._expire_rooms(Time.get_ticks_msec() + 10000)
 	_check(ui._discovered_rooms.is_empty() and ui._lan_empty_lbl.visible, "Expired tables clear the list")
 	_check(not NetworkManager.valid_game_port(4551) and not NetworkManager.valid_game_port(65536), "Discovery and overflow ports rejected")
+	ui.queue_free()
+	await get_tree().process_frame
+
+
+func _test_personalities() -> void:
+	var ui := LobbyView.new()
+	ui.theme = ThemePalette.build_global_theme()
+	add_child(ui)
+	for frame in 3:
+		await get_tree().process_frame
+	var buttons := ui._personality_buttons
+	_check(ui._personality_box.is_visible_in_tree() and buttons.size() == 4 and buttons[Personality.STRATEGIST].button_pressed,
+		"Solo offers three neural opponents and Random, starting on Strategist")
+	var initial_deck := ui._ai_deck_opt.selected
+	for style in [Personality.WARDEN, Personality.BLITZ, Personality.RANDOM]:
+		buttons[style].pressed.emit()
+		await get_tree().process_frame
+		_check(buttons[style].button_pressed and ui._personality_hint.text == buttons[style].tooltip_text
+			and ui._ai_deck_opt.selected == initial_deck, "Selecting a style explains it and keeps the opponent deck")
+		_check(ui._solo_host.get_global_rect().encloses(ui._solo_go.get_global_rect()), "Launch fits below the AI options")
+		ui._on_launch_solo()
+		var pilot := NetworkManager._student.personality
+		var view := NetworkManager.current_view
+		_check(view.players[1].name.begins_with(buttons[style].text + " AI") and not view.has("revealed_personality"),
+			"Match names show only the public selection")
+		_check(pilot == style if style != Personality.RANDOM else pilot in [Personality.STRATEGIST, Personality.WARDEN, Personality.BLITZ],
+			"Launch configures the chosen pilot")
+		NetworkManager._step_solo_ai(2.0)
+		_check(NetworkManager._student.personality == pilot and not NetworkManager.current_view.has("revealed_personality"),
+			"An AI turn cannot reroll or disclose a random style")
+		NetworkManager.send_match_action({"type": "FORFEIT"})
+		var revealed := str(NetworkManager.current_view.get("revealed_personality", ""))
+		_check(revealed == (Personality.find_key(pilot) if style == Personality.RANDOM else ""),
+			"The debrief reveals the hidden opponent exactly when Random was chosen")
+		NetworkManager.disconnect_session()
+	ui.refresh()
+	_check(buttons[Personality.RANDOM].button_pressed, "The lobby remembers Random, not the rolled pilot")
+	var engines := ui._ai_engine_opt
+	for id in [NetworkManager.SoloAI.LOCAL_SERVER, NetworkManager.SoloAI.HEURISTIC, NetworkManager.SoloAI.NEURAL]:
+		var item := engines.get_item_index(id)
+		if item < 0:
+			continue
+		engines.select(item)
+		engines.item_selected.emit(item)
+		_check(ui._personality_box.visible == (id == NetworkManager.SoloAI.NEURAL), "Style choices apply only to Neural AI")
+		if id == NetworkManager.SoloAI.HEURISTIC:
+			ui._on_launch_solo()
+			_check(NetworkManager.current_view.players[1].name.begins_with("HEURISTIC AI"),
+				"A remembered personality cannot replace the heuristic")
+			NetworkManager.disconnect_session()
+	var seen := {}
+	var ai := DistilledNeuralAI.new()
+	for game_seed in 32:
+		ai.configure_personality(Personality.RANDOM, game_seed)
+		var style := ai.personality
+		seen[style] = true
+		ai.configure_personality(Personality.RANDOM, game_seed)
+		_check(ai.personality == style, "Replaying a seed reproduces its hidden opponent")
+	_check(seen.size() == 3 and not seen.has(Personality.RANDOM), "Random draws from all three opponents")
+	NetworkManager.solo_personality = Personality.STRATEGIST
 	ui.queue_free()
 	await get_tree().process_frame
 

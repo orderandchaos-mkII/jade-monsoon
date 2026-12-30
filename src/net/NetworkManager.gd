@@ -39,6 +39,7 @@ var _clock_sync_timer: float = 0.0
 var _ai_timer: float = 0.0
 var ai_speed_mult: float = 1.0 # 1.0 = visible cinematic pacing (0.9s), 2.0 = brisk (0.45s)
 var solo_ai := SoloAI.NEURAL
+var solo_personality := DistilledAI.Personality.STRATEGIST
 var _student := DistilledAI.new()
 var _server_active := false
 var _match_active: bool = false
@@ -158,22 +159,32 @@ func start_solo_match(player_deck: Dictionary, ai_deck: Dictionary, config: Dict
 	var validation := ProfileStore.validate_player_deck(player_deck, budget)
 	if not validation["valid"]:
 		return {"ok": false, "error": "Your Wardeck · " + str(validation["errors"][0])}
+	var choice = config.get("solo_personality", solo_personality)
+	if choice not in DistilledAI.Personality.values():
+		return {"ok": false, "error": "Choose an available AI personality."}
 	disconnect_session()
 	mode = Mode.SOLO
 	local_player_idx = 0
 	_result_recorded = false
 
 	engine = MatchEngine.new()
+	var match_seed := int(config.get("seed", Time.get_unix_time_from_system()))
 	solo_ai = config.get("solo_ai", solo_ai)
+	solo_personality = choice
+	# Local PyTorch always falls back to the default student, even if the
+	# previous Solo game used a specialist. Keep the lobby preference separate.
+	var pilot := solo_personality if solo_ai == SoloAI.NEURAL else DistilledAI.Personality.STRATEGIST
+	_student.configure_personality(pilot, match_seed)
 	_server_active = solo_ai == SoloAI.LOCAL_SERVER and NeuralClient.is_available()
 	var ai_prefix := "HEURISTIC AI — "
 	if _server_active:
 		ai_prefix = "LOCAL PYTORCH — "
 	elif solo_ai != SoloAI.HEURISTIC and _student.is_available():
-		ai_prefix = "NEURAL AI — "
+		# Use the public choice in combat, logs and names. Random stays hidden.
+		ai_prefix = "%s AI — " % DistilledAI.Personality.find_key(pilot)
 	var full_cfg := {
 		"map_preset": str(config.get("map_preset", "standard")),
-		"seed": int(config.get("seed", Time.get_unix_time_from_system())),
+		"seed": match_seed,
 		"deck_budget": budget,
 		"clock_seconds": float(config.get("clock_seconds", 2400.0)),
 		"player_names": [
@@ -595,6 +606,9 @@ func _push_views_to_all() -> void:
 	if engine == null:
 		return
 	var v0 := engine.get_view_for_player(0)
+	if mode == Mode.SOLO and tutorial == null and v0.phase == "game_over" \
+			and solo_ai == SoloAI.NEURAL and solo_personality == DistilledAI.Personality.RANDOM and _student.is_available():
+		v0["revealed_personality"] = DistilledAI.Personality.find_key(_student.personality)
 	current_view = v0
 	if mode == Mode.HOST and _client_peer_id != -1:
 		var v1 := engine.get_view_for_player(1)

@@ -430,8 +430,7 @@ func _add_army_action_buttons(view: Dictionary, army_id: String, army: Dictionar
 			func(): NetworkManager.send_match_action({"type": "TOGGLE_STEALTH", "army_id": army_id})
 		))
 
-	var me: Dictionary = view.players[viewer_st]
-	var free_covert := not bool(me.get("free_covert_used", false)) and MatchEngine._state_player_has_ability(view, viewer_st, "shadow_ledger")
+	var free_covert := MatchEngine.covert_cost(view, viewer_st) == 0
 	for op in ["spy", "sabotage", "assassinate", "defoliate"]:
 		if MatchEngine._army_has_ability_static(army, op):
 			var waived: bool = free_covert and op != "defoliate"

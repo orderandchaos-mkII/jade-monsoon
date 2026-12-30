@@ -13,7 +13,8 @@ godot --path .
 
 Use `godot --editor --path .` to open the project. No Python setup is needed to play. **Field Bootcamp** teaches initiative, supply, grove scoring and counters. **Advanced Ops** ends with a guided HQ assault. Each mission awards 150 Scrip and one Supply Drop on its first victory.
 
-- **Deploy to Theater** starts a match. The default Neural AI runs offline on desktop and web. Heuristic AI uses tactical rules. The optional desktop Local PyTorch opponent uses a server on `127.0.0.1:5577` and falls back to the embedded model if unavailable. See the [AI guide](ml/README.md).
+- **Deploy to Theater** starts a match. In Solo, pick an opponent Wardeck and an AI personality independently. **Strategist** contests groves, **Warden** reinforces a threatened HQ and **Blitz** pushes forward early. **Random** picks one of the three at the start and reveals it in the debrief.
+- **Neural AI** runs offline on desktop and web. **Heuristic AI** uses tactical rules. The optional desktop **Local PyTorch** opponent uses a server on `127.0.0.1:5577` and falls back to Strategist if unavailable. See the [AI guide](ml/README.md).
 - **Wardeck Architect** manages decks, crafting and `JM1:` share codes. You can save unfinished decks. On the [website](https://orderandchaos-mkii.github.io/jade-monsoon/), choose a faction, use **Copy deck code**, paste the code in Wardeck Architect and select **Load**. Launch checks the selected budget, coalition, copies and ownership.
 - In the Architect, **Drops** filters the catalog to resource deliveries from your factions and neutral mercenaries. Hover over the **Drops** count to see your chance of drawing at least one in the opening six. The calculation accounts for Outposts and Firebases being set aside. **Event** still shows all events.
 - The website’s **Starter supply swaps** section shows the change in your opening odds. For up to two Common shards, replace Orbital Targeting Lock with one Orbital Munitions Drop in Brass & Velvet. That moves the chance of opening with a delivery from 18.8% to 34.5%. Both free decks also have a two-card option for up to four Common shards. Each code starts from the original deck. Open your free packs before crafting. Loading a code saves a separate deck and leaves your starter in place.
@@ -72,6 +73,17 @@ When your shards can fill a gap, **Find Missing** in the shop shows how many new
 </details>
 
 <details>
+<summary><strong>What changed in v0.11.3</strong></summary>
+
+Solo has three personalities and a hidden Random pick. Strategist is the default. Try Warden with Iron Monsoon to practise breaking through a defended HQ, or Blitz with Verdant Bloom to practise stopping a rush. You can use any of the five opponent decks with any personality. See the [matched games](ml/README.md#solo-personalities).
+
+Collectors require a scouted resource node. Generated maps now give both sides a reachable river landing. Joint attacks check whether artillery can actually return fire at a ground attacker in range. The board preview and both AI engines use the same check.
+
+The neural opponent accounts for smoke, equipment, free orders and recovery cards using the information available to its player. This release keeps the existing neural weights, card stats, deck lists and rewards.
+
+</details>
+
+<details>
 <summary><strong>What changed in v0.11.2</strong></summary>
 
 Eighteen cards moved up in rarity and 27 moved down. Each faction has Common supply, anti-air and a combat counter. For example, Canopy Spine-Flak is now Common, Needle-Spire Watcher is Rare and Orbital Slag Hammer is Epic. Existing collections keep all their copies.
@@ -116,9 +128,9 @@ Artillery can still bombard a formation beyond its return range. Defenders can a
 
 **Headquarters and support**
 
-Bastion Aurelia projects supply five hexes. The Mother Frond refunds 1 Resin on the first attachment paid with Resin. Blue Note Riverbarge refunds 1 Manpower on the first enclave bribe if the final bill is at least two resources. Command Barge Mekong-4 enables river landings. Monolith Relay-01 gains radar, and Iron-Slag Bastion Core trades Heavy Armor for Pavise.
+Bastion Aurelia projects supply five hexes. The Mother Frond refunds 1 Resin on the first attachment paid with Resin. Blue Note Riverbarge refunds 1 Manpower on the first enclave bribe if the final bill is at least two resources. Command Barge Mekong-4 enables river landings within three hexes. Each generated map has a mirrored pair of channels within that reach. Monolith Relay-01 gains radar, and Iron-Slag Bastion Core trades Heavy Armor for Pavise.
 
-Chrysalis Vat draws the next Tech on construction. Underground Synth-Den does the same if you have no Tech in hand. Automated Doctrine Core waives the first development fee. The [playbook](tools/playbook.json) contains the five website decks and five benchmarks for testing them.
+Chrysalis Vat draws the next Tech on construction. Underground Synth-Den does the same if you have no Tech in hand. Automated Doctrine Core waives the first development fee. The [playbook](tools/playbook.json) contains the five website decks and seven benchmarks for testing them.
 
 </details>
 
@@ -142,13 +154,15 @@ Each round starts with a sealed bid. Spend Manpower, Alloy, Juice or Resin for e
 
 During **Operations**, deploy cards, move, unload troops, lay smoke or use abilities. Each player can draw one extra card and develop one tactic per round. A Lab or Scientist allows more than one Tech attachment. During **Attacks**, commit armies to assaults or fire silos. A unit that moved can still attack. A unit that fired smoke or entered stealth must wait until next round.
 
+Build **Collectors** on open resource nodes within supply range. Scout the node first, even on a grove marked from orbit. Once you have seen the node, you can still build there if fog returns.
+
 Select a **Tech** card and click a highlighted friendly army. Its unit equips the item immediately. If a hero is alone, the hero gets it. A cyan hex nut marks equipped forces. Select the hex to see who carries each item, then open the unit's dossier for its current stats and abilities.
 
 Press **P** to pass once. If your opponent acts after you pass, you can act again. If they have already passed, the button changes to **End Operations** or **End Attacks**. Its second line tells you what happens next. Two consecutive passes close the phase. The first passer opens Attacks or gets the first battle pick. Players alternate battle picks when there are multiple engagements. Only participants can choose private battles.
 
 Under **Auto Pass**, select **All** (**A**) to pass every turn or **If No Orders** (**N**) to pass only when you have no legal orders. An empty hand can still leave you with a move, ability, draw or attack. Select the active button or press its key again to switch it off. Both modes reset at each phase change. Neither skips bidding or combat responses. Practise both in round two of Field Bootcamp.
 
-During Attacks, cyan **0 CTR** means the visible defenders cannot return weapon fire against your selected army. An unguarded artillery unit cannot fire at an adjacent attacker or at aircraft. A hero, facility or second attacking army can change that calculation. Defenders still roll for blocks and can play strikes at any distance. **2 TO BOTH** warns that your own formation also takes hits.
+During Attacks, cyan **0 CTR** means the visible defenders cannot return weapon fire against your selected army or any ally already committed to that target. Artillery needs a ground attacker at least two hexes away and within range. A hero or facility can supply direct fire. Defenders still roll for blocks and can play strikes at any distance. **2 TO BOTH** warns that your own formation also takes hits.
 
 During a battle, click or tap a highlighted card in your hand to play it. Dimmed cards are unavailable in the current window. You can still inspect them with a right-click or long press. Check your hand again after the dice roll, when new responses and Hero Fate become available. The last response on the stack resolves first.
 
@@ -208,6 +222,7 @@ Run these checks after importing the project. The Python card linter uses only t
 python3 tools/lint_cards.py
 godot --headless --path . --script tests/run_tests.gd
 godot --headless --path . --script tests/test_visibility.gd
+godot --headless --path . --script tests/test_ai_mechanics.gd
 godot --headless --path . --script tests/test_maps.gd -- 1000
 godot --headless --path . --script tests/test_student_parity.gd
 godot --headless --path . --script tools/ml_worker.gd -- --mode=selftest --games=14 --preset=blitz
@@ -215,6 +230,8 @@ for scene in TestUISmoke TestLobbyDeck TestMatchUI TutorialClicks; do
   godot --headless --path . "res://tests/${scene}.tscn" || exit 1
 done
 ```
+
+The [AI mechanics test](tests/test_ai_mechanics.gd) starts every HQ and presents every hand card in a legal position. It records the AI's choice before it exercises any card the AI declined. Add `-- --details` to see both lists by card ID. The map test checks that both seats have a legal Mekong landing on each generated board. See the [AI guide](ml/README.md#check-the-worker-and-embedded-model) for the desktop, PyTorch and browser comparison.
 
 For a two-peer loopback test, run `godot --headless --path . res://tests/TestP2PPeer.tscn -- host standard` and the same command with `client standard` in another terminal. Use `all_access` on both sides to test that setting.
 
@@ -280,6 +297,7 @@ Use `--pairs` to cap a sweep at any size, for example `--sweep full --pairs 300`
 - **Resume** by repeating the same command. You can change the worker count, batch size and time limit. The runner measures elapsed time from the start of setup, so clock corrections do not affect `--minutes`. Workers finish active games and save the report even if that takes them past the limit. Omit `--minutes` to finish the schedule. Use a new folder if the game, roster or schedule changes.
 - **Measure throughput** using the overall rate printed at the end. It counts only new games and includes startup and reporting. The progress lines show play speed within the current block. For a quick test, add `--pairs 300` in a separate folder to skip building the full roster.
 - **Check promising decks** against fresh opponents before ranking them. Pass an even number of deck objects as a JSON array via `--roster my_decks.json`. Set `--rounds` to one less than the deck count for a round robin. Use a new seed and `--maps all --players neural --mirrored` to swap seats or `--players mixed --mirrored` to try each AI on each deck in both seats.
+- **Compare personalities** with `--players neural --personality warden --opponent-personality blitz --mirrored`. Each pair plays four games on the same deal, giving both styles each deck in each seat. Use `--players mixed --personality random` to try a seeded mix against the heuristic. The match records identify the style that played.
 - **Inspect results** in `summary.json` and `matches.jsonl`. Each game records the map, seed, deck indices in `decks.json` (`decks.json.gz` for sweeps), winner (0 for left, 1 for right), ending and combat statistics. Clears count attacker victories against another player. Advances count those victories where the attacking side occupies the target afterwards, including reinforcements. Sieges count battles with Siege in the attacking force.
 - **Compare strategies** in `summary.json`. For example, `matchups.blitz.heuristic.Range.Siege` counts how often the heuristic played Range against Siege on Blitz, its wins, left seats, battles, clears and advances. Both seats contribute to the table. Divide wins by games to compare success, and advances by battles to compare ground taken. Decks outside the six styles appear as `Other`.
 - **Audit card use** with `--record-cards`. The larger log includes opening hands, each player's plays in order and cards left in the draw pile. The summary counts player-games with each non-HQ card listed, in the opening hand, drawn from the deck or played. Draws include final upkeep. Plays include recovered cards and cards subsequently countered, so a card can be played without being drawn from that deck.

@@ -413,6 +413,25 @@ class DeckLeagueTests(unittest.TestCase):
             stats = report["matchups"]["blitz"]["neural"]["Other"]["Other"]
             self.assertEqual((stats["games"], stats["wins"]), (4, 2))
 
+    def test_personality_duel_gives_both_pilots_each_deck_and_seat(self):
+        jobs = league.Schedule(2, 1, 104, "all", "neural", True, different_styles=True)
+        self.assertEqual(len(jobs), 12)
+        rows = [dict(self.row(j), personality="warden", opponent_personality="blitz") for j in jobs]
+        for board in league.MAPS:
+            games = [g for g in rows if g["map"] == board]
+            self.assertEqual(len({g["seed"] for g in games}), 1)
+            self.assertEqual({(g[("left", "right")[g["seat"]]], g["seat"]) for g in games},
+                             set(itertools.product(range(2), repeat=2)))
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "matches.jsonl"
+            path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+            boards = league.report([{"name": "A"}, {"name": "B"}], jobs, path)["matchups"]
+            for board in league.MAPS:
+                self.assertEqual(set(boards[board]), {"warden", "blitz"})
+                for pilot in boards[board].values():
+                    totals = pilot["Other"]["Other"]
+                    self.assertEqual((totals["games"], totals["left"], totals["wins"]), (4, 2, 2))
+
     def test_usage_distinguishes_cards_drawn_played_and_salvaged(self):
         decks = [{"cards": [{"id": k, "count": 2} for k in "abcd"]}] * 2
         row = {"seat": 1, "left": 0, "right": 1, "id": 19,

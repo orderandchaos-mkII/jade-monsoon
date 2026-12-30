@@ -693,9 +693,6 @@ func _handle_silo_bombard(player_idx: int, action: Dictionary) -> Dictionary:
 		return {"ok": false, "error": "Target is inside Ballistic Silo minimum range (min %d hexes)." % ARTILLERY_MIN_RANGE}
 	if silo_dist > SILO_BOMBARD_RANGE:
 		return {"ok": false, "error": "Target exceeds Ballistic Silo range (%d hexes)." % SILO_BOMBARD_RANGE}
-	if is_tile_smoked(state["map"]["tiles"][from_key]) or is_tile_smoked(state["map"]["tiles"][target_key]):
-		return {"ok": false, "error": "Smoke Screen blocks ballistic targeting at [%s]." % target_key}
-
 	var enemy_idx := 1 - player_idx
 	var vis_info := FogOfWar.compute_visibility(state, player_idx)
 	var vis_tiles: Dictionary = vis_info["visible"]
@@ -711,6 +708,8 @@ func _handle_silo_bombard(player_idx: int, action: Dictionary) -> Dictionary:
 		if raw_eaid != "" and det_armies.has(raw_eaid) and is_flying_army(state["armies"][raw_eaid]):
 			return {"ok": false, "error": "Ballistic Silos cannot target Aircraft at [%s]." % target_key}
 		return {"ok": false, "error": "No spotted hostile ground target at %s (send Recon/Spotter to reveal target)." % target_key}
+	if is_tile_smoked(state["map"]["tiles"][from_key]) or is_tile_smoked(etile):
+		return {"ok": false, "error": "Smoke Screen blocks ballistic targeting at [%s]." % target_key}
 
 	p["resources"]["juice"] = int(p["resources"]["juice"]) - 1
 	fac["fired_this_round"] = true
@@ -753,6 +752,10 @@ func _handle_silo_bombard(player_idx: int, action: Dictionary) -> Dictionary:
 	return {"ok": true}
 
 
+func _explored_or_visible(player_idx: int, key: String) -> bool:
+	return state.players[player_idx].explored.has(key) or FogOfWar.compute_visibility(state, player_idx).visible.has(key)
+
+
 func _handle_deploy_card(player_idx: int, action: Dictionary) -> Dictionary:
 	var p: Dictionary = state["players"][player_idx]
 	var card_idx := int(action.get("card_index", -1))
@@ -775,14 +778,9 @@ func _handle_deploy_card(player_idx: int, action: Dictionary) -> Dictionary:
 	var pos := HexMath.parse_key(target_key)
 	var supplied := compute_supplied_hexes(player_idx)
 
-	if _find_army_at(target_key, 1 - player_idx) != "":
-		return {"ok": false, "error": "Cannot deploy onto enemy-occupied hex."}
-	if not tile.get("enclave", {}).is_empty():
-		return {"ok": false, "error": "Clear or bribe Neutral Enclave first."}
-
+	# Check reach before occupancy. A rejected order must not identify a
+	# hidden army, structure or enclave to the player.
 	if ctype == "facility":
-		if not tile.get("facility", {}).is_empty():
-			return {"ok": false, "error": "Hex already has a facility."}
 		var fkind := str(card.get("facility_kind", ""))
 		if is_fob_kind(fkind):
 			if not is_valid_fob_hex_in_state(state, player_idx, target_key):
@@ -790,8 +788,10 @@ func _handle_deploy_card(player_idx: int, action: Dictionary) -> Dictionary:
 		else:
 			if not supplied.has(target_key) and not spore_relay_targets(state, player_idx, card, supplied).has(target_key):
 				return {"ok": false, "error": "Facilities must be built within friendly Supply Range."}
-			if fkind == "collector" and tile.get("resource", {}).is_empty():
-				return {"ok": false, "error": "Collectors must be built on a Resource Node."}
+			if fkind == "collector" and (tile.resource.is_empty() or not _explored_or_visible(player_idx, target_key)):
+				return {"ok": false, "error": "Collectors need a scouted resource node within supply range."}
+		if not tile.facility.is_empty() or not tile.enclave.is_empty() or _find_army_at(target_key, 1 - player_idx) != "":
+			return {"ok": false, "error": "Construction blocked. Choose another open hex."}
 
 		_spend_resources(p, cost)
 		p["hand"].remove_at(card_idx)
@@ -1244,13 +1244,19 @@ func _handle_toggle_stealth(player_idx: int, action: Dictionary) -> Dictionary:
 	return {"ok": true}
 
 
+static func covert_cost(st: Dictionary, player_idx: int) -> int:
+	if not st.players[player_idx].get("free_covert_used", false) and _state_player_has_ability(st, player_idx, "shadow_ledger"):
+		return 0
+	return 1
+
+
 func _handle_covert_op(player_idx: int, action: Dictionary) -> Dictionary:
 	var p: Dictionary = state["players"][player_idx]
 	var army_id := str(action.get("army_id", ""))
 	var op := str(action.get("op", ""))
 	var target_key := str(action.get("target_key", ""))
-	var free_cov: bool = _player_has_ability(player_idx, "shadow_ledger") and not bool(p.get("free_covert_used", false))
-	if not free_cov and int(p["resources"]["juice"]) < 1:
+	var price := covert_cost(state, player_idx)
+	if int(p["resources"]["juice"]) < price:
 		return {"ok": false, "error": "Need 1 Juice for Covert Operation."}
 	if not state["armies"].has(army_id) or int(state["armies"][army_id]["owner"]) != player_idx:
 		return {"ok": false, "error": "Invalid operative army."}
@@ -1273,23 +1279,14 @@ func _handle_covert_op(player_idx: int, action: Dictionary) -> Dictionary:
 	var vis_tiles_cov: Dictionary = vis_cov["visible"]
 	var det_cov: Dictionary = vis_cov["detected_armies"]
 
-	if op == "spy":
-		if tile.get("facility", {}).is_empty() or int(tile["facility"].get("owner", -1)) != enemy_idx:
-			return {"ok": false, "error": "Spy op requires an enemy HQ or Facility."}
-		var f_s: Dictionary = tile["facility"]
-		var is_vis_s: bool = FogOfWar.facility_spotted(f_s, target_key, vis_tiles_cov)
-		var is_exp_hq_s: bool = str(f_s.get("card_type", "")) == "hq" and p["explored"].has(target_key)
-		if not is_vis_s and not is_exp_hq_s:
-			return {"ok": false, "error": "Target facility at [%s] is hidden by Fog of War or Terrain." % target_key}
-	elif op == "sabotage":
-		if tile.get("facility", {}).is_empty() or int(tile["facility"].get("owner", -1)) != enemy_idx:
-			return {"ok": false, "error": "Sabotage requires an enemy Facility."}
-		if str(tile["facility"].get("card_type", "")) == "hq":
+	if op in ["spy", "sabotage"]:
+		var facility: Dictionary = tile.facility
+		var hq: bool = facility.get("card_type") == "hq"
+		var known_hq: bool = hq and p.explored.has(target_key)
+		if facility.get("owner") != enemy_idx or (not known_hq and not FogOfWar.facility_spotted(facility, target_key, vis_tiles_cov)):
+			return {"ok": false, "error": "Select a spotted enemy facility."}
+		if op == "sabotage" and hq:
 			return {"ok": false, "error": "Cannot sabotage a fortified HQ directly."}
-		var f_sb: Dictionary = tile["facility"]
-		var is_vis_sb: bool = FogOfWar.facility_spotted(f_sb, target_key, vis_tiles_cov)
-		if not is_vis_sb:
-			return {"ok": false, "error": "Target facility at [%s] is hidden by Fog of War or Terrain." % target_key}
 	elif op == "assassinate":
 		var eaid_chk := _find_army_at(target_key, enemy_idx)
 		if eaid_chk == "" or not det_cov.has(eaid_chk) or state["armies"][eaid_chk].get("hero", {}).is_empty():
@@ -1300,10 +1297,10 @@ func _handle_covert_op(player_idx: int, action: Dictionary) -> Dictionary:
 	if army.get("utility_used", false):
 		return {"ok": false, "error": "This army already used a covert or defoliant order this round."}
 	army["utility_used"] = true
-	if free_cov:
+	if price == 0:
 		p["free_covert_used"] = true
 	else:
-		p["resources"]["juice"] = int(p["resources"]["juice"]) - 1
+		p["resources"]["juice"] = int(p["resources"]["juice"]) - price
 
 	var off_roll := CombatResolver.roll_tactical_dice(clampi(stealth_power + 1, 2, 10), rng)
 	var def_stat := 3
@@ -1379,9 +1376,6 @@ func _handle_bribe_enclave(player_idx: int, action: Dictionary) -> Dictionary:
 	if not state["map"]["tiles"].has(target_key):
 		return {"ok": false, "error": "Invalid hex."}
 	var tile: Dictionary = state["map"]["tiles"][target_key]
-	if tile.get("enclave", {}).is_empty():
-		return {"ok": false, "error": "No neutral enclave at this hex."}
-
 	var tpos := HexMath.parse_key(target_key)
 	var adjacent := false
 	for a in state["armies"].values():
@@ -1390,6 +1384,8 @@ func _handle_bribe_enclave(player_idx: int, action: Dictionary) -> Dictionary:
 			break
 	if not adjacent:
 		return {"ok": false, "error": "Move a friendly army adjacent to bribe this enclave."}
+	if tile.get("enclave", {}).is_empty():
+		return {"ok": false, "error": "No neutral enclave at this hex."}
 
 	var cost := effective_bribe_cost(state, player_idx, tile["enclave"]["bribe_cost"])
 	if not can_afford(p["resources"], cost):
@@ -1473,9 +1469,6 @@ func _handle_smoke_hex(player_idx: int, action: Dictionary) -> Dictionary:
 	if not state["map"]["tiles"].has(target_key):
 		return {"ok": false, "error": "Invalid smoke target hex."}
 	var tile: Dictionary = state["map"]["tiles"][target_key]
-	if is_tile_smoked(tile):
-		return {"ok": false, "error": "Hex [%s] is already covered by a Smoke Screen." % target_key}
-
 	# Mode A: Dual-use Smoke Cover card played during Operations
 	if action.has("card_index") and int(action.get("card_index", -1)) >= 0:
 		var cidx := int(action.get("card_index", -1))
@@ -1487,9 +1480,10 @@ func _handle_smoke_hex(player_idx: int, action: Dictionary) -> Dictionary:
 		var cost: Dictionary = card.get("cost", {})
 		if not can_afford(p["resources"], cost):
 			return {"ok": false, "error": "Insufficient resources for %s." % str(card["name"])}
-		var vis_s: Dictionary = FogOfWar.compute_visibility(state, player_idx)["visible"]
-		if not vis_s.has(target_key) and not p["explored"].has(target_key):
+		if not _explored_or_visible(player_idx, target_key):
 			return {"ok": false, "error": "Target hex must be explored or visible to drop Smoke Cover."}
+		if is_tile_smoked(tile):
+			return {"ok": false, "error": "Hex [%s] is already covered by a Smoke Screen." % target_key}
 		_spend_resources(p, cost)
 		p["hand"].remove_at(cidx)
 		p["discard"].append(card)
@@ -1513,6 +1507,8 @@ func _handle_smoke_hex(player_idx: int, action: Dictionary) -> Dictionary:
 	var rng_max := get_army_attack_range(army)
 	if dist <= 0 or dist > rng_max:
 		return {"ok": false, "error": "Smoke target must be within artillery range (1-%d hexes)." % rng_max}
+	if is_tile_smoked(tile):
+		return {"ok": false, "error": "Hex [%s] is already covered by a Smoke Screen." % target_key}
 
 	army["smoked_this_round"] = true
 	tile["smoke"] = {"owner": player_idx, "expires_round": state["round"]}
@@ -2376,6 +2372,27 @@ static func defender_is_outranged(target_army: Dictionary, target_fac: Dictionar
 	return not (can_dir or can_ind)
 
 
+## Preview the whole assault from the player's view. A second army can
+## expose the formation to weapon fire even when the new attacker is safe.
+static func assault_is_outranged(view: Dictionary, army: Dictionary, target_key: String, defender: Dictionary) -> bool:
+	var tile: Dictionary = view.map.tiles[target_key]
+	var target := HexMath.parse_key(target_key)
+	var distance := HexMath.distance(Vector2i(army.x, army.y), target)
+	if not defender_is_outranged(defender, tile.facility, tile.enclave, distance, is_flying_army(army)):
+		return false
+	for battle in view.contested_battles:
+		if battle.target_key != target_key or battle.attacker_idx != army.owner:
+			continue
+		for aid in battle.attacker_army_ids:
+			var ally: Dictionary = view.armies.get(aid, {})
+			if ally.is_empty():
+				continue
+			var origin := HexMath.parse_key(battle.from_keys[aid])
+			if not defender_is_outranged(defender, tile.facility, tile.enclave, HexMath.distance(origin, target), is_flying_army(ally)):
+				return false
+	return true
+
+
 static func build_visible_armies_by_key(armies: Dictionary, viewer_idx: int = -1, detected_armies: Dictionary = {}) -> Dictionary:
 	var out: Dictionary = {}
 	for aid in armies.keys():
@@ -2482,6 +2499,12 @@ func get_valid_attack_hexes(player_idx: int, army_id: String) -> Dictionary:
 	return attack_targets(player_idx, army_id)
 
 
+static func army_attack_available(army: Dictionary) -> bool:
+	return (str(army.get("committed_to", "")) == ""
+		and not army.get("smoked_this_round", false)
+		and not army.get("cloaked_this_round", false))
+
+
 ## Also used to plan positioning and smoke during Operations.
 func attack_targets(player_idx: int, army_id: String, view: Dictionary = {}) -> Dictionary:
 	# Hostile hexes within weapon range of army's CURRENT tile respecting LOS, 1-row bypass,
@@ -2489,7 +2512,7 @@ func attack_targets(player_idx: int, army_id: String, view: Dictionary = {}) -> 
 	if not state["armies"].has(army_id):
 		return {}
 	var army: Dictionary = state["armies"][army_id]
-	if int(army["owner"]) != player_idx or str(army.get("committed_to", "")) != "" or bool(army.get("smoked_this_round", false)) or bool(army.get("cloaked_this_round", false)):
+	if int(army["owner"]) != player_idx or not army_attack_available(army):
 		return {}
 	var apos := Vector2i(int(army["x"]), int(army["y"]))
 	var max_rng := get_army_attack_range(army)
@@ -2869,7 +2892,7 @@ static func deployment_plan(st: Dictionary, player_idx: int, supplied: Dictionar
 				plan.sites.append({"origin": HexMath.parse_key(key), "radius": 1, "mode": "assembly"})
 	var hq: Dictionary = board.tiles.get(p.get("hq_key", ""), {}).get("facility", {})
 	if p.get("river_landing_round", -1) != st.round and _is_spawn_facility(hq) and hq.get("abilities", []).has("river_landing"):
-		plan.sites.append({"origin": HexMath.parse_key(p.hq_key), "radius": 3, "mode": "river_landing"})
+		plan.sites.append({"origin": HexMath.parse_key(p.hq_key), "radius": MapGenerator.RIVER_LANDING_RADIUS, "mode": "river_landing"})
 	var can_fly: bool = p.get("airbridge_round", -1) != st.round and st.get("weather", "") != "ion_storm"
 	for k in board.tiles:
 		var fac: Dictionary = board.tiles[k].get("facility", {})
