@@ -28,7 +28,8 @@ STUDENT_TENSOR_ORDER = [
 
 
 def _tensors(student: JadeMonsoonStudent) -> list[str]:
-    return STUDENT_TENSOR_ORDER + (["range_weights"] if student.range_weights is not None else [])
+    return STUDENT_TENSOR_ORDER + [name for name in ("range_weights", "response_weights")
+                                   if getattr(student, name) is not None]
 
 
 def export_jmnet(student: JadeMonsoonStudent, out_path: str, quant_int16: bool = True) -> int:
@@ -38,8 +39,10 @@ def export_jmnet(student: JadeMonsoonStudent, out_path: str, quant_int16: bool =
     for name in _tensors(student):
         if not np.isfinite(sd[name]).all():
             raise ValueError(f"Cannot export nonfinite weights for {name}")
-    # Bit 0 selects int16. Bit 1 announces the optional range weights.
+    # Bit 0 selects int16. Bit 1 enables ranges. Bit 2 adds reply forecasts.
     qmode = int(quant_int16) | (2 if student.range_weights is not None else 0)
+    if student.response_weights is not None:
+        qmode |= 4
 
     with open(out_path, "wb") as f:
         f.write(
@@ -81,9 +84,9 @@ def load_student(weights: Path) -> JadeMonsoonStudent:
         magic, version, channels, gdim, adim, hidden, mode = read_header(_HEADER)
         if (magic, version, channels, gdim, adim) != (JMNT_MAGIC, JMNT_VERSION, GRID_C, GLOBAL_DIM, ACTION_DIM):
             raise ValueError(f"Unexpected model schema in {weights}")
-        if mode not in range(4) or not 2 <= hidden <= weights.stat().st_size ** 0.5:
+        if mode not in (0, 1, 2, 3, 6, 7) or not 2 <= hidden <= weights.stat().st_size ** 0.5:
             raise ValueError(f"Invalid model dimensions or encoding in {weights}")
-        student = JadeMonsoonStudent(hidden_dim=hidden, use_ranges=bool(mode & 2))
+        student = JadeMonsoonStudent(hidden_dim=hidden, use_ranges=bool(mode & 2), use_responses=bool(mode & 4))
         tensors = student.state_dict()
         for name in _tensors(student):
             size, scale = read_header(_TENSOR)

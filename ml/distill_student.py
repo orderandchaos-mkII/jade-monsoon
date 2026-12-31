@@ -15,7 +15,8 @@ import torch
 import torch.nn.functional as F
 from torch.utils.data import DataLoader, Dataset
 
-from eval_arena import eval_model_vs_model, eval_vs_skirmish, load_policy, load_teacher_checkpoint, require_complete_eval
+from eval_arena import (eval_model_vs_model, eval_vs_skirmish, load_policy, load_teacher_checkpoint,
+                        order_logits, require_complete_eval, smoke_options)
 from model import JadeMonsoonStudent, JadeMonsoonTeacher, count_parameters
 from protocol import ACTION_DIM, COORD_DIM, PROTOCOL_VERSION, ParallelGodotEnv, StepObs, rollout_layout
 from student_weights import export_jmnet, load_student
@@ -163,20 +164,25 @@ def collect_teacher_rollouts(
             torch.from_numpy(am).to(device),
             critic_vec=None,
         )
-        logits_cpu = out["logits"].float().cpu().numpy()
+        options = smoke_options(o_list, max_a, device)
+        logits = out["logits"].float()
+        greedy = torch.tensor([worker_temp[w] <= 1e-5 for w in w_list], device=device)
+        logits_cpu = torch.where(
+            greedy[:, None], order_logits(logits, options, greedy=True), order_logits(logits, options)
+        ).cpu().numpy()
         vobs_cpu = out["v_obs"].float().cpu().tolist()
 
         acts: List[int] = []
         for i, (w, o) in enumerate(zip(w_list, o_list)):
             na = o.n_actions
             tl = logits_cpu[i, :na].copy()
-            # Center logits per sample for fp16 storage stability
             tl -= float(np.max(tl))
             grids_list.append(o.grid.astype(np.float16))
             globals_list.append(o.global_vec.astype(np.float32))
             af_list.append(o.action_feats.astype(np.float16))
             ac_list.append(o.action_coords.astype(np.int16))
-            tl_list.append(tl.astype(np.float16))
+            # Keep fp16 targets finite without changing the sampling distribution.
+            tl_list.append(np.maximum(tl, -80.0).astype(np.float16))
             tv_list.append(float(vobs_cpu[i]))
 
             temp = worker_temp[w]

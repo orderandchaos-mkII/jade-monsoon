@@ -1,11 +1,12 @@
 class_name NeuralAIClient
 extends RefCounted
 
-## Desktop localhost binary TCP client for ml/inference_server.py (JadeMonsoonTeacher).
+## Desktop localhost binary TCP client for ml/inference_server.py.
 ## Falls back cleanly (returns {}) whenever the local inference server is not running or on WebAssembly.
 
 const ActionEnum = preload("res://src/ai/ActionEnumerator.gd")
 const ObsBuilder = preload("res://src/ai/ObservationBuilder.gd")
+const SoloAI = preload("res://src/ai/DistilledNeuralAI.gd")
 
 const DEFAULT_HOST := "127.0.0.1"
 const DEFAULT_PORT := 5577
@@ -52,6 +53,9 @@ static func choose_action(engine: MatchEngine, player_idx: int, host: String = D
 	body.put_data((obs["global_vec"] as PackedFloat32Array).to_byte_array())
 	body.put_data((en["feats"] as PackedFloat32Array).to_byte_array())
 	body.put_data((en["coords"] as PackedInt32Array).to_byte_array())
+	var smoke := SoloAI.smoke_options(engine, player_idx, obs.view, actions)
+	if smoke.has(2):
+		body.put_data(smoke)
 
 	var payload: PackedByteArray = body.data_array
 	var hdr := StreamPeerBuffer.new()

@@ -6,20 +6,52 @@
 | --- | --- | --- |
 | **Neural AI** (default) | Desktop and web | [Godot inference](../src/ai/DistilledNeuralAI.gd) reads the bundled [quantized student](../data/neural_student.jmnet) offline. |
 | **Heuristic AI** | Desktop and web | SkirmishAI applies tactical rules. It also handles decisions when neural inference is unavailable. |
-| **Local PyTorch** | Desktop only | [NetworkManager](../src/net/NetworkManager.gd) checks for a teacher on `127.0.0.1:5577` when the match starts. If the server is unavailable, Strategist takes over. |
+| **Local PyTorch** | Desktop only | [NetworkManager](../src/net/NetworkManager.gd) checks for a local model on `127.0.0.1:5577` when the match starts. If the server is unavailable, Strategist takes over. |
+
+## v0.11.4 Neural opponent
+
+The desktop and WebAssembly builds share a **278,120-byte int16 model** with 138,974 parameters and a hidden width of 152. It estimates incoming fire from visible forces, weighs overlapping firing ranges, and considers how to contest groves while protecting its HQ. It sees the same fog of war and legal orders as the player.
+
+We fitted two attack forecasts on public positions from 504 games, using subsequent enemy attacks as labels. On 2,681 held-out field positions, the mean squared probability error fell from 0.152 for a range-only estimate to 0.124. For HQ attacks the two estimates were close, at 0.040 and 0.039. Predictions affect order scores only. The engine resolves actual attacks.
+
+The 192-wide teacher played 432 games against SkirmishAI, the three v0.11.3 commanders and itself. After pruning the network, we distilled its order rankings and position estimates on 46,405 decisions. The smaller student agreed on 95.4% of 8,959 decisions held out by deal. The release uses this student with eight tactical features and both forecasts embedded in the weights.
+
+### Development games against SkirmishAI
+
+We compared the two exported Strategists under the same rules, with matching maps, decks, seats, seeds and opening hands. The 390 games include 96 games between different starter or playbook decks, 192 between generated decks and 102 with identical lists. The generated lists were separate from training.
+
+| Map | Games | v0.11.3 wins | v0.11.4 wins |
+| --- | ---: | ---: | ---: |
+| Blitz Delta | 130 | 83 | 86 |
+| Monsoon Sector | 130 | 82 | 93 |
+| Deep Canopy | 130 | 80 | 86 |
+| **All maps** | **390** | **245 (62.8%)** | **265 (67.9%)** |
+
+In seat 1, the usual Solo opponent, wins rose from 116 to 131 of 195. Across both seats, 61 losses became wins and 41 wins became losses. HQ victories rose from 2 to 6 and HQ losses fell from 51 to 33. We used these games to compare candidates. The larger independent benchmark was stopped before release. The older 58.9% result used different rules and matchups.
+
+### Development games against the v0.11.3 commanders
+
+| Opponent | Games | v0.11.3 Strategist wins | v0.11.4 Strategist wins |
+| --- | ---: | ---: | ---: |
+| Strategist | 96 | 48 | 46 |
+| Warden | 96 | 46 | 50 |
+| Blitz | 96 | 48 | 55 |
+| **All three** | **288** | **142 (49.3%)** | **151 (52.4%)** |
+
+The biggest gain came against Blitz. Resampling whole deck pairs gives a 95% interval of −1.7 to +8.0 percentage points for the overall change. These results leave the relative strength of the two versions uncertain.
 
 ## Solo personalities
 
-The three Neural AI opponents in v0.11.3 share one quantized student, one set of legal orders and the same fog of war. Their differences come from scoring positions. Selecting a style leaves the Wardeck, starting resources and dice alone.
+The three Neural AI opponents share one quantized student, one set of legal orders and the same fog of war. Their differences come from scoring positions. Selecting a style leaves the Wardeck, starting resources and dice alone.
 
 - **Strategist** uses the trained scores unchanged. This is the default and the reference for PyTorch comparisons.
-- **Warden** doubles the value of occupying its own HQ when an enemy is visible within three hexes or within that enemy's firing range. Moving off the HQ gives up the same bonus.
+- **Warden** doubles the basic HQ guard bonus when an enemy is visible within three hexes or within that enemy's firing range. Moving off the HQ gives up the same bonus. The separate risk forecast is shared across commanders.
 - **Blitz** values closing on the enemy HQ at 2.25 per hex, up to three hexes per move, even for light units. It gives 50% more weight to bringing the HQ into range. Armed deployments and unloads gain 1.5 plus up to three points for forward placement.
 - **Random** picks once from those three using a separate generator seeded from the match. Combat and logs keep the choice hidden until the debrief.
 
 ### Matched games
 
-Each pilot faced SkirmishAI with both sides using identical lists. We played [five starters](../data/starter_decks.json) followed by [twelve playbook lists](../tools/playbook.json) on Blitz, Standard and Campaign, switching seats on each deal. With zero-based map and deck indices, the seed was `1806000000 + 100000 * map + 200 * deck`. Each column covers the same 102 games.
+In v0.11.3 each pilot faced SkirmishAI with both sides using identical lists. We played [five starters](../data/starter_decks.json) followed by [twelve playbook lists](../tools/playbook.json) on Blitz, Standard and Campaign, switching seats on each deal. With zero-based map and deck indices, the seed was `1806000000 + 100000 * map + 200 * deck`. Each column covers the same 102 games.
 
 | Outcome | Strategist | Warden | Blitz |
 | --- | ---: | ---: | ---: |
@@ -37,9 +69,9 @@ Players alternate single orders. The bid winner opens Operations. Two consecutiv
 
 Observation version 2 encodes the active order phase, the initiative winner, the opponent’s pass and smoke. The layout changed even though the tensor sizes stayed the same. Generate new demonstration shards and retrain both networks. The worker, inference server and embedded model loader reject incompatible data.
 
-## Mechanics checks since v0.11.2
+## v0.11.3 mechanics checks
 
-The embedded weights and v2 tensor sizes are unchanged. The inputs now distinguish equipment bonuses, reinforcement troops, damage to both sides and supply rewards. The price of a free order is zero. Recovery decisions use the acting player’s discard pile. The opponent’s discard stays private even when a recovery card can search it at resolution.
+Version 0.11.3 kept the earlier weights and v2 tensor sizes. The inputs distinguish equipment bonuses, reinforcement troops, damage to both sides and supply rewards. The price of a free order is zero. Recovery decisions use the acting player’s discard pile. The opponent’s discard stays private even when a recovery card can search it at resolution.
 
 Both AIs and the player must discover a resource node before building a Collector. Control tests gave Bastion Aurelia one affordable Collector and no other cards on seeds 0–39 for each map. Before the visibility fix, 114 of those 120 openings gave the AIs at least one site hidden from the player. The heuristic chose one in 73 openings and the student in 44. The corrected version offered none. A previously discovered node remains available when sight is lost.
 
@@ -221,10 +253,12 @@ python -m pip install -r ml/requirements.txt
 "$GODOT" --headless --path . --import
 ```
 
-To play against a teacher, pass its checkpoint to the server and select **Local PyTorch** in the game. The server chooses CUDA when available and CPU otherwise. Stop it with Ctrl+C.
+To play against a teacher or student, pass its checkpoint to the server and select **Local PyTorch** in the game. The server chooses CUDA when available and CPU otherwise. Stop it with Ctrl+C. The desktop client includes a battery's visible-shot status when a smoke order would cost it a shot. Restart older servers with the current script to use that check.
 
 ```sh
 python ml/inference_server.py --ckpt ml/checkpoints/alternating/ppo_best.pt
+# Or replay the embedded Strategist's greedy policy through PyTorch
+python ml/inference_server.py --ckpt data/neural_student.jmnet --temp 0
 ```
 
 For deterministic play with the round two teacher, use `--ckpt ml/checkpoints/round2/teacher_012.pt --temp 0` if you have that local checkpoint. The earlier `round2/teacher.pt` supplied the second distillation run. These teachers won 101 and 99 of the 168 development games against SkirmishAI respectively. The repository only ships the compact student.
@@ -314,9 +348,26 @@ The optional `--order-priors` argument adds trainable channels to a teacher or s
 
 For a student, `--range-priors 15 0.9 5 12 2.5 9 22 2` adds eight trainable coefficients. In order, these reward bringing the opposing HQ into range, closing on it, finding a shot outside enemy reach, covering a threat near home, getting a shot, guarding the HQ, firing on a threat and shooting beyond return range. A move scores the change from its starting hex. Deployments and troop unloads score the destination. On a later training run, loading the resulting checkpoint restores the coefficients automatically.
 
-The movement estimate uses hex distance and the ranges of visible armies. It cannot predict hidden units or a subsequent enemy order. [The engine](../src/core/MatchEngine.gd) enforces the actual target, sight, smoke, artillery and aircraft rules. Attack choices include the engine's return-fire check. The optional coefficients use the existing version 2 observation. In the JMNT file, bit 0 of the encoding flags selects scaled int16 and bit 1 adds the eight coefficients after the original tensors. The current loader also reads earlier version 2 students.
+The movement estimate uses hex distance and the ranges of visible armies. [The engine](../src/core/MatchEngine.gd) enforces target, sight, smoke, artillery and aircraft rules. Attack choices include the engine's return-fire check. The optional coefficients use the existing version 2 observation.
+
+In a JMNT file, bit 0 selects scaled int16 and bit 1 adds eight range coefficients after the original tensors. Bit 2 requires bit 1. It extends the range tensor to 16 coefficients and adds two rows of 14 weights for the HQ and field attack forecasts. The extra eight scores cover incoming damage, supporting fire, pressure on occupied groves, proximity to unheld groves, joint attacks, finishing fire, protecting the HQ and field exposure. Both the Python and Godot loaders also read earlier version 2 students.
 
 Use `--league-rival data/neural_student.jmnet` to face the deployed policy on alternate league updates. The other league games sample past checkpoints. Each game finishes under the policies that started it. Student evaluations export and reload the int16 weights. Add `--keep-evals` to retain the baseline and each evaluated checkpoint for later tournaments.
+
+Use `--solo-frac` to train against the actual Solo opponents. Each worker loads the project's `data/neural_student.jmnet` and applies the same order selection as the game. Keep this file fixed during the run. Strategist, Warden and Blitz rotate independently for each map and learner seat. An unavailable model or an illegal move stops the rollout. With `--selfplay-frac 0.18 --league-frac 0.08 --solo-frac 0.42`, the remaining 32% of games go to SkirmishAI. The default Solo fraction is zero. Per-update results use exploratory moves, so compare exported checkpoints separately with both sides playing greedily.
+
+Refresh the Godot worker when updating the trainer. The Python client requests one extra byte per legal order to apply the game's artillery check after scoring. This leaves the network inputs and the player's legal orders intact. Greedy play uses the same fallback as Solo when the top smoke shell would spend a visible shot. Exploration excludes just the batteries with a shot, using the same mask for rollout probabilities, PPO updates and the reference policy. Smoke cards remain available. The initial grove bonus also excludes smoke and defoliation. Existing checkpoints retain their learned coefficients.
+
+For a short run from a fresh checkout, start with the bundled student. The trainer unpacks its int16 weights into trainable floats. Prefer the full precision `.pt` parent when it is available. Write new checkpoints outside `data/` so the opponent stays fixed.
+
+```sh
+python ml/train_ppo.py --godot "$GODOT" --project . --workers 4 \
+  --init-ckpt data/neural_student.jmnet --out-dir ml/checkpoints/solo \
+  --preset all --eval-mode all --eval-pairs 48 --updates 4 --eval-every 2 --keep-evals \
+  --selfplay-frac 0.18 --league-frac 0.08 --solo-frac 0.42 --lr 0.000025
+```
+
+For a student without order priors, initialize those channels once at the start of training.
 
 ```sh
 run=ml/checkpoints/alternating
@@ -334,6 +385,8 @@ python ml/train_ppo.py --godot "$GODOT" --project . --workers 6 \
 Short evaluations rotate opposing decks across maps and blocks of 14 pairs. With `--eval-mode all --eval-pairs 42`, PPO tests 14 pairs on each map, once in each seat. This gives 84 games and 42 distinct matchups. Earlier releases reused some pairings, so compare candidates on the same schedule.
 
 Use a fresh seed range for the final evaluation. With the 14-deck roster, `--all-matchups` gives 91 distinct deck pairings per map. Each plays four games on the same seed, so each policy plays each deck in each seat. The evaluator fails on an incomplete game. Pass `--opp-ckpt` to play against another compatible model.
+
+Add `--solo-opponent strategist`, `--solo-opponent warden` or `--solo-opponent blitz` to run that opponent inside Godot using the bundled weights. Omit both opponent flags for SkirmishAI. Use the same `--base-seed`, map and match count to compare those four opponents on the same deals.
 
 ```sh
 for map in blitz standard campaign; do

@@ -903,11 +903,15 @@ func _test_artillery_choice() -> void:
 	var view := game.get_view_for_player(0, false)
 	_check(not view.armies.has(enemy) and DistilledNeuralAI._select_order(game, 0, view, orders, scores) == shell,
 		"A hidden unit cannot change the student's smoke choice")
+	_check(DistilledNeuralAI.smoke_options(game, 0, view, orders) == PackedByteArray([1, 0, 0]),
+		"The trainer cannot infer a hidden target from the artillery check")
 	_place(game, 0, "7,4", "riv_grunts")
 	view = game.get_view_for_player(0, false)
 	_check(game.attack_targets(0, gun, view).has("8,4"), "Spotter opens a legal artillery shot")
 	_check(DistilledNeuralAI._select_order(game, 0, view, orders, scores) == cover,
 		"The student keeps the gun available and can use a smoke card instead")
+	_check(DistilledNeuralAI.smoke_options(game, 0, view, orders) == PackedByteArray([2, 0, 0]),
+		"The trainer preserves the spotter's shot and the smoke card remains available")
 	var choices: Array[Dictionary] = []
 	OrderOptions.collect(game, view, 0, choices, true)
 	_check(choices.has(shell) and choices.has(cover), "Both smoke orders remain available to the player")

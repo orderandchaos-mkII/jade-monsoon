@@ -16,10 +16,32 @@ import torch
 from torch.distributions import Categorical
 
 from model import JadeMonsoonStudent, JadeMonsoonTeacher, select_device
-from protocol import ACTION_DIM, COORD_DIM, PROTOCOL_VERSION, ParallelGodotEnv, StepObs
+from protocol import ACTION_DIM, COORD_DIM, PROTOCOL_VERSION, SOLO_RIVALS, ParallelGodotEnv, StepObs, solo_mode
 from student_weights import load_student
 
 Policy = JadeMonsoonTeacher | JadeMonsoonStudent
+
+
+def smoke_options(rows, width: int, device: torch.device) -> torch.Tensor:
+    """Batch the worker's visible-shot checks separately from the legal action set."""
+    result = np.zeros((len(rows), width), dtype=np.uint8)
+    for i, row in enumerate(rows):
+        options = getattr(row, "smoke_options", None)
+        if options is not None:
+            result[i, :len(options)] = options
+    return torch.from_numpy(result).to(device)
+
+
+def order_logits(logits: torch.Tensor, options: torch.Tensor, *, greedy: bool = False) -> torch.Tensor:
+    """Preserve the network's full action context, then apply the artillery check."""
+    blocked = options == 2
+    if greedy:
+        # Match DistilledNeuralAI._select_order. If the top shell would spend a
+        # shot, prefer the best non-battery order, including smoke cards.
+        blocked = blocked.gather(1, logits.argmax(1, keepdim=True)) & (options != 0)
+    # For exploration the support must stay fixed across PPO epochs. Each
+    # battery without a visible target can still be sampled independently.
+    return logits.masked_fill(blocked, -1e9)
 
 
 def format_record(wins: int, games: int) -> str:
@@ -61,7 +83,8 @@ def batch_infer_actions(
             torch.from_numpy(ac).to(device),
             torch.from_numpy(am).to(device),
         )
-        logits = out["logits"].float()
+        logits = order_logits(out["logits"].float(), smoke_options(obs_list, max_a, device),
+                              greedy=temperature <= 1e-5)
         v_obs = out["v_obs"].float().cpu().tolist()
         if temperature <= 1e-5:
             acts = logits.argmax(dim=-1).cpu().tolist()
@@ -90,7 +113,7 @@ def _pairings(num_pairs: int, n_decks: int, all_matchups: bool, round_offset: in
 
 def _play_series(
     model_a: Policy,
-    model_b: Optional[Policy],
+    model_b: Policy | str | None,
     env: ParallelGodotEnv,
     device: torch.device,
     num_pairs: int,
@@ -102,6 +125,11 @@ def _play_series(
     all_matchups: bool = False,
 ) -> Iterator[Tuple[int, int, int, StepObs]]:
     """Yield both decks, model A's seat and the final observation for every scheduled game."""
+    if isinstance(model_b, str):
+        modes = (solo_mode(model_b, 0), solo_mode(model_b, 1))
+        model_b = None
+    else:
+        modes = (1, 2) if model_b is None else (0, 0)
     jobs = deque()
     stride, offset = seed_pattern
     map_index = {"blitz": 0, "standard": 1, "campaign": 2}.get(preset, 0)
@@ -124,7 +152,7 @@ def _play_series(
                 continue
             seed, d0, d1, seat = jobs.popleft()
             seats[w] = (d0, d1, seat)
-            opp = seat + 1 if model_b is None else 0
+            opp = modes[seat]
             pending.append((w, env.pool.submit(env.workers[w].reset, seed, preset, d0, d1, opp, False)))
         for w, future in pending:
             obs = future.result()
@@ -135,7 +163,7 @@ def _play_series(
         if not active:
             continue
 
-        # The worker handles SkirmishAI internally. Otherwise batch decisions
+        # The worker handles SkirmishAI and Solo styles internally. Otherwise batch decisions
         # by the model responsible for the active seat in each mirrored game.
         groups = ([], [])
         for w, obs in active.items():
@@ -237,19 +265,23 @@ def eval_vs_skirmish(
 
 def eval_model_vs_model(
     model_a: Policy,
-    model_b: Policy,
+    model_b: Policy | str,
     env: ParallelGodotEnv,
     device: torch.device,
     num_pairs: int = 14,
     preset: str = "blitz",
     temperature: float = 0.0,
     base_seed: int = 95000,
-    seed_pattern: Tuple[int, int] = (211, 7),
+    seed_pattern: Optional[Tuple[int, int]] = None,
     all_matchups: bool = False,
 ) -> Dict[str, float]:
-    """Mirrored head-to-head neural-vs-neural evaluation (A plays P0 & P1 on every seed/deck pair)."""
+    """Play both seats against a second policy or a named embedded Solo opponent."""
     model_a.eval()
-    model_b.eval()
+    if not isinstance(model_b, str):
+        model_b.eval()
+    if seed_pattern is None:
+        # A fixed base seed gives exactly the same deals against all native opponents.
+        seed_pattern = (197, 13) if isinstance(model_b, str) else (211, 7)
     t0 = time.time()
     n_decks = env.num_decks
 
@@ -284,11 +316,17 @@ def eval_model_vs_model(
 
 
 def load_policy_checkpoint(ckpt_path: str, device: torch.device) -> Tuple[Policy, dict]:
+    if Path(ckpt_path).suffix == ".jmnet":
+        # A checkout includes the quantized student, but not the local optimizer snapshots.
+        student = load_student(Path(ckpt_path)).to(device)
+        return student, {"protocol_version": PROTOCOL_VERSION, "hidden_dim": student.hidden_dim,
+                         "model_state": student.state_dict()}
     ckpt = torch.load(ckpt_path, map_location=device, weights_only=True)
     if ckpt.get("protocol_version") != PROTOCOL_VERSION:
         raise ValueError(f"{ckpt_path} is incompatible with observation version {PROTOCOL_VERSION}. Retrain on current data.")
     if "hidden_dim" in ckpt:
-        model = JadeMonsoonStudent(hidden_dim=ckpt["hidden_dim"], use_ranges="range_weights" in ckpt["model_state"]).to(device)
+        model = JadeMonsoonStudent(hidden_dim=ckpt["hidden_dim"], use_ranges="range_weights" in ckpt["model_state"],
+                                   use_responses="response_weights" in ckpt["model_state"]).to(device)
     else:
         model = JadeMonsoonTeacher(**ckpt["config"]).to(device)
     model.load_state_dict(ckpt["model_state"])
@@ -304,15 +342,15 @@ def load_teacher_checkpoint(ckpt_path: str, device: torch.device) -> Tuple[JadeM
 
 
 def load_policy(path: str, device: torch.device) -> Policy:
-    if path.endswith(".jmnet"):
-        return load_student(Path(path)).to(device)
     return load_policy_checkpoint(path, device)[0]
 
 
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--ckpt", type=str, required=True, help="Teacher or student checkpoint, or exported .jmnet")
-    p.add_argument("--opp-ckpt", type=str, default="", help="Optional opponent checkpoint for ML vs ML gauntlet")
+    rival = p.add_mutually_exclusive_group()
+    rival.add_argument("--opp-ckpt", type=str, default="", help="Optional opponent checkpoint for ML vs ML gauntlet")
+    rival.add_argument("--solo-opponent", choices=SOLO_RIVALS, help="Play against this project's embedded Solo AI")
     p.add_argument("--godot", type=str, required=True)
     p.add_argument("--project", type=str, default=".")
     p.add_argument("--workers", type=int, default=4)
@@ -329,7 +367,7 @@ def main() -> None:
 
     device = select_device(args.device)
     model = load_policy(args.ckpt, device)
-    opponent = load_policy(args.opp_ckpt, device) if args.opp_ckpt else None
+    opponent = load_policy(args.opp_ckpt, device) if args.opp_ckpt else args.solo_opponent
     root = Path(args.project)
     starters = json.loads((root / "data/starter_decks.json").read_text(encoding="utf-8"))
     roster = json.loads((root / "tools/simulation_roster.json").read_text(encoding="utf-8"))
@@ -347,7 +385,7 @@ def main() -> None:
             require_complete_eval(res, args.pairs)
             print(
                 f"[H2H {args.preset}] {res['wins']}/{res['games']} ({res['win_rate']:.1f}%) | "
-                f"Elo={res['elo_diff']:+.0f} vs {args.opp_ckpt} | "
+                f"Elo={res['elo_diff']:+.0f} vs {args.opp_ckpt or args.solo_opponent} | "
                 f"avg_rounds={res['avg_rounds']:.1f} | {res['elapsed_s']:.1f}s"
             )
             return

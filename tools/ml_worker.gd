@@ -12,8 +12,11 @@ extends SceneTree
 ##
 ## Binary TCP Protocol (little-endian):
 ##   Client -> Server: [u32 payload_len][u8 cmd][payload...]
-##     cmd 1 = RESET:  [i32 seed][i32 preset_id (0=blitz,1=standard,2=campaign)][i32 deck0][i32 deck1][i32 opp_mode (0=self_play,1=vs_skirmish_p1,2=vs_skirmish_p0)][u8 include_critic]
-##     cmd 2 = STEP:   [i32 action_idx][u8 include_critic]
+##     cmd 1 = RESET:  [i32 seed][i32 preset_id (0=blitz,1=standard,2=campaign)][i32 deck0][i32 deck1][i32 opp_mode][u8 flags]
+##       Opponent modes: 0 controls both seats. 1/2 Skirmish, 3/4 Strategist,
+##       5/6 Warden, 7/8 Blitz. Odd modes give the learner P0, even modes P1.
+##     cmd 2 = STEP:   [i32 action_idx][u8 flags]
+##       Flag bit 0 includes privileged critic inputs. Bit 1 requests smoke options.
 ##     cmd 3 = INFO:   (empty) -> returns schema constants + deck count
 ##     cmd 4 = QUIT:   (empty) -> shuts down cleanly
 ##   Server -> Client: [u32 payload_len][payload...]
@@ -22,10 +25,13 @@ extends SceneTree
 ##       [u8 done][i32 player_idx][i32 winner][i32 round][i32 vp0][i32 vp1][f32 hq0_hp][f32 hq1_hp][i32 n_actions][u8 step_ok]
 ##       If done == 0:
 ##         [f32 * GRID_SIZE][f32 * GLOBAL_DIM][f32 * CRITIC_DIM][f32 * n_actions * ACTION_DIM][i32 * n_actions * 4]
+##         If requested: [u8 * n_actions] 0 other, 1 smoke shell, 2 shell costing a visible shot.
 
 const Roster = preload("res://tools/simulation_roster.json")
 const ActionEnum = preload("res://src/ai/ActionEnumerator.gd")
 const ObsBuilder = preload("res://src/ai/ObservationBuilder.gd")
+const SoloAI = preload("res://src/ai/DistilledNeuralAI.gd")
+const SOLO_STYLES := [SoloAI.Personality.STRATEGIST, SoloAI.Personality.WARDEN, SoloAI.Personality.BLITZ]
 
 const MAGIC_BC := "JMBC"
 const PROTOCOL_VERSION := ObsBuilder.PROTOCOL_VERSION
@@ -42,7 +48,8 @@ var _rng := RandomNumberGenerator.new()
 
 # Active server match state
 var _engine: MatchEngine = null
-var _opp_mode: int = 0  # 0=self_play, 1=agent_is_p0_vs_skirmish_p1, 2=agent_is_p1_vs_skirmish_p0
+var _opp_mode := 0
+var _solo_rival := SoloAI.new()
 var _cur_player: int = 0
 var _cur_actions: Array[Dictionary] = []
 var _match_steps: int = 0
@@ -458,11 +465,16 @@ func _run_server(port: int) -> bool:
 				var deck0 := req.get_32()
 				var deck1 := req.get_32()
 				_opp_mode = req.get_32()
-				var inc_critic := req.get_u8() != 0
-				if preset_id < 0 or preset_id >= PRESET_NAMES.size() or _opp_mode not in [0, 1, 2] \
+				var flags := req.get_u8()
+				if preset_id < 0 or preset_id >= PRESET_NAMES.size() or _opp_mode < 0 or _opp_mode > 2 + 2 * SOLO_STYLES.size() \
 						or deck0 < 0 or deck0 >= _decks.size() or deck1 < 0 or deck1 >= _decks.size():
 					_send_frame(peer, _reject_step())
 					continue
+				if _opp_mode >= 3:
+					if not _solo_rival.is_available():
+						_send_frame(peer, _reject_step())
+						continue
+					_solo_rival.configure_personality(SOLO_STYLES[(_opp_mode - 3) >> 1], seed_v)
 				_engine = MatchEngine.new()
 				_match_steps = 0
 				var init_r := _engine.init_match({
@@ -472,18 +484,18 @@ func _run_server(port: int) -> bool:
 					"player_names": ["P0", "P1"],
 				}, _cdb)
 				var step_ok := bool(init_r.get("ok", false))
-				var out_bytes := _advance_and_pack(inc_critic, step_ok)
+				var out_bytes := _advance_and_pack(flags, step_ok)
 				_send_frame(peer, out_bytes)
 
 			CMD_STEP:
 				var act_idx := req.get_32()
-				var inc_critic := req.get_u8() != 0
+				var flags := req.get_u8()
 				var step_ok := false
 				if _engine != null and _engine.state["phase"] != "game_over" and act_idx >= 0 and act_idx < _cur_actions.size():
 					var er := _engine.execute_action(_cur_player, _cur_actions[act_idx])
 					step_ok = bool(er.get("ok", false))
 					_match_steps += 1
-				var out_bytes := _advance_and_pack(inc_critic, step_ok)
+				var out_bytes := _advance_and_pack(flags, step_ok)
 				_send_frame(peer, out_bytes)
 
 			CMD_QUIT:
@@ -502,8 +514,8 @@ func _reject_step() -> PackedByteArray:
 	return _pack_step_response(true, -1, {}, {}, false)
 
 
-func _advance_and_pack(include_critic: bool, step_ok: bool) -> PackedByteArray:
-	# Advance past trivial phases and SkirmishAI turns (if opp_mode != 0) until an agent decision or game_over.
+func _advance_and_pack(flags: int, step_ok: bool) -> PackedByteArray:
+	# Advance past trivial phases and native opponent turns until the agent acts.
 	if not step_ok or _engine == null:
 		return _reject_step()
 	while _engine.state["phase"] != "game_over" and _match_steps < _max_match_steps:
@@ -513,9 +525,10 @@ func _advance_and_pack(include_critic: bool, step_ok: bool) -> PackedByteArray:
 		var pidx := _next_actor_for_engine(_engine)
 		if pidx < 0:
 			return _reject_step()
-		var is_skirmish_turn := (_opp_mode == 1 and pidx == 1) or (_opp_mode == 2 and pidx == 0)
-		if is_skirmish_turn:
-			var s_act := _skirmish_choose(_engine, pidx)
+		if _opp_mode != 0 and pidx == _opp_mode % 2:
+			var s_act := _solo_rival.choose_action(_engine, pidx) if _opp_mode >= 3 else _skirmish_choose(_engine, pidx)
+			if s_act.is_empty():
+				return _reject_step()
 			var sr := _engine.execute_action(pidx, s_act)
 			if not sr["ok"]:
 				return _reject_step()
@@ -523,7 +536,7 @@ func _advance_and_pack(include_critic: bool, step_ok: bool) -> PackedByteArray:
 			continue
 
 		# Agent's turn! Build observation + legal actions.
-		var obs: Dictionary = ObsBuilder.build_observation(_engine, pidx, include_critic)
+		var obs: Dictionary = ObsBuilder.build_observation(_engine, pidx, (flags & 1) != 0)
 		var en: Dictionary = ActionEnum.enumerate(_engine, pidx, obs["view"])
 		var actions: Array[Dictionary] = en["actions"]
 		if actions.is_empty():
@@ -538,6 +551,8 @@ func _advance_and_pack(include_critic: bool, step_ok: bool) -> PackedByteArray:
 
 		_cur_player = pidx
 		_cur_actions = actions
+		if flags & 2:
+			en.smoke_options = SoloAI.smoke_options(_engine, pidx, obs.view, actions)
 		return _pack_step_response(false, pidx, obs, en, true)
 
 	if _engine.state["phase"] != "game_over":
@@ -574,6 +589,8 @@ func _pack_step_response(done: bool, pidx: int, obs: Dictionary, en: Dictionary,
 		buf.put_data((obs["critic_vec"] as PackedFloat32Array).to_byte_array())
 		buf.put_data((en["feats"] as PackedFloat32Array).to_byte_array())
 		buf.put_data((en["coords"] as PackedInt32Array).to_byte_array())
+		if en.has("smoke_options"):
+			buf.put_data(en.smoke_options)
 
 	return buf.data_array
 

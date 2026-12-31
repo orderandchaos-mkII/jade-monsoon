@@ -1,8 +1,10 @@
-"""Deterministic rollout and evaluation checks. No model weights or live workers."""
+"""Rollout and evaluation checks. Set GODOT_BIN to include the embedded opponents."""
 
+from collections import Counter
 from concurrent.futures import Future
 from contextlib import redirect_stdout
 from io import StringIO
+import os
 from pathlib import Path
 import struct
 from tempfile import TemporaryDirectory
@@ -16,10 +18,12 @@ import torch
 from check_student import compare
 from distill_student import collect_teacher_rollouts, epoch_paths, initial_student
 import eval_arena
+import inference_server
 import train_ppo
 from generate_bc_data import shard_ranges
-from model import JadeMonsoonStudent, JadeMonsoonTeacher, select_device, with_order_priors, with_range_priors
-from protocol import ACTION_DIM, COORD_DIM, CRITIC_DIM, GLOBAL_DIM, GRID_C, GRID_H, GRID_W, PROTOCOL_VERSION, rollout_layout
+from model import JadeMonsoonStudent, JadeMonsoonTeacher, range_features, select_device, with_order_priors, with_range_priors
+from protocol import (ACTION_DIM, COORD_DIM, CRITIC_DIM, GLOBAL_DIM, GRID_C, GRID_H, GRID_W, PROTOCOL_VERSION,
+                      GodotEnvWorker, WorkerStepError, rollout_layout)
 from student_weights import export_jmnet
 from train_bc import LengthBucketBatchSampler, split_sizes
 from train_ppo import _minibatches, _potential, _batch_policy_step, _evaluation_policy, _set_critic_warmup
@@ -106,8 +110,108 @@ class DatasetTests(unittest.TestCase):
         self.assertEqual([len(row) for row in samples.t_logits], [2, 3])
         env.step_many.assert_not_called()
 
+    def test_distillation_preserves_the_artillery_shot_with_finite_targets(self):
+        env = Mock(num_decks=14, n_workers=1)
+        obs = observation(2)
+        obs.smoke_options = np.array([2, 0], dtype=np.uint8)
+        env.reset_many.return_value = [obs]
+        teacher = Mock(return_value={"logits": torch.tensor([[30., 1.]]), "v_obs": torch.zeros(1)})
+        with redirect_stdout(StringIO()):
+            samples = collect_teacher_rollouts(teacher, env, torch.device("cpu"), target_steps=1)
+        self.assertTrue(np.isfinite(samples.t_logits[0]).all())
+        self.assertEqual(samples.t_logits[0].argmax(), 1)
+
 
 class RolloutTests(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get("GODOT_BIN"), "Requires a headless Godot project")
+    def test_train_from_export_against_the_bundled_opponent(self):
+        root = Path(__file__).resolve().parents[1]
+        bundled = root / "data/neural_student.jmnet"
+        with TemporaryDirectory() as folder, torch.random.fork_rng(devices=[]):
+            args = ["train_ppo.py", "--init-ckpt", str(bundled), "--out-dir", folder, "--project", str(root),
+                    "--godot", os.environ["GODOT_BIN"], "--preset", "blitz", "--workers", "1", "--device", "cpu",
+                    "--updates", "1", "--steps-per-update", "1", "--ppo-epochs", "1", "--critic-warmup", "0",
+                    "--selfplay-frac", "0", "--league-frac", "0", "--solo-frac", "1",
+                    "--eval-mode", "blitz", "--eval-pairs", "1", "--eval-every", "1", "--keep-evals"]
+            with patch("sys.argv", args), redirect_stdout(StringIO()) as log:
+                train_ppo.main()
+            self.assertRegex(log.getvalue(), r"strategist=[01]/1")
+            cpu = torch.device("cpu")
+            source = eval_arena.load_policy(str(bundled), cpu)
+            initial = eval_arena.load_policy(str(Path(folder) / "student_000.pt"), cpu)
+            updated = eval_arena.load_policy(str(Path(folder) / "student_001.pt"), cpu)
+            torch.testing.assert_close(source.state_dict(), initial.state_dict(), atol=0., rtol=0.)
+            self.assertFalse(torch.equal(initial.head_fc1.weight, updated.head_fc1.weight))
+
+    def test_local_server_uses_the_same_greedy_and_sampled_shot_check(self):
+        obs = observation(4)
+        raw = b"".join(x.tobytes() for x in (obs.grid, obs.global_vec, obs.action_feats, obs.action_coords))
+        smoke = np.array([2, 1, 0, 0], dtype=np.uint8)
+        model = Mock(return_value={"logits": torch.tensor([[40., 20., 15., -3.]]), "v_obs": torch.zeros(1)})
+        predict = inference_server._predict
+        cpu = torch.device("cpu")
+        self.assertEqual(predict(model, cpu, 0., raw, 4), (0, 0.))
+        self.assertEqual(predict(model, cpu, 0., raw, 4, smoke=smoke), (2, 0.))
+        self.assertEqual(predict(model, cpu, .001, raw, 4, smoke=smoke), (1, 0.))
+
+    def test_smoke_preserves_shots_in_rollout_update_and_greedy_arena(self):
+        # Shell costing a shot, shell without a shot, smoke card, pass.
+        obs = observation(4)
+        obs.smoke_options = np.array([2, 1, 0, 0], dtype=np.uint8)
+        logits = torch.tensor([[40., 20., 15., -3.]])
+        player = Mock(return_value={"logits": logits, "v_obs": torch.zeros(1)})
+        cpu = torch.device("cpu")
+        self.assertEqual(eval_arena.batch_infer_actions(player, [obs], cpu)[0], [2])
+        self.assertTrue(player.call_args.args[4].all(), "Network must still see every legal action")
+        action, logp, _ = _batch_policy_step(player, [obs], cpu)
+        self.assertNotEqual(action, [0])
+        step = train_ppo.Transition(obs.grid, obs.global_vec, obs.critic_vec, obs.action_feats,
+                                    obs.action_coords, action[0], logp[0], 0., smoke_options=obs.smoke_options)
+        batch = train_ppo._collate_transitions([step], cpu)
+        scores = eval_arena.order_logits(logits, batch["smoke_options"])
+        self.assertEqual(scores.argmax(1).item(), 1)
+        self.assertAlmostEqual(torch.log_softmax(scores, 1)[0, action[0]].item(), logp[0], places=5)
+        self.assertEqual(logits[0, 0], 40.)
+        obs.smoke_options[0] = 1
+        self.assertEqual(eval_arena.batch_infer_actions(player, [obs], cpu)[0], [0])
+
+    @unittest.skipUnless(os.environ.get("GODOT_BIN"), "Requires a headless Godot project")
+    def test_native_opponents_play_only_the_other_seat_and_reset(self):
+        worker = GodotEnvWorker(os.environ["GODOT_BIN"], str(Path(__file__).resolve().parents[1]))
+        self.addCleanup(worker.close)
+        for mode in (-1, 9):
+            with self.assertRaises(WorkerStepError):
+                worker.reset(73, opp_mode=mode)
+        for mode in (3, 6, 7, 4, 5, 8, 1, 2):
+            obs = worker.reset(73, opp_mode=mode)
+            self.assertFalse(obs.done)
+            while not obs.done:
+                self.assertEqual(obs.player_idx, 1 - mode % 2)
+                self.assertEqual(len(obs.smoke_options), obs.n_actions)
+                obs = worker.step(0)
+            self.assertIn(obs.winner, (0, 1))
+        obs = worker.reset(73, opp_mode=0)
+        self.assertEqual(obs.player_idx, 0)
+        self.assertEqual(worker.step(0).player_idx, 1)
+
+    def test_solo_opponents_rotate_on_every_map_in_both_seats(self):
+        counts = Counter()
+        seen = Counter()
+        for seed in range(1, 37):
+            preset, seat = rollout_layout("all", seed)
+            name, mode = train_ppo._solo_match(counts, preset, seat)
+            self.assertEqual(mode % 2, 1 - seat)
+            self.assertEqual(name, f"{('strategist', 'warden', 'blitz')[(mode - 3) // 2]}_p{seat}")
+            seen[preset, mode] += 1
+        self.assertEqual(seen, Counter({(p, m): 2 for p in ("blitz", "standard", "campaign") for m in range(3, 9)}))
+
+    def test_solo_training_respects_the_opponent_budget(self):
+        for fraction in ("-0.1", "0.31", "nan"):
+            args = ["train_ppo.py", "--godot", "unused", "--init-ckpt", "unused",
+                    "--selfplay-frac", ".2", "--league-frac", ".5", "--solo-frac", fraction]
+            with patch("sys.argv", args), patch("sys.stderr", new=StringIO()), self.assertRaises(SystemExit):
+                train_ppo.main()
+
     def test_ppo_finishes_games_before_changing_opponents_or_evaluating(self):
         # Two league matches need different numbers of actions. The shorter
         # one reaches the batch target before the longer one has finished.
@@ -235,6 +339,21 @@ class ArenaTests(unittest.TestCase):
             export_jmnet(base, str(weights))
             expected = eval_arena.load_policy(str(weights), torch.device("cpu"))
             torch.testing.assert_close(policy.state_dict(), expected.state_dict(), rtol=0, atol=0)
+
+    def test_grove_and_facility_priors_exclude_smoke_and_terrain_orders(self):
+        student = JadeMonsoonStudent(hidden_dim=16)
+        grid = torch.zeros(1, GRID_C, GRID_H, GRID_W)
+        grid[0, 0, 1, 1] = grid[0, 13, 1, 1] = 1
+        actions = torch.zeros(1, 6, ACTION_DIM)
+        for i, verb in enumerate((15, 22, 33, 15, 13, 13)):
+            actions[0, i, verb] = 1
+        actions[0, 3, 50] = -1  # Indirect-only weapon entering smoke
+        actions[0, 5, 50] = 1   # Collector
+        coords = torch.full((1, 6, COORD_DIM), -1)
+        coords[0, :3, 2:] = 1
+        args = (grid, torch.zeros(1, GLOBAL_DIM), actions, coords, torch.ones(1, 6, dtype=torch.bool))
+        delta = with_order_priors(student, 0, 1, 1, 0)(*args)["logits"] - student(*args)["logits"]
+        torch.testing.assert_close(delta, torch.tensor([[6., 0., 0., 0., -1.5, 0.]]))
 
     def test_defense_channel_excludes_other_uses_of_feature_66(self):
         base = JadeMonsoonStudent(hidden_dim=16)
@@ -404,6 +523,78 @@ class ArenaTests(unittest.TestCase):
         actions[0, 1, 50] = -1
         torch.testing.assert_close(delta(), torch.zeros(1, 5))
 
+    def test_response_features_exclude_the_mover_and_respect_smoke_and_fog(self):
+        student = JadeMonsoonStudent(hidden_dim=16, use_ranges=True, use_responses=True)
+        grid = torch.zeros(1, GRID_C, GRID_H, GRID_W)
+        grid[:, 0] = 1
+        grid[0, 18, 2, 0] = grid[0, 19, 2, 7] = 1
+        grid[0, 13, 2, 4] = grid[0, 15, 2, 4] = 1
+        # Our mover at x=1 and a second army at x=3 can both fire on
+        # the target at x=4. Moving to x=2 exposes us to return fire.
+        grid[0, 27, 2, [1, 3]] = 1
+        grid[0, 29, 2, 1] = .5
+        grid[0, 29, 2, 3] = .75
+        grid[0, 32, 2, 1] = 1
+        grid[0, 32, 2, 3] = 1 / 3
+        grid[0, 28, 2, 4] = 1
+        grid[0, 29, 2, 4] = .75
+        grid[0, 31, 2, 4] = .25
+        grid[0, 32, 2, 4] = 2 / 3
+        phase = torch.zeros(1, GLOBAL_DIM)
+        phase[0, 1] = 1
+        actions = torch.zeros(1, 5, ACTION_DIM)
+        actions[0, :2, 15] = actions[0, 2, 16] = actions[0, 3:, 11] = 1
+        actions[0, :, 34] = .5
+        actions[0, :, 36] = .25
+        actions[0, :, 37] = 1
+        actions[0, 1, 50] = -1
+        coords = torch.tensor([[[1, 2, 2, 2], [1, 2, 2, 2], [1, 2, 4, 2], [-1, -1, 0, 2], [-1, -1, -1, -1]]])
+        with torch.no_grad():
+            student.response_weights[1, 7] = 1  # Only count nearby allies.
+            student.range_weights.fill_(1)
+
+        def extra():
+            return range_features(student.distances, grid, phase, actions, coords, student.response_weights)[0, :, 8:]
+
+        features = extra()
+        torch.testing.assert_close(features[0], torch.tensor([.5, 0., 0., 0., 0., 0., 0., 0.]))
+        torch.testing.assert_close(features[1], torch.tensor([.5, -.75, -1., -2., 0., 0., 0., 0.]))
+        torch.testing.assert_close(features[2], torch.tensor([0., 0., 0., 0., .75, .5625, 0., 0.]))
+        self.assertAlmostEqual(features[3, 6].item(), .5)
+        torch.testing.assert_close(features[4], torch.zeros(8))
+        result = student(grid, phase, actions, coords, torch.ones(1, 5, dtype=torch.bool))
+        result["logits"].sum().backward()
+        self.assertTrue((student.response_weights.grad.abs().sum(1) > 0).all())
+        grid[0, 28, 2, 4] = 0
+        torch.testing.assert_close(extra()[:3, :3], torch.zeros(3, 3))
+        torch.testing.assert_close(extra()[2], torch.zeros(8))
+        phase.zero_()
+        torch.testing.assert_close(extra(), torch.zeros(5, 8))
+
+    def test_forecasts_survive_export_and_further_training(self):
+        with self.assertRaisesRegex(ValueError, "range"):
+            JadeMonsoonStudent(hidden_dim=16, use_responses=True)
+        base = JadeMonsoonStudent(hidden_dim=16, use_ranges=True, use_responses=True)
+        with torch.no_grad():
+            base.range_weights.copy_(torch.arange(16) / 4.)
+            base.response_weights.copy_(torch.linspace(-3., 3., 28).reshape(2, 14))
+        student = with_order_priors(base, 0., 0., 0., 0.)
+        with TemporaryDirectory() as folder:
+            for path in (Path(folder) / "response.pt", Path(folder) / "response.jmnet"):
+                if path.suffix == ".pt":
+                    torch.save(dict(protocol_version=PROTOCOL_VERSION, hidden_dim=student.hidden_dim,
+                                    model_state=student.state_dict()), path)
+                else:
+                    export_jmnet(student, str(path))
+                loaded = eval_arena.load_policy(str(path), torch.device("cpu"))
+                torch.testing.assert_close(loaded.range_weights, base.range_weights, atol=.0001, rtol=0)
+                torch.testing.assert_close(loaded.response_weights, base.response_weights, atol=.0001, rtol=0)
+            encoded = path.read_bytes()
+            for invalid in (encoded[:-1], encoded[:24] + (5).to_bytes(4, "little") + encoded[28:]):
+                path.write_bytes(invalid)
+                with self.assertRaises(ValueError):
+                    eval_arena.load_policy(str(path), torch.device("cpu"))
+
     def test_optional_range_weights_round_trip_and_require_a_complete_tensor(self):
         student = with_range_priors(JadeMonsoonStudent(hidden_dim=16), [float(i) for i in range(8)])
         with TemporaryDirectory() as folder:
@@ -500,3 +691,12 @@ class ArenaTests(unittest.TestCase):
         self.env.step_many.assert_called_once_with([0, 1], [1, 2], include_critic=False)
         a, b = [call.args for call in self.worker.reset.call_args_list[-2:]]
         self.assertEqual(a, (b[0], b[1], b[3], b[2], 0, False))
+
+    def test_arena_requests_the_embedded_rival_in_both_seats(self):
+        self.worker.reset.return_value = SimpleNamespace(done=True, winner=1, round_num=9)
+        for style, codes in (("strategist", [3, 4]), ("warden", [5, 6]), ("blitz", [7, 8])):
+            result = eval_arena.eval_model_vs_model(Mock(), style, self.env, None, num_pairs=1)
+            self.assertEqual((result["wins"], result["games"]), (1, 2))
+            self.assertEqual([call.args[4] for call in self.worker.reset.call_args_list[-2:]], codes)
+        with self.assertRaises(ValueError):
+            eval_arena.eval_model_vs_model(Mock(), "unknown", self.env, None, num_pairs=1)

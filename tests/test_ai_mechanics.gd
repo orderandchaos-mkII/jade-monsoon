@@ -105,40 +105,58 @@ func _test_direct_scoring() -> void:
 func _test_personalities() -> void:
 	# Same army, map and orders for every pilot. These particular choices
 	# test the bundled student, not an arbitrary candidate under training.
-	for threatened in [true, false]:
+	var blitz_advances := 0
+	for scenario: String in ["defense", "opening", "0,3", "2,5"]:
+		var threatened := scenario == "defense"
+		var opening := scenario == "opening"
+		var origin := "1,3" if threatened else ("4,3" if opening else "2,3")
 		var game := _game(0)
 		var me: Dictionary = game.state.players[0]
 		me.drew_this_round = true
 		me.developed_this_round = true
 		me.market_used_this_round = true
+		var infantry := _place(game, 0, origin, "riv_grunts")
 		if threatened:
 			me.hand = []
-			_place(game, 0, "1,3", "riv_grunts")
 			var gun := _place(game, 1, "3,4", "sol_howitzer")
 			game.state.armies[gun].stealthed = false
-		else:
+		elif opening:
 			me.hand = [_db.get_card("riv_puff_mortar")]
-			_place(game, 0, "4,3", "riv_grunts")
+		else:
+			# A flanking attacker on either side of our HQ. There is no
+			# deployment in hand to compete with moving the infantry.
+			me.hand = [_db.get_card("riv_event_chaff")]
+			_place(game, 1, scenario, "riv_grunts")
 		_sample(game, 0)
+		var rng_state := game.rng.state
 		var baseline := _student.choose_action(game, 0)
 		var choices := ActionEnumerator.choices(game, 0, game.get_view_for_player(0, false))
-		var rng_state := game.rng.state
 		_student.configure_personality(Personality.WARDEN if threatened else Personality.BLITZ, 123)
 		var specialist := _student.choose_action(game, 0)
 		_check(choices.has(specialist) and choices.has(baseline), "Both pilots choose legal orders")
 		if threatened:
-			_check(specialist.get("target_key") == me.hq_key and baseline.get("target_key") != me.hq_key,
+			_check(specialist.get("army_id") == infantry and specialist.get("target_key") == me.hq_key
+				and baseline.get("target_key") != me.hq_key,
 				"Warden moves a nearby defender onto the threatened HQ")
 		else:
 			var target := HexMath.parse_key(game.state.players[1].hq_key)
-			_check(specialist.type == "MOVE_ARMY" and baseline.type == "MOVE_ARMY"
-				and HexMath.distance(HexMath.parse_key(specialist.target_key), target)
-					< HexMath.distance(HexMath.parse_key(baseline.target_key), target),
-				"Blitz moves the same infantry closer to the enemy HQ")
+			var moves: bool = baseline.type == "MOVE_ARMY" and baseline.army_id == infantry
+			_check(moves or (opening and baseline.type == "DEPLOY_CARD"),
+				"Strategist moves the infantry or deploys the opening mortar")
+			var reference := HexMath.parse_key(baseline.target_key if moves else origin)
+			_check(specialist.type == "MOVE_ARMY" and specialist.army_id == infantry, "Blitz orders the infantry forward")
+			var advance := HexMath.distance(reference, target) - HexMath.distance(
+				HexMath.parse_key(specialist.get("target_key", origin)), target)
+			if opening:
+				_check(advance > 0, "Blitz gets infantry closer to the enemy HQ in the opening")
+			else:
+				_check(advance >= 0, "Blitz keeps up with Strategist in a flanking attack")
+				blitz_advances += int(advance > 0)
 		_student.configure_personality(Personality.STRATEGIST, 123)
 		_check(game.rng.state == rng_state and _student.choose_action(game, 0) == baseline,
 			"Restoring Strategist preserves the original decision and match randomness")
 		_play(game, 0, specialist)
+	_check(blitz_advances > 0, "Blitz moves the same infantry closer to the enemy HQ on at least one flank")
 
 
 func _test_hq_estimate() -> void:

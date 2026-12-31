@@ -162,6 +162,14 @@ class WorkerTests(unittest.TestCase):
         self.assertTrue(worker._unpack_step(rejected[:-1] + b"\1").done)
         live = struct.pack("<B5i2fiB", 0, 1, -1, 2, 0, 0, 1.0, 1.0, 2, 1) + tensors()
         self.assertEqual(worker._unpack_step(live).action_feats.shape, (2, 68))
+        with patch.object(worker, "_rpc", return_value=live + bytes([2, 0])) as rpc:
+            self.assertEqual(worker.step(0, include_critic=False).smoke_options.tolist(), [2, 0])
+            self.assertEqual(rpc.call_args.args[0][-1], 2)
+            self.assertEqual(worker.reset(42).smoke_options.tolist(), [2, 0])
+            self.assertEqual(rpc.call_args.args[0][-1], 3)
+        for suffix in (b"", bytes([0]), bytes([1, 2]), bytes([3, 0])):
+            with self.assertRaisesRegex(ValueError, "smoke option"):
+                worker._unpack_step(live + suffix, smoke_options=True)
         with self.assertRaises(ValueError):
             worker._unpack_step(live[:-1])
 
@@ -202,6 +210,10 @@ class InferenceTests(unittest.TestCase):
         with patch.object(inference_server, "_predict", return_value=(1, 0.75)) as predict:
             for invalid in (request[:2], request[:7], request[:-1], struct.pack("<I", 0xFFFFFFFF),
                             frame(struct.pack("<ii", 1, 2) + tensors(critic=False)),
+                            frame(request[4:] + bytes([1])),
+                            frame(request[4:] + bytes([2, 3])),
+                            frame(request[4:] + bytes([2, 1])),
+                            frame(request[4:] + bytes([2, 0]))[:-1],
                             frame(struct.pack("<ii", SCHEMA[0], -1)), frame(struct.pack("<ii", SCHEMA[0], 1) + b"x")):
                 serve(invalid).assert_not_called()
             predict.assert_not_called()
@@ -209,6 +221,9 @@ class InferenceTests(unittest.TestCase):
             good = serve(request * 2)
             self.assertEqual([call.args[0] for call in good.call_args_list], [reply, reply])
             self.assertEqual(predict.call_args.args[-2:], (tensors(critic=False), 2))
+            serve(frame(request[4:] + bytes([2, 0])) + request)
+            self.assertEqual(predict.call_args_list[-2].kwargs["smoke"].tolist(), [2, 0])
+            self.assertIsNone(predict.call_args.kwargs["smoke"])
 
 
 if __name__ == "__main__":

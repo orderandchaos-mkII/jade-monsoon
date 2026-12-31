@@ -259,6 +259,7 @@ def _hex_distances() -> torch.Tensor:
 def range_features(
     distances: torch.Tensor, grid: torch.Tensor, global_vec: torch.Tensor,
     actions: torch.Tensor, coords: torch.Tensor,
+    response_weights: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """Estimate firing positions from the player's visible army ranges.
 
@@ -316,8 +317,67 @@ def range_features(
     advance = (start - distances[away[:, None], dst]).clamp(-3, 3) * press
     defend = firing & threat.gather(1, dst)
     standoff = firing & (actions[..., 67] > .5)
-    return torch.cat([change[..., :1], advance[..., None], change[..., 1:],
-                      defend[..., None], standoff[..., None]], dim=2)
+    ranges = torch.cat([change[..., :1], advance[..., None], change[..., 1:],
+                        defend[..., None], standoff[..., None]], dim=2)
+    if response_weights is None:
+        return ranges
+
+    # Two learned forecasts estimate incoming attacks on the HQ and field
+    # units. Keep the logistic predictors on the same public grid as Solo.
+    ally = board[:, 27] > .5
+    power = board[:, 29]
+    gap = d - reach[:, None]
+    incoming = (gap <= 0) & enemy[:, None]
+    damage = (incoming * power[:, None]).sum(2)
+    support = ((gap <= 0) * (power * ally)[:, None]).sum(2)
+    nearby = ((d <= 2) & ally[:, None]).sum(2) - ally.long()
+    unheld = (board[:, 13] > .5) & (board[:, 14] < .5)
+    contest = torch.where(unheld[:, None], d, 100.).amin(2)
+    pressure = torch.where((enemy & (board[:, 15] > .5))[:, None], d, 100.).amin(2)
+    # These predictors depend on the target hex alone. For each order,
+    # remove the moving unit from the count of nearby supporting armies.
+    fixed = torch.stack([
+        torch.ones_like(power), incoming.sum(2),
+        *((enemy[:, None] & (gap <= k)).sum(2) for k in (1, 2, 3)),
+        damage, (incoming & (reach[:, None] >= 2)).sum(2),
+    ], dim=2).clamp_max(2)
+    fixed_logits = F.linear(fixed, response_weights[:, :7])
+
+    def forecast(i: int, index: torch.Tensor, radius: torch.Tensor, attack: torch.Tensor,
+                 hp: torch.Tensor, leaving: torch.Tensor) -> torch.Tensor:
+        w = response_weights[i]
+        score = fixed_logits[:, :, i] + w[8] * board[:, 13] + w[9] * board[:, 18]
+        helpers = (nearby.gather(1, index) - leaving.long()).clamp(0, 3)
+        can_fire = nearest.gather(1, index) <= radius
+        return torch.sigmoid(score.gather(1, index) + w[7] * helpers + w[10] * attack +
+                             w[11] * global_vec[:, 4:5] + w[12] * hp + w[13] * can_fire)
+
+    hq = home[:, None]
+    danger = forecast(0, hq, reach.gather(1, hq), power.gather(1, hq),
+                      board[:, 31].gather(1, hq), torch.zeros_like(hq))
+    attack, hp = actions[..., 34], actions[..., 36]
+    helping = (distances[src] <= reach.gather(1, src).unsqueeze(2)) & before.unsqueeze(2)
+    other_fire = support[:, None] - helping * power.gather(1, src).unsqueeze(2)
+
+    def formation(index: torch.Tensor, active: torch.Tensor, smoke: torch.Tensor) -> torch.Tensor:
+        effective = torch.where(smoke == 0, radius, smoke.clamp_min(0))
+        targets = enemy[:, None] & (distances[index] <= effective.unsqueeze(2))
+        leaving = before & ally.gather(1, src) & (src != index) & (distances[src, index] <= 2)
+        return torch.stack([
+            (damage.gather(1, index) - hp).clamp(0, 1),
+            (targets * other_fire).amax(2).clamp(0, 1),
+            (pressure.gather(1, index) <= effective),
+            (effective + 2 - contest.gather(1, index)).clamp(0, 2),
+            danger * (index == hq),
+            forecast(1, index, effective, attack, hp, leaving),
+        ], dim=2) * active.unsqueeze(2)
+
+    delta = formation(dst, armed, actions[..., 50]) - formation(src, before, actions[..., 51])
+    fire = support.gather(1, dst)
+    remaining = board[:, 31].gather(1, dst) + .35 * board[:, 30].gather(1, dst)
+    joint = torch.stack([(fire - attack).clamp(0, 1), (.65 * fire - remaining).clamp(-1, 1)], 2)
+    joint = joint * (firing & enemy.gather(1, dst)).unsqueeze(2)
+    return torch.cat([ranges, delta[..., :4], joint, delta[..., 4:]], dim=2)
 
 
 class JadeMonsoonStudent(nn.Module):
@@ -336,6 +396,7 @@ class JadeMonsoonStudent(nn.Module):
         action_dim: int = ACTION_DIM,
         hidden_dim: int = 128,
         use_ranges: bool = False,
+        use_responses: bool = False,
     ):
         super().__init__()
         self.grid_c = grid_c
@@ -353,7 +414,10 @@ class JadeMonsoonStudent(nn.Module):
         self.head_fc2 = nn.Linear(hidden_dim // 2, 1)
         self.val_fc1 = nn.Linear(hidden_dim, hidden_dim // 2)
         self.val_fc2 = nn.Linear(hidden_dim // 2, 1)
-        self.range_weights = nn.Parameter(torch.zeros(8)) if use_ranges else None
+        if use_responses and not use_ranges:
+            raise ValueError("Response forecasts require range features")
+        self.response_weights = nn.Parameter(torch.zeros(2, 14)) if use_responses else None
+        self.range_weights = nn.Parameter(torch.zeros(16 if use_responses else 8)) if use_ranges else None
         if use_ranges:
             self.register_buffer("distances", _hex_distances(), persistent=False)
 
@@ -396,7 +460,7 @@ class JadeMonsoonStudent(nn.Module):
         h2 = F.relu(h + ctx.unsqueeze(1))
         logits = self.head_fc2(F.relu(self.head_fc1(h2))).squeeze(-1).float()
         if self.range_weights is not None:
-            ranges = range_features(self.distances, grid, global_vec, action_feats, action_coords)
+            ranges = range_features(self.distances, grid, global_vec, action_feats, action_coords, self.response_weights)
             logits = logits + (ranges * self.range_weights).sum(2)
         logits = logits.masked_fill(~action_mask, -1e9)
         v_obs = torch.tanh(self.val_fc2(F.relu(self.val_fc1(s))).squeeze(-1).float())
@@ -427,13 +491,14 @@ def with_order_priors(
     These are starting weights. The game uses the ordinary student network.
     """
     source, target = ACTION_DIM, ACTION_DIM + GRID_C
-    bid, move = 0, 15
+    bid, move, defoliate, smoke = 0, 15, 22, 33
     channels = [
         # Extra initiative dice consume resources also needed for deployments.
         ({bid: 2, 67: 1}, -2, -24 * thrift),
         # Stay on a scoring grove until a facility can hold it. Approach open ones.
         ({move: 1, source + 14: 1, source + 20: -1}, -1, -7 * groves),
-        ({target + 13: 1, target + 14: -1}, 0, 6 * groves),
+        # Changing the terrain or dropping a screen cannot take the tile.
+        ({target + 13: 1, target + 14: -1, defoliate: -1, smoke: -1}, 0, 6 * groves),
         ({move: 2, 64: 1}, -2, 4 * groves),
         # Approach and attack the opposing HQ.
         ({move: 2, 63: 1}, -2, 9 * hq),
@@ -442,7 +507,8 @@ def with_order_priors(
         # passing or building a support facility before fielding an army.
         ({11: 1, 12: .8, 9: .8, 17: .6, 21: 1, 19: .9}, 0, 4 * tempo),
         ({5: 1}, 0, -2 * tempo),
-        ({13: 1, 50: -1}, 0, -1.5 * tempo),
+        # Slot 50 also represents smoke on a mobile order. Gate on a facility.
+        ({13: 2, 50: -1}, -1, -1.5 * tempo),
     ]
     if defense:
         # Feature 66 is also used for contested attacks and battle order.
@@ -463,7 +529,8 @@ def with_order_priors(
         return model
     old = base.hidden_dim
     width = old + len(channels) + len(channels) % 2
-    model = JadeMonsoonStudent(hidden_dim=width, use_ranges=base.range_weights is not None).to(base.state_fc1.weight)
+    model = JadeMonsoonStudent(hidden_dim=width, use_ranges=base.range_weights is not None,
+                               use_responses=base.response_weights is not None).to(base.state_fc1.weight)
     params = model.state_dict()
     for name, value in base.state_dict().items():
         dest = params[name].zero_()

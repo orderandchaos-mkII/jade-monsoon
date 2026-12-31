@@ -33,6 +33,9 @@ CMD_RESET = 1
 CMD_STEP = 2
 CMD_INFO = 3
 CMD_QUIT = 4
+REQUEST_SMOKE_OPTIONS = 2
+SOLO_RIVALS = ("strategist", "warden", "blitz")
+
 
 PRESET_TO_ID = {"blitz": 0, "standard": 1, "campaign": 2}
 
@@ -41,6 +44,13 @@ _RECORD = struct.Struct("<4if")
 _STEP = struct.Struct("<B5i2fiB")
 # Live observations are normally tens of KiB. Never allocate an unchecked u32 frame.
 MAX_FRAME_BYTES = 16 * 1024 * 1024
+
+
+def solo_mode(style: str, seat: int) -> int:
+    """Worker opponent code for the chosen Solo style and learner seat."""
+    if seat not in (0, 1):
+        raise ValueError("Learner seat must be 0 or 1")
+    return 3 + 2 * SOLO_RIVALS.index(style) + seat
 
 
 class WorkerStepError(RuntimeError):
@@ -64,6 +74,7 @@ class StepObs:
     critic_vec: Optional[np.ndarray] = None    # (40,) float32
     action_feats: Optional[np.ndarray] = None  # (N, 68) float32
     action_coords: Optional[np.ndarray] = None # (N, 4) int32
+    smoke_options: Optional[np.ndarray] = None  # (N,) uint8, separate from model inputs
 
 
 @dataclass
@@ -93,6 +104,16 @@ def rollout_layout(preset: str, seed: int) -> Tuple[str, int]:
 
 def observation_bytes(n_actions: int, *, critic: bool = True) -> int:
     return 4 * (GRID_SIZE + GLOBAL_DIM + (CRITIC_DIM if critic else 0) + n_actions * (ACTION_DIM + COORD_DIM))
+
+
+def unpack_smoke_options(data: memoryview, n_actions: int) -> np.ndarray:
+    """Check the optional order statuses without retaining the entire observation frame."""
+    if n_actions <= 0 or len(data) != n_actions:
+        raise ValueError("Expected one smoke option per action from Godot")
+    options = np.frombuffer(data, dtype=np.uint8).copy()
+    if (options > 2).any() or not (options == 0).any():
+        raise ValueError("Invalid smoke options from Godot")
+    return options
 
 
 def unpack_observation(data: memoryview, n_actions: int, *, critic: bool = True) -> tuple:
@@ -314,16 +335,16 @@ class GodotEnvWorker:
             int(deck0),
             int(deck1),
             int(opp_mode),
-            1 if include_critic else 0,
+            REQUEST_SMOKE_OPTIONS | int(include_critic),
         )
-        return self._unpack_step(self._rpc(payload), f"reset seed={seed}, decks={deck0}/{deck1}")
+        return self._unpack_step(self._rpc(payload), f"reset seed={seed}, decks={deck0}/{deck1}", smoke_options=True)
 
     def step(self, action_idx: int, include_critic: bool = True) -> StepObs:
-        payload = struct.pack("<BiB", CMD_STEP, int(action_idx), 1 if include_critic else 0)
-        return self._unpack_step(self._rpc(payload), f"step action={action_idx}")
+        payload = struct.pack("<BiB", CMD_STEP, int(action_idx), REQUEST_SMOKE_OPTIONS | int(include_critic))
+        return self._unpack_step(self._rpc(payload), f"step action={action_idx}", smoke_options=True)
 
     @staticmethod
-    def _unpack_step(raw: bytes, operation: str = "step") -> StepObs:
+    def _unpack_step(raw: bytes, operation: str = "step", *, smoke_options: bool = False) -> StepObs:
         if len(raw) < _STEP.size:
             raise ValueError("Truncated worker step header")
         done, player, winner, rnd, vp0, vp1, hq0, hq1, n_act, ok = _STEP.unpack_from(raw)
@@ -335,6 +356,10 @@ class GodotEnvWorker:
                 raise ValueError("Invalid terminal worker step")
         else:
             data = memoryview(raw)[_STEP.size:]
+            if smoke_options:
+                size = observation_bytes(n_act)
+                obs.smoke_options = unpack_smoke_options(data[size:], n_act)
+                data = data[:size]
             obs.grid, obs.global_vec, obs.critic_vec, obs.action_feats, obs.action_coords = unpack_observation(data, n_act)
         return obs
 

@@ -73,6 +73,15 @@ When your shards can fill a gap, **Find Missing** in the shop shows how many new
 </details>
 
 <details>
+<summary><strong>What changed in v0.11.4</strong></summary>
+
+The Solo commanders now estimate incoming fire when moving or deploying a unit. They look for allies who can fire on the same target, opportunities to contest groves and threats to their HQ. They share a smaller model that runs offline on desktop and in the browser. The fog of war, card stats, decks and rewards stay the same.
+
+Strategist beat the heuristic in 265 of 390 [development games](ml/README.md#v0114-neural-opponent), up from 245 wins for v0.11.3 on the same deals. Its HQ fell 33 times, down from 51.
+
+</details>
+
+<details>
 <summary><strong>What changed in v0.11.3</strong></summary>
 
 Solo has three personalities and a hidden Random pick. Strategist is the default. Try Warden with Iron Monsoon to practise breaking through a defended HQ, or Blitz with Verdant Bloom to practise stopping a rush. You can use any of the five opponent decks with any personality. See the [matched games](ml/README.md#solo-personalities).

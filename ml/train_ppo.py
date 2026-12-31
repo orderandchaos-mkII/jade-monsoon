@@ -4,6 +4,7 @@ Trains against a dynamic mix of:
   - Current self-play policy (both seats generate PPO data)
   - Historical policy checkpoints (prevents forgetting & cyclic drift)
   - Native headless SkirmishAI inside Godot (direct improvement benchmark)
+  - Frozen Solo opponents using the game's actual weights and order selection
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ import math
 import os
 import random
 import time
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -25,10 +27,19 @@ import torch.nn.functional as F
 from torch.distributions import Categorical
 
 from eval_arena import (Policy, batch_infer_actions, eval_vs_skirmish, load_policy,
-                        load_policy_checkpoint, require_complete_eval)
+                        load_policy_checkpoint, order_logits, require_complete_eval, smoke_options)
 from model import JadeMonsoonStudent, count_parameters, select_device, with_order_priors, with_range_priors
-from protocol import ACTION_DIM, COORD_DIM, PROTOCOL_VERSION, ParallelGodotEnv, StepObs, rollout_layout
+from protocol import (ACTION_DIM, COORD_DIM, PROTOCOL_VERSION, SOLO_RIVALS, ParallelGodotEnv,
+                      StepObs, rollout_layout, solo_mode)
 from student_weights import export_jmnet, load_student
+
+
+def _solo_match(counts: Counter, preset: str, seat: int) -> tuple[str, int]:
+    """Rotate styles independently per map and seat to avoid aliasing the map rotation."""
+    index = counts[preset, seat] % len(SOLO_RIVALS)
+    counts[preset, seat] += 1
+    style = SOLO_RIVALS[index]
+    return f"{style}_p{seat}", solo_mode(style, seat)
 
 
 def _evaluation_policy(model: Policy, device: torch.device) -> Policy:
@@ -54,6 +65,7 @@ class Transition:
     reward: float = 0.0
     adv: float = 0.0
     ret: float = 0.0
+    smoke_options: np.ndarray | None = None
 
 
 def _minibatches(lengths: np.ndarray, batch_size: int) -> List[np.ndarray]:
@@ -139,7 +151,7 @@ def _batch_policy_step(
         torch.from_numpy(am).to(device),
         critic_vec=cvecs,
     )
-    logits = out["logits"].float()
+    logits = order_logits(out["logits"].float(), smoke_options(obs_list, max_a, device))
     if temperature != 1.0:
         logits = logits / max(1e-4, temperature)
     dist = Categorical(logits=logits)
@@ -175,6 +187,7 @@ def _collate_transitions(batch: List[Transition], device: torch.device) -> Dict[
         "action_feats": torch.from_numpy(af).to(device, non_blocking=True),
         "action_coords": torch.from_numpy(ac).to(device, non_blocking=True),
         "action_mask": torch.from_numpy(am).to(device, non_blocking=True),
+        "smoke_options": smoke_options(batch, max_a, device),
         "action": torch.tensor([t.action for t in batch], dtype=torch.long, device=device),
         "old_logp": torch.tensor([t.logp for t in batch], dtype=torch.float32, device=device),
         "adv": torch.tensor([t.adv for t in batch], dtype=torch.float32, device=device),
@@ -184,7 +197,7 @@ def _collate_transitions(batch: List[Transition], device: torch.device) -> Dict[
 
 def main() -> None:
     p = argparse.ArgumentParser()
-    p.add_argument("--init-ckpt", type=str, required=True, help="Starting checkpoint (BC or prior PPO)")
+    p.add_argument("--init-ckpt", type=str, required=True, help="Starting .pt checkpoint or exported .jmnet student")
     p.add_argument("--order-priors", nargs=4, type=float, metavar=("THRIFT", "GROVES", "TEMPO", "HQ"),
                    help="Initialize extra trainable action channels on a student or teacher before PPO")
     p.add_argument("--defense-prior", type=float, default=0.0, help="Reinforce threatened HQs with --order-priors")
@@ -214,14 +227,17 @@ def main() -> None:
     p.add_argument("--rollout-temp", type=float, default=1.0, help="Sampling temperature during PPO rollouts")
     p.add_argument("--selfplay-frac", type=float, default=0.45, help="Fraction of pure self-play matches")
     p.add_argument("--league-frac", type=float, default=0.25, help="Fraction of historical neural league matches")
+    p.add_argument("--solo-frac", type=float, default=0.0,
+                   help="Fraction against the project's embedded Strategist, Warden and Blitz")
     p.add_argument("--league-rival", help="Play this frozen .pt or .jmnet on alternate league updates")
     p.add_argument("--seed", type=int, default=2026)
     p.add_argument("--device", default="auto", help="auto, cpu, mps, or a CUDA device")
     args = p.parse_args()
     if min(args.workers, args.updates, args.steps_per_update, args.ppo_epochs, args.minibatch, args.eval_every, args.eval_pairs) < 1:
         p.error("Worker, update, step, epoch, minibatch and evaluation counts must be positive")
-    if not (0 <= args.selfplay_frac <= 1 and 0 <= args.league_frac and args.league_frac + args.selfplay_frac <= 1):
-        p.error("Self-play and league fractions must each be nonnegative and sum to at most one")
+    fractions = (args.selfplay_frac, args.league_frac, args.solo_frac)
+    if not all(0 <= f <= 1 for f in fractions) or math.fsum(fractions) > 1:
+        p.error("Self-play, league and Solo fractions must each be nonnegative and sum to at most one")
     if args.league_rival and args.league_frac == 0:
         p.error("--league-rival requires a positive --league-frac")
     if not math.isfinite(args.rollout_temp) or args.rollout_temp <= 0:
@@ -329,7 +345,8 @@ def main() -> None:
 
         # Each match finishes under the policies that started it.
         seed_counter = args.seed * 100
-        worker_mode: List[str] = ["self"] * args.workers  # "self", "league_p0", "league_p1", "skirmish_p0", "skirmish_p1"
+        worker_mode: List[str] = ["self"] * args.workers
+        solo_counts = Counter()
         worker_bufs: List[Dict[int, List[Transition]]] = [{0: [], 1: []} for _ in range(args.workers)]
         worker_prev_pot: List[Dict[int, Optional[float]]] = [{0: None, 1: None} for _ in range(args.workers)]
 
@@ -346,6 +363,8 @@ def main() -> None:
             elif r < args.selfplay_frac + args.league_frac:
                 worker_mode[w] = f"league_p{seat}"
                 opp = 0
+            elif r < sum(fractions):
+                worker_mode[w], opp = _solo_match(solo_counts, pr, seat)
             else:
                 worker_mode[w] = f"skirmish_p{seat}"
                 opp = seat + 1
@@ -365,6 +384,8 @@ def main() -> None:
             completed_trajs: List[Transition] = []
             ep_wins_skirmish = 0
             ep_games_skirmish = 0
+            solo_games = Counter()
+            solo_wins = Counter()
             ep_games_total = 0
 
             init_specs = [(*assign_match(w), True) for w in range(args.workers)]
@@ -412,6 +433,7 @@ def main() -> None:
                                 action=a,
                                 logp=lp,
                                 v_critic=vc,
+                                smoke_options=getattr(o, "smoke_options", None),
                             )
                         )
                         step_indices.append(w)
@@ -441,6 +463,9 @@ def main() -> None:
                         if m in ("skirmish_p0", "skirmish_p1"):
                             ep_games_skirmish += 1
                             ep_wins_skirmish += int(m == f"skirmish_p{nxt.winner}")
+                        elif (style := m.partition("_")[0]) in SOLO_RIVALS:
+                            solo_games[style] += 1
+                            solo_wins[style] += int(m == f"{style}_p{nxt.winner}")
 
                         for seat in (0, 1):
                             buf = worker_bufs[w][seat]
@@ -506,7 +531,7 @@ def main() -> None:
                             batch["action_mask"],
                             critic_vec=batch["critic_vec"],
                         )
-                        logits = out["logits"].float()
+                        logits = order_logits(out["logits"].float(), batch["smoke_options"])
                         scaled_logits = logits / max(1e-4, args.rollout_temp) if args.rollout_temp != 1.0 else logits
                         dist = Categorical(logits=scaled_logits)
                         new_logp = dist.log_prob(batch["action"])
@@ -531,7 +556,8 @@ def main() -> None:
                                 batch["action_mask"],
                                 critic_vec=None,
                             )
-                            ref_logp_all = F.log_softmax(ref_out["logits"].float(), dim=-1)
+                            ref_logits = order_logits(ref_out["logits"].float(), batch["smoke_options"])
+                            ref_logp_all = F.log_softmax(ref_logits, dim=-1)
                         cur_logp_all = F.log_softmax(logits, dim=-1)
                         cur_p_all = cur_logp_all.exp()
                         am = batch["action_mask"]
@@ -564,7 +590,9 @@ def main() -> None:
             print(
                 f"  Upd {upd:03d}/{args.updates:03d} | steps={len(completed_trajs):5d} ({ep_games_total:2d}g, roll={roll_s:4.1f}s, opt={opt_s:3.1f}s) | "
                 f"pi={pi_loss_sum/max(1,n_mb):+.3f} v={v_loss_sum/max(1,n_mb):.3f} ent={ent_sum/max(1,n_mb):.2f} kl={kl_sum/max(1,n_mb):.3f} | "
-                f"train_vs_skirmish={sk_str}",
+                f"train_vs_skirmish={sk_str}" + "".join(
+                    f" {s}={solo_wins[s]}/{solo_games[s]}" for s in SOLO_RIVALS if solo_games[s]
+                ),
                 flush=True,
             )
 

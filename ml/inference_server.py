@@ -2,6 +2,7 @@
 
 Protocol (little-endian):
   Request:  [u32 payload_len][i32 version][i32 n_actions][f32 * GRID_SIZE][f32 * GLOBAL_DIM][f32 * n_actions * ACTION_DIM][i32 * n_actions * 4]
+            Optional [u8 * n_actions] for battery orders that cost a visible shot.
   Response: [u32 payload_len=8][i32 best_action_idx][f32 v_obs]
 The signed value estimate is uncalibrated and only used for diagnostics.
 """
@@ -14,12 +15,14 @@ import struct
 import time
 
 if __package__:
-    from .protocol import MAX_FRAME_BYTES, PROTOCOL_VERSION, observation_bytes, recv_exact, unpack_observation
+    from .protocol import (MAX_FRAME_BYTES, PROTOCOL_VERSION, observation_bytes, recv_exact,
+                           unpack_observation, unpack_smoke_options)
 else:
-    from protocol import MAX_FRAME_BYTES, PROTOCOL_VERSION, observation_bytes, recv_exact, unpack_observation
+    from protocol import (MAX_FRAME_BYTES, PROTOCOL_VERSION, observation_bytes, recv_exact,
+                          unpack_observation, unpack_smoke_options)
 
 
-def _predict(model, device, temperature: float, data: bytes, n_act: int) -> tuple[int, float]:
+def _predict(model, device, temperature: float, data: bytes, n_act: int, *, smoke=None) -> tuple[int, float]:
     import torch
     from torch.distributions import Categorical
 
@@ -34,6 +37,9 @@ def _predict(model, device, temperature: float, data: bytes, n_act: int) -> tupl
             critic_vec=None,
         )
         logits = out["logits"].float()
+        if smoke is not None:
+            from eval_arena import order_logits
+            logits = order_logits(logits, torch.from_numpy(smoke[None]).to(device), greedy=temperature <= 1e-5)
         if temperature <= 1e-5:
             chosen = int(logits.argmax(dim=-1).item())
         else:
@@ -56,14 +62,18 @@ def handle_client(conn: socket.socket, model, device, temperature: float) -> Non
                 return
             deadline = time.monotonic() + 5.0
             version, n_act = struct.unpack("<ii", recv_exact(conn, 8, deadline))
-            if version != PROTOCOL_VERSION or n_act <= 0 or length != 8 + observation_bytes(n_act, critic=False):
+            size = observation_bytes(n_act, critic=False)
+            if version != PROTOCOL_VERSION or n_act <= 0 or length - 8 not in (size, size + n_act):
                 return
-            data = recv_exact(conn, length - 8, deadline)
-        except OSError:
+            data = recv_exact(conn, size, deadline)
+            smoke = None
+            if length > 8 + size:
+                smoke = unpack_smoke_options(memoryview(recv_exact(conn, n_act, deadline)), n_act)
+        except (OSError, ValueError):
             return
 
         t0 = time.perf_counter()
-        chosen, value = _predict(model, device, temperature, data, n_act)
+        chosen, value = _predict(model, device, temperature, data, n_act, smoke=smoke)
         ms = (time.perf_counter() - t0) * 1000.0
         try:
             conn.settimeout(5.0)
@@ -83,7 +93,7 @@ def main() -> None:
     args = p.parse_args()
 
     import torch
-    from eval_arena import load_teacher_checkpoint
+    from eval_arena import load_policy
 
     if args.device == "auto":
         # For batch_size=1 turn-by-turn desktop inference, CPU runs in ~20ms and avoids macOS Metal shader version mismatches.
@@ -91,9 +101,9 @@ def main() -> None:
     else:
         device = torch.device(args.device)
 
-    model, ckpt = load_teacher_checkpoint(args.ckpt, device)
-    ev = ckpt.get("eval", {})
-    print(f"[JadeMonsoon NeuralAI Server] Loaded {args.ckpt} on {device} (eval={ev})")
+    model = load_policy(args.ckpt, device)
+    model.eval()
+    print(f"[JadeMonsoon NeuralAI Server] Loaded {args.ckpt} on {device}")
 
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
